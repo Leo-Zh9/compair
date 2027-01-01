@@ -22,7 +22,7 @@ This guide describes `main`. The [workflow in the README](../README.md) pins an 
 | Gazebo SDF | The same as for URDF, and poses, frames, nested models and the second axis of a joint | SDFormat 1.3 to 1.12, with one model or one world. A pose is compared in the frame that it is written in, so only the element that was edited is listed. The same pose in another frame, in degrees or as a quaternion is no change, up to 0.000001. Expand includes first, for example with `gz sdf -p`. A template, a DOCTYPE or a pose that cannot be worked out is refused. Materials, sensors, plugins, lights, contact, physics and world settings are counted, and the report says when they differ. Compare an SDF only with an SDF. |
 | MuJoCo MJCF (.xml) | Bodies, joints, limits, axes, mass, inertia, geoms, sites, and the paths and scales of meshes | Values from default classes are worked out first, so moving a value into a class is no change. The same pose as another kind of angle, as a quaternion or as two end points is no change, up to 0.000002. A geom that collides with nothing is listed as visual, a colliding one in a group from 3 as collision, and any other as geom. Without names, bodies and joints are paired by what they hold and by their order. Planes, meshes and height fields are compared, but not drawn. Actuators, sensors, tendons, contact, colors, cameras, lights, flexible, composite and replicated bodies, plugins and all settings are counted, and the report says when they differ. Expand includes first. A template, a DOCTYPE, global coordinates or a scaled frame is refused, and so is an XML file that is neither a MuJoCo model nor a URDF. Compare a MuJoCo model only with a MuJoCo model. |
 | ASCII DXF | Layer, coordinates, thickness and sizes for lines, circles, arcs, ellipses, splines and lightweight polylines | Model space only. Texts, dimensions, leaders, filled areas, images and construction lines are left out and counted. Blocks are compared by the geometry that they place. Other entities, including viewports in model space or a block, are refused. |
-| AutoCAD DWG (Beta) | The same as DXF | Saved in the format of AutoCAD 2000, 2004, 2007, 2010, 2013 or 2018, up to 20 MB. 3D solids are refused. See [AutoCAD DWG](#autocad-dwg). |
+| AutoCAD DWG (Beta) | The same as DXF | Saved in the format of AutoCAD R13, R14, 2000, 2004, 2007, 2010, 2013 or 2018, up to 20 MB. 3D solids are refused. See [AutoCAD DWG](#autocad-dwg). |
 | SVG | Layer, color, coordinates and sizes of paths, rectangles, circles, ellipses, lines, polylines and polygons | For laser cutting. Transforms, `viewBox`, `use` and `symbol` are applied. Texts and images are left out and counted. Clips, masks and filters are not applied, only counted. |
 | LightBurn LBRN2 or LBRN (Beta) | Cut layer, coordinates and sizes of rectangles, ellipses, paths and groups | Cut settings such as speed and power are not compared. Texts, images and polygons are left out and counted. |
 | Gerber RS-274X, X2 and X3 | Place, shape and size of pads, tracks and areas in one layer of a circuit board | Apertures, macros, arcs, areas, step and repeat, block apertures and polarity are read. Names of nets and parts are not compared. |
@@ -99,7 +99,9 @@ A program that writes fewer decimals moves every corner by up to half of the las
 
 The DWG format has no public specification. A library, [dwgdxf](https://github.com/ducflair/dwgdxf), turns the file into DXF on your device, and the drawing is then compared as described above. Units, blocks, texts, layouts and limits are the same. The library is loaded only for a DWG.
 
-AutoCAD 2018 and later save in the 2018 format, which is read, and so are the formats of 2000 to 2013. Older drawings, such as R14, are refused. Save them in a newer format.
+AutoCAD 2018 and later save in the 2018 format, which is read, and so are the formats of R13 to 2013. Older drawings, such as R12, are refused. Save them in a newer format.
+
+The formats of R13 and R14 cannot hold the unit of a drawing. When only one of the two files is that old, it is read in the unit that the other file states, or in the one that you chose when that is not millimeters, and the report says which. R13 cannot hold a hatch either. AutoCAD saves one as a block of lines there, which is listed beside a newer file, with a remark.
 
 A DWG can be compared with a DXF, or with a DWG of another version. Each writes texts, dimensions and filled areas in its own way, so these are then only counted, not compared.
 
@@ -110,7 +112,7 @@ These are refused with a message, not left out:
 - A file with a password, or in which the library finds a part that it cannot read.
 - A spline that is stored as points with a fit tolerance, as a closed loop without tangents, or with tangents of another length than 1, and a ring with uneven knots. The library draws these in another way than AutoCAD. A DXF from AutoCAD has their exact course.
 
-Damage inside a DWG of AutoCAD 2000 is not always noticed, because that format has fewer checksums.
+Damage inside a DWG of AutoCAD 2000 or older is not always noticed, because those formats have fewer checksums.
 
 To have the Action run on pull requests that only change a DWG, add `- "**/*.[dD][wW][gG]"` to the `paths` of the workflow.
 

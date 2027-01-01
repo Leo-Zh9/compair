@@ -68,7 +68,8 @@ export function refuseBinary(bytes: Uint8Array) {
 }
 
 // The units of $INSUNITS in mm. Smaller ones than a micrometer would hide their edits behind the tolerance.
-const lengths = new Map([[1, 25.4], [2, 304.8], [4, 1], [5, 10], [6, 1000], [9, 0.0254], [10, 914.4], [13, 0.001], [14, 100]]);
+const lengths = new Map<number, [mm: number, name: string]>([[1, [25.4, "inches"]], [2, [304.8, "feet"]], [4, [1, "millimeters"]], [5, [10, "centimeters"]], [6, [1000, "meters"]],
+  [9, [0.0254, "mils"]], [10, [914.4, "yards"]], [13, [0.001, "micrometers"]], [14, [100, "decimeters"]]]);
 const tooFar = new Map([[3, "miles"], [7, "kilometers"], [8, "microinches"], [11, "angstroms"], [12, "nanometers"]]);
 const round = (n: number, step: number) => (Math.abs(n) < 1e9 ? Math.round(n / step + 0.13) * step : n).toPrecision(12);
 const maxCorners = 10_000; // of one polyline
@@ -110,11 +111,12 @@ export function strokePart(points: Point[], radius: number, name: string) {
 // silently treating changes to unsupported objects as a clean comparison.
 // With a sheet, the drawing is read as it lies on that one, and with fewer decimals, as if the file had no more.
 // `layers` holds the first spelling of each layer name. As in AutoCAD, another use of capitals is the same layer.
-export function drawing(text: string, unit: Unit, sheet?: Sheet, placeless = false, fewer?: Fewer, layers = new Map<string, string>()): Drawing {
+export function drawing(text: string, unit: Unit | number, sheet?: Sheet, placeless = false, fewer?: Fewer, layers = new Map<string, string>()): Drawing {
   const whole = sheet && sheetPlace(sheet);
   const lines = text.trim().split(/\r?\n/);
   let section = "",
-    scale = units[unit],
+    scale = typeof unit === "number" ? unit : units[unit],
+    stated: string | undefined,
     type = "",
     data = new Map<number, string[]>(),
     seenEnd = false,
@@ -450,7 +452,7 @@ export function drawing(text: string, unit: Unit, sheet?: Sheet, placeless = fal
       const other = tooFar.get(id);
       if (id !== 0 && !lengths.has(id) && !other) throw new Error("Unsupported DXF units. The file uses a unit code that cannot be read. Export it in millimeters, inches or micrometers.");
       if (other) refused ??= new Unsupported(`The drawing is in ${other}. Export it in millimeters or micrometers.`);
-      scale = lengths.get(id) ?? scale;
+      [scale, stated] = lengths.get(id) ?? [scale];
     } else if (type) {
       if (value.length > longest && numeric(code)) throw new Error("Missing or invalid numeric value. A number in the DXF is too long to read. Export the file again.");
       if (code >= 10 && code < 60 && type !== "DIMSTYLE") {
@@ -495,6 +497,7 @@ export function drawing(text: string, unit: Unit, sheet?: Sheet, placeless = fal
     definitions,
     digits,
     scale,
+    stated,
     height,
     notes: [
       "DXF centerlines in millimeters. Entities match by geometry, then by handle, then by position. The preview uses a fixed stroke width. Styles, dimensions and tolerances are excluded.",

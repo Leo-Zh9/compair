@@ -49,7 +49,7 @@ test("a DWG that cannot be read whole is refused", async () => {
   await assert.rejects(read(drawn(), { diagnostics: [{ code: "checksum-mismatch" }] }), refused(/^Parts of this DWG/));
   await read(drawn(), { diagnostics: [{ code: "auxiliary-object-preserved" }] });
   await assert.rejects(read(drawn(), {}, start("AC1032", 1)), refused(/has a password/));
-  for (const version of ["AC1014", "AC1009", "AC1035"]) await assert.rejects(read(drawn(), {}, start(version)), refused(/AutoCAD 2000 to 2018/));
+  for (const version of ["AC1009", "AC1035"]) await assert.rejects(read(drawn(), {}, start(version)), refused(/AutoCAD R13 to 2018/));
   await assert.rejects(read(drawn(), {}, start("%PDF-1")), /This is not a DWG file/);
 });
 
@@ -69,4 +69,40 @@ test("a spline whose control points the library works out in another way is refu
   for (const good of [[8], [1064, points], [1064, [...points, ...ends(1), 44, 1e-10]], [1065, [...points, ...ends(1)]], [11]]) await spline(...good);
   for (const bad of [[1064, [...points, 44, 0.5]], [1064, [...points, ...ends(5)]], [1065, points], [11, [], [0, 0, 0, 0, 1, 3, 3, 3, 3]]])
     await assert.rejects(spline(...bad), refused(/^A spline of this DWG .* as DXF/));
+});
+
+test("beside another file, a DWG of R13 or R14 is read in the unit that the other one states", async () => {
+  const unit = (id, ...entities) => drawn(...entities).replace("$INSUNITS\r\n 70\r\n     4", "$INSUNITS\r\n 70\r\n     " + id);
+  const hole = (y) => entity("CIRCLE", 5, "40", 8, "0", 10, 4, 20, y, 40, 2), old = unit(0, hole(3));
+  const run = async (base, head, settings = {}) => {
+    const reader = Object.assign(noCad.bind(), { dwg: async () => (bytes) => ({ dxf: new TextEncoder().encode(bytes[6] ? head[1] : base[1]), skippedRecords: 0, diagnostics: [] }) });
+    const file = ([version], i) => ({ name: "a.dwg", bytes: start(version).fill(i, 6, 7) });
+    const { report } = await compare(file(base, 0), file(head, 1), reader, { base: "mm", head: "mm", tolerance: 0.15, ...settings });
+    return [report.changes.map((c) => [c.name, c.before, c.after].join(" | ")), ...(report.remarks ?? []).map(({ text }) => text)];
+  };
+  const said = (side, release, unit, other) => `The ${side} file is in the format of AutoCAD ${release}, which holds no unit. It was read in ${unit}, the unit of the ${other} file.`;
+  assert.deepEqual(await run(["AC1014", old], ["AC1032", unit(6, hole(3))]), [[], said("old", "R14", "meters", "new")]);
+  assert.deepEqual(await run(["AC1032", unit(1, hole(3))], ["AC1012", old]), [[], said("new", "R13", "inches", "old")]);
+  assert.deepEqual(await run(["AC1014", old], ["AC1015", unit(4, hole(3))]), [[], said("old", "R14", "millimeters", "new")]);
+  const [[moved], text] = await run(["AC1014", old], ["AC1032", unit(2, hole(4))]);
+  assert.match(moved, /^CIRCLE 40 \| 1219\.2, 914\.4 \| 1219\.2, 1219\.2$/);
+  assert.equal(text, said("old", "R14", "feet", "new"));
+  // Both are that old, or the other one does not say its unit either
+  for (const head of [["AC1012", old], ["AC1032", old]]) assert.deepEqual(await run(["AC1014", old], head), [[]]);
+  const [rows, chosen] = await run(["AC1014", old], ["AC1032", unit(4, hole(3))], { base: "in" });
+  assert.equal(rows.length, 3);
+  assert.equal(chosen, "The old file is in the format of AutoCAD R14, which holds no unit. It was read in inches, as chosen. The new file is in millimeters.");
+  // What is flat in millimeters may not be in meters
+  await assert.rejects(run(["AC1014", unit(0, entity("LINE", 5, "41", 8, "0", 10, 0, 20, 0, 30, 0.0005, 11, 9, 21, 0))], ["AC1032", unit(6, hole(3))]), /^Error: Use flat DWG model space/);
+});
+
+test("the blocks that AutoCAD R13 makes of hatches are explained", async () => {
+  const block = [section("BLOCKS", entity("BLOCK", 2, "*X12", 10, 0, 20, 0), line, entity("ENDBLK")), section("ENTITIES", line, entity("INSERT", 5, "A2", 8, "0", 2, "*X12", 10, 0, 20, 5))].flat();
+  const run = async (version) => {
+    const reader = Object.assign(noCad.bind(), { dwg: async () => (bytes) => ({ dxf: new TextEncoder().encode(bytes[6] ? drawn() : dxf(...block)), skippedRecords: 0, diagnostics: [] }) });
+    const { report } = await compare({ name: "a.dwg", bytes: start("AC1012").fill(0, 6, 7) }, { name: "a.dwg", bytes: start(version).fill(1, 6, 7) }, reader);
+    assert.equal(report.changes.length, 1);
+    return (report.remarks ?? []).some(({ text }) => text.startsWith("The format of AutoCAD R13 holds a hatch as a block named *X."));
+  };
+  assert.deepEqual([await run("AC1032"), await run("AC1012")], [true, false]);
 });
