@@ -278,7 +278,7 @@ async function ifcModel(file: Input, { ifc: start, limit }: Reader) {
 // A glTF can leave out the scene, and even the nodes, when it only holds shapes for other files. Then all its nodes are
 // shown, or its meshes.
 function withScene(file: any) {
-  if (file.scenes) return file;
+  if (file.scenes || !/^2\./.test(file.asset?.version)) return file; // what another version leaves out is not known
   if (!file.nodes?.length) file.nodes = (file.meshes ?? []).map((_: object, mesh: number) => ({ mesh }));
   const inside = new Set(file.nodes.flatMap(({ children = [] }: { children?: number[] }) => children));
   const all: number[] = [...file.nodes.keys()], roots = all.filter((node) => !inside.has(node)), reached = new Set(roots);
