@@ -2006,7 +2006,7 @@ async function reviewAppearance() {
       });
       return contrast(colors.fg, colors.bg);
     };
-    const report = p.locator(".studio-report-panel"), drawer = p.getByRole("dialog", { name: "Inspector" });
+    const report = p.locator(".studio-report-panel");
     const verify = async (theme) => {
       await p.locator(`.studio-root[data-studio-theme=${theme}]`).waitFor();
       assert.equal(await p.evaluate(() => document.documentElement.dataset.studioTheme), theme);
@@ -2032,7 +2032,7 @@ async function reviewAppearance() {
             return box.left < frame.left || box.right > frame.right + 1;
           }).map(button => button.textContent);
         }), [], `${theme} inspector tabs fit at ${width}`);
-        if (width < 700) await drawer.getByRole("button", { name: "Collapse inspector", exact: true }).click();
+        if (width < 700) await collapse(p);
       }
       await p.reload();
       await ready(p);
@@ -3448,7 +3448,8 @@ async function studioSampleAbort() {
       if(action==="cancel") await p.getByRole("button",{name:"Cancel",exact:true}).click();
       if(action==="replace") await chooseSample(p,"Satellite Board");
       if(action==="leave") await p.getByRole("link",{name:SITE_NAME+" home",exact:true}).click();
-      await p.waitForFunction(()=>window.sampleFetches.length===3 && window.sampleFetches.every(e=>e.aborted));
+      // After Cancel the pointer can be over the list of samples, which loads them again.
+      await p.waitForFunction(()=>window.sampleFetches.slice(0,3).every(e=>e.aborted));
       for(const request of await Promise.all(failed)) assert.match(request.failure()?.errorText??"",/ABORTED/);
       if(action==="replace") {
         await p.getByRole("group",{name:"Detected changes"}).waitFor();
@@ -4975,17 +4976,18 @@ async function studioRowDrag() {
 const groups = [
   [
     checkPageData, checkWithoutScript, homeReview, studioReview, ownFiles, publicPull, cadReaders, lostDrawingView, pageViews,
-    checkResponsive, checkThemeFoundation, checkCompactSplit, checkLocalReviewVault, checkPortableReview, checkReviewEntry,
+    checkResponsive, checkThemeFoundation, checkLocalReviewVault, checkPortableReview, checkReviewEntry,
   ],
   [
     checkDocs, checkDialog, homeFormats, homeWipe, homeFormatRow, touchFiles, previewNames, countedUse, endlessBrep, refusedWebGL,
     withoutWebGL, drawings, memoryBudget, reviewAppearance, studioDepthPrecision, studioSharedFaces, checkFlicker,
+    checkCompactSplit, studioWholeFitResize, studioComparisonSettings,
   ],
   [
     studioHoverCoalescing, studioNativeIntake, studioSampleAbort, studioClippedPicking, studioInnerPicking, studioTwoColors,
     studioSelectSeveral, studioChangeGroups, studioRowDrag, checkGuidedReview, studioVariantExport, studioLazyPrPairs, studioMixedPrPairs,
-    robotPrPairs, studioWholeFitResize, studioDecisionPersistence, studioBatchMemoryReservation, studioOccurrenceIdentity,
-    studioComparisonSettings, studioUnitRefit, studioLocalHistory, studioSampleMenu, studioRecent, studioPanelResize, studioTooltips,
+    robotPrPairs, studioDecisionPersistence, studioBatchMemoryReservation, studioOccurrenceIdentity,
+    studioUnitRefit, studioLocalHistory, studioSampleMenu, studioRecent, studioPanelResize, studioTooltips,
     studioMenusFit, studioLeaves, earlierSaves,
   ],
 ];

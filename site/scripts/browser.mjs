@@ -89,8 +89,15 @@ export const newFile = (i, what) => new RegExp(`^${i === 1 ? "(After|Version 1)"
 export const found = (p) => p.locator(".studio-list-scroll").locator(".studio-list-row, .studio-group-main-btn").first();
 export const listed = (p) => p.getByRole("group", { name: "Detected changes" }).locator("[data-review-change]");
 export const collapse = async (p) => { // the inspector covers a phone after the window becomes small
-  if (await p.locator(".studio-panel").count())
-    await p.getByRole("dialog", { name: "Inspector" }).getByRole("button", { name: "Collapse inspector", exact: true }).click();
+  // It becomes a dialog, or stops being one, a moment after the new size.
+  await p.waitForFunction(() => {
+    const panel = document.querySelector(".studio-panel");
+    return !panel || (panel.ariaModal === "true") === matchMedia("(max-width: 900px)").matches;
+  });
+  const inspector = p.getByRole("dialog", { name: "Inspector" });
+  if (!await inspector.count()) return;
+  await inspector.getByRole("button", { name: "Collapse inspector", exact: true }).click();
+  await inspector.waitFor({ state: "detached" });
 };
 export const textFile = (name, text) => ({ name, mimeType: "text/plain", buffer: Buffer.from(text) });
 /** Shows only one group of changes. */
