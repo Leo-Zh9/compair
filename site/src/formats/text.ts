@@ -24,6 +24,13 @@ export function meshText(bytes: Uint8Array) {
   return new TextDecoder(mark === 0xfffe ? "utf-16le" : mark === 0xfeff ? "utf-16be" : "utf-8").decode(bytes);
 }
 
+// KiCad writes UTF-8 only.
+export function boardText(bytes: Uint8Array) {
+  const text = decode(bytes);
+  if (text === undefined) throw new Error("The letters of this KiCad board cannot be read. Save it again in KiCad.");
+  return text;
+}
+
 export function xmlText(bytes: Uint8Array) {
   const head = start(bytes);
   let named = /^[^>]*\sencoding\s*=\s*["']([^"']+)/.exec(head)?.[1];

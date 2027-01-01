@@ -19,6 +19,8 @@ const LIMITS: [(formats: string[]) => boolean, string][] = [
     "URDF compares declared properties. Expand Xacro first. Referenced mesh contents and simulation behavior are excluded."],
   [any(/^dxf$/),
     "ASCII DXF supports lines, circles, arcs, splines and lightweight polylines in model space. Texts, dimensions, leaders and filled areas are left out and counted. Blocks are replaced by what they place."],
+  [any(/^kicad_pcb$/),
+    "KiCad boards from version 5 or later are compared as they are written: footprints, pads, tracks, vias, zones, graphics and texts. Copper fills, dimensions, groups and plot settings are left out and counted."],
 ];
 
 // The limits that concern these formats, which are the file extensions of a comparison.

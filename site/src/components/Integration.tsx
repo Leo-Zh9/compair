@@ -26,6 +26,7 @@ on:
       - "**/*.[uU][rR][dD][fF]"
       - "**/*.[xX][aA][cC][rR][oO]"
       - "**/*.[dD][xX][fF]"
+      - "**/*.[kK][iI][cC][aA][dD]_[pP][cC][bB]"
 concurrency:
   group: cad-review-\${{ github.event.pull_request.number }}
   cancel-in-progress: true

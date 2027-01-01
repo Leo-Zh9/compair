@@ -38,7 +38,7 @@ export function localComparison(base: File, baseUnit: Unit, slots: readonly Loca
     const error = pairError({ base, head: slot.file }, settings);
     if (error) throw new Error(error);
     if (!model && filled.length > 1)
-      throw new Error("Compare URDF, expanded Xacro or DXF files one pair at a time.");
+      throw new Error("Compare URDF, expanded Xacro, DXF or KiCad files one pair at a time.");
     return { id: slot.id, file: slot.file, customName: slot.customName, settings: Object.freeze(settings) };
   });
 }
