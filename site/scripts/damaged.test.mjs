@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { test } from "node:test";
 import { strToU8, zipSync } from "fflate";
 import { compare } from "../src/formats/compare.ts";
@@ -172,4 +173,34 @@ test("a number of a robot with a letter in it is refused, and not read as a hexa
   const arm = (size) => file("arm.urdf", `<robot name="r"><link name="a"><visual><geometry><box size="${size}"/></geometry></visual></link></robot>`);
   assert.deepEqual((await compare(arm("1 2e-3 .5"), arm("1 0.002 0.5"))).report.changes, []);
   await assert.rejects(compare(arm("1 0.003 0.5"), arm("1 0x003 0.5")), /Missing or invalid numeric value/);
+});
+
+test("many comments in a row and very long ones do not hold a file up", () => {
+  // In a process of its own, as a pattern that hangs cannot be stopped from inside.
+  const at = (path) => JSON.stringify(new URL(path, import.meta.url).href);
+  const run = spawnSync(process.execPath, ["--no-warnings", "--input-type=module", "-e", `
+    import { strToU8, zipSync } from "fflate";
+    import { compare } from ${at("../src/formats/compare.ts")};
+    import { damagedStep } from ${at("../src/formats/damagedStep.ts")};
+    const step = (start, before) => damagedStep(strToU8("ISO-10303-21;" + start + "HEADER;ENDSEC;DATA;" + before + "#1=COLOUR_RGB(#77);ENDSEC;END-ISO-10303-21;"));
+    const comment = "/* made by hand */ ", long = "/*" + "* made by hand ".repeat(700_000) + "*/";
+    for (const many of [comment.repeat(60), comment.repeat(500_000), long]) console.log(step(many, "") === step("", many) && step(many, ""));
+    const part = (prefix) => ({ name: "a.3mf", bytes: zipSync({ "3D/3dmodel.model": strToU8("<!-- made by hand -->".repeat(60) + "<" + prefix + 'model unit="millimeter"></' + prefix + "model>") }) });
+    for (const prefix of ["", "m:"]) await compare(part(prefix), part(prefix), () => {}).catch((error) => console.log(error.message));`],
+  { encoding: "utf8", timeout: 5000, cwd: new URL("..", import.meta.url) });
+  assert.equal(run.error, undefined);
+  const said = run.stdout.trim().split("\n");
+  for (const text of said.slice(0, 3)) assert.match(text, /^At least one STEP file is damaged\. Data such as a color or a property is missing/, run.stderr);
+  assert.equal(said.length, 5, run.stdout);
+});
+
+test("a list of points with one that cannot be read does not hold an SVG up", () => {
+  const run = spawnSync(process.execPath, ["--no-warnings", "--input-type=module", "-e", `
+    import { numbersOf } from ${JSON.stringify(new URL("../src/formats/svgPath.ts", import.meta.url).href)};
+    console.log(numbersOf("0.5,0.25 1.5.5-2e1 ", "point").join());
+    for (const end of ["NaN,NaN", "1.5px"]) try { numbersOf("0.5,0.25 ".repeat(5000) + end, "point"); } catch (error) { console.log(error.message); }`],
+  { encoding: "utf8", timeout: 5000 });
+  assert.equal(run.error, undefined);
+  const refused = "Invalid SVG. A point cannot be read. Export the drawing again.";
+  assert.deepEqual(run.stdout.trim().split("\n"), ["0.5,0.25,1.5,0.5,-20", refused, refused], run.stderr);
 });
