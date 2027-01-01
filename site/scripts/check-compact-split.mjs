@@ -165,7 +165,8 @@ export async function checkCompactSplit() {
     await selector.selectOption("v2");
     assert.equal(await header(2).getAttribute("aria-pressed"), "true");
     await selector.focus();
-    await p.keyboard.press("ArrowDown");
+    // On a Mac the key opens the list of a native menu and picks nothing.
+    await (process.platform === "darwin" ? selector.selectOption("v3") : p.keyboard.press("ArrowDown"));
     assert.equal(await selector.inputValue(), "v3");
     assert.equal(await header(3).getAttribute("aria-pressed"), "true");
     await p.getByRole("button", { name: /Open inspector panel/ }).tap();
