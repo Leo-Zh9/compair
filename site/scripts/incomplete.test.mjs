@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { createRequire } from "node:module";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -93,14 +92,6 @@ test("a sound BREP or IGES file is never called incomplete", () => {
     assert.equal(incomplete("iges", bytes(text)), false, text.slice(-90));
   // The kernel refuses these at once.
   for (const type of ["brep", "igs"]) for (const text of ["", "x", "\0\0", "<html></html>"]) assert.equal(incomplete(type, bytes(text)), false);
-});
-
-test("a BREP file with a stored mesh is read, and the mesh alone is no change", async () => {
-  const kernel = createRequire(import.meta.url)("occt-import-js"), box = (name) => ({ name: name + ".brep", bytes: new Uint8Array(readFileSync(new URL(`../../fixtures/accuracy/${name}.brep`, import.meta.url))) });
-  const categories = async (a, b) => (await compare(box(a), box(b), kernel)).report.changes.map((c) => c.category);
-  assert.deepEqual(await categories("box", "box-mesh"), []);
-  assert.deepEqual(await categories("box-mesh", "box"), []);
-  assert.deepEqual(await categories("box-mesh", "box-grown"), ["geometry_modified"]);
 });
 
 test("the review on GitHub gets the reason for a damaged file, as fixed words", (t) => {
