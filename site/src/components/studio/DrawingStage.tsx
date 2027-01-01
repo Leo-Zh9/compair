@@ -7,7 +7,7 @@ import { changeRows } from "@/lib/rows";
 import { partName } from "@/lib/review";
 import { partChanges } from "@/lib/partChanges";
 import type { Mask } from "@/lib/visibility";
-import type { Side } from "@/types";
+import type { Category, Side } from "@/types";
 import Viewer3D, { type CameraStore, type ViewMode, type ViewerColors } from "../app/Viewer3D";
 import { ViewerGuard } from "../app/ViewerGuard";
 import type { OccurrenceKeys } from "./occurrenceIdentity";
@@ -36,6 +36,7 @@ export interface DrawingStageProps {
   selection: SelectedTarget[];
   isolated: boolean;
   hiddenKeys: Set<string>;
+  hiddenCats: Set<Category>;
   synced: boolean;
   fitKey: number;
   focusKey: number;
@@ -49,7 +50,7 @@ export interface DrawingStageProps {
 
 export function DrawingStage({
   variant, identities, theme, layout, singleMode, overlayFocus, fadeUnchanged, wipe, onWipe, selection, isolated,
-  hiddenKeys, synced, fitKey, focusKey, labels, startCamera, cameraRef, onReady, onPickTarget, onHover,
+  hiddenKeys, hiddenCats, synced, fitKey, focusKey, labels, startCamera, cameraRef, onReady, onPickTarget, onHover,
 }: DrawingStageProps) {
   const { report, scene } = variant;
   const { model, stacks } = useMemo(() => partChanges(scene, report), [scene, report]);
@@ -81,11 +82,11 @@ export function DrawingStage({
       const picked = own.length > 0 || parts.has(key);
       // The standard view is the new revision, with what was removed and where the selected part was.
       const old = standard && side === "base" && occ.s !== "removed" && !own.some(change => change.category === "position_modified");
-      if (hiddenKeys.has(key) || old || (isolated && selection.length > 0 && !picked)) hidden[side].add(i);
+      if (old || (!picked && (hiddenKeys.has(key) || (isolated && selection.length > 0) || (occ.s && hiddenCats.has(occ.s))))) hidden[side].add(i);
       else if (picked) chosen[side].add(i);
     });
     return [chosen, hidden];
-  }, [scene, variant.id, identities, selection, report, standard, isolated, hiddenKeys]);
+  }, [scene, variant.id, identities, selection, report, standard, isolated, hiddenKeys, hiddenCats]);
 
   useImperativeHandle(cameraRef, () => () => pair.current.cameras[mode === "split" ? "head" : mode]?.slice(0, 6) ?? null, [mode]);
 
@@ -126,7 +127,7 @@ export function DrawingStage({
           labels={labels}
           linked={synced}
           dim={selection.length > 0 || fadeUnchanged}
-          active={change?.category}
+          active={selection.length === 1 ? change?.category : undefined} // several keep their own colors
           wipe={wipe}
           onWipe={onWipe}
           cameras={pair.current.cameras}

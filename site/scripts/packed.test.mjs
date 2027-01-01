@@ -165,11 +165,11 @@ function sample(name) {
 const samples = readdirSync(new URL("../public/samples", import.meta.url));
 
 test("every sample of the site packs to its own geometry.bin and comes back as the page shows it", () => {
-  assert.equal(samples.length, 6);
+  assert.equal(samples.length, 10);
   for (const name of samples) {
     const { stored, bin, was } = sample(name), block = pack(was), { head, bin: geometry } = parse(block), meshes = head.scene.meshes;
-    // The file of the sample byte for byte. Where the sample has the same mesh twice, the second one is left out.
-    const twice = meshes.length - new Set(meshes.map((m) => [m.po, m.v, m.i].join())).size;
+    // The file of the sample byte for byte. Where that file holds the same mesh twice, the second one is left out.
+    const held = (list) => new Set(list.map((m) => [m.po, m.v, m.i].join())).size, twice = held(stored.meshes) - held(meshes);
     assert.equal(Buffer.from(geometry).equals(Buffer.from(bin)), !twice, name);
     assert.equal(geometry.byteLength < bin.length, twice > 0, name);
     assert.ok(meshes.every((m) => !m.marks?.exact), name);

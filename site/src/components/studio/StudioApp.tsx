@@ -1,19 +1,18 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { type CSSProperties, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { SampleMenu } from "./SampleMenu";
+import { type CSSProperties, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { OpenMenu } from "./OpenMenu";
 import { STUDIO_SAMPLES } from "./studioSamples";
 import { IconExternal, PrScope } from "@/components/PrScope";
-import { FilesTrigger, IconCheck, IconChevronDown, StudioBrand, ThemeButton } from "../TopBar";
+import { IconCheck, IconChevronDown, IconX, StudioBrand, ThemeButton } from "../TopBar";
 import { StudioHoverTip, type HoverTipHandle } from "./StudioHoverTip";
-import { compareFiles, comparisonDevice, loadSample, prepareReader, readPair } from "@/data";
+import { compareFiles, comparisonDevice, prepareReader, readPair } from "@/data";
 import { assertCadBatchInputMemory } from "@/formats/budget";
 import { browserFormats } from "@/formats/registry";
 import { defaults, ext, extensions, SCALE_BRACKETS, units, unitNames, type Unit } from "@/formats/settings";
 import { remark } from "@/formats/remarks";
 import { fmt } from "@/lib/format";
-import { coverageText } from "@/lib/coverage";
 import { withoutChanges } from "@/lib/remarks";
 import { fetchPreview, findPreview, parsePreview, previewNote, previewParams, type Preview } from "@/lib/githubPreview";
 import { facts, githubLink, isUncertain, partName, revision, type Decision, type Decisions } from "@/lib/review";
@@ -26,26 +25,30 @@ import { buildOccurrenceKeys, type OccurrenceKeys } from "./occurrenceIdentity";
 import { assertBatchMemory, batchResidentBytes } from "./batchMemory";
 import { batchMeshScope, CompletedBatchMeshes } from "./batchMeshes";
 import { canLackUnit, isModel, localComparison, localDefaults, needsCadPrecision, refitLocalBatch, replaceLocalFile, type InstalledLocalBatch, type LocalOptions, type LocalSlot } from "./localComparison";
+import { VENDOR } from "@/lib/paths";
+import { partSize } from "@/lib/partSize";
+import { sizeText } from "./SizeLines";
+import { BEFORE, pairNames, versionLabel } from "./pairNames";
+import { forgetComparison, forgetComparisons, forgetUnlisted, keepComparison, keptComparison, keptKeys, type Finished, type KeptComparison } from "@/lib/recentFiles";
 import { changeSpots, type Spot } from "@/lib/regions";
 import { sampleByName, short } from "@/lib/samples";
 import { indexParts } from "@/lib/visibility";
 import { linkedFiles, linkView, pairUnits, safeLinkedView, type LinkedFiles, type LinkView } from "./studioLink";
 import { setupInAddress } from "../Integration";
-import { LABEL, PRIORITY, type Category, type Occurrence, type Report, type Scene } from "@/types";
+import { LABEL, PRIORITY, type Category, type Occurrence, type Report, type Scene, type Side } from "@/types";
 import {
   cleanAssemblyPath,
   cleanDisplayName,
-  computeOccurrenceDims,
   mostSpecificChangeIndex,
   partAt,
-  statusLabelFor,
+  partStatus,
   STUDIO_PALETTES,
   studioColorFor,
   type DragMode,
   type HoverInfo,
   type OverlayFocus,
   type SelectedTarget,
-  sameTarget,
+  sameTarget, statusLabelFor,
   targetAt,
   type SingleMode,
   type StudioLayout,
@@ -54,10 +57,16 @@ import {
 } from "./StudioViewport";
 import { readStudioPrefs, subscribeStudioTheme, writeStudioPrefs } from "./studioPrefs";
 import { fadeTheme } from "@/lib/themeFade";
-import { clearRecentReviews, keepOmitted, localReview, pullRequestReview, readRecentReviews, saveRecentReview, withOmitted, type RecentReview } from "@/lib/recentReviews";
+import { clearRecentReviews, keepOmitted, localReview, pullRequestReview, pruneRecentReviews, readRecentReviews, removeRecentReview, saveRecentReview, withOmitted, type RecentReview } from "@/lib/recentReviews";
 import { addsToSelection, studioActions, studioHint } from "./studioActions";
-import { LoadingBar } from "./LoadingBar";
+import { type Orientation, UPRIGHT } from "./orientation";
+import { readView, writeView } from "./studioViews";
+import { fillLoadingBar, LoadingBar } from "./LoadingBar";
 import { leaves } from "./leaves";
+import { categoryShortLabel, ChangeGroups, RowTick } from "./ChangeGroups";
+import { IconEyeOff, IconFlag, ListRow, useSteady } from "./ListRow";
+import { useRowDrag } from "./useRowDrag";
+import { inHiddenGroups } from "@/lib/partChanges";
 import { PanelResizer, type PanelEdge } from "./PanelResizer";
 import { VernierScrubber } from "./VernierScrubber";
 import { BrowserLimits } from "@/components/Limits";
@@ -72,7 +81,7 @@ const StudioViewport = dynamic(
     ssr: false,
     loading: () => (
       <div className="studio-stage-loading">
-        <LoadingBar>Initializing viewport…</LoadingBar>
+        <LoadingBar step="Initializing viewport…" />
       </div>
     ),
   },
@@ -92,7 +101,8 @@ const SHORTCUT_GROUPS = [
   {
     title: "View",
     items: [studioActions.standard, studioActions.wipe, studioActions.overlay, studioActions.layout,
-      studioActions.fade, studioActions.pan, studioActions.sync, studioActions.reset],
+      studioActions.fade, studioActions.pan, studioActions.lights, studioActions.turnToward, studioActions.turnRight,
+      studioActions.sync, studioActions.reset],
   },
   {
     title: "Compare",
@@ -102,8 +112,8 @@ const SHORTCUT_GROUPS = [
       { key: "Space", label: "Switch revisions" },
     ],
   },
-  { title: "Selection", items: [{ key: "Shift + click", label: "Select several" }, studioActions.isolate, studioActions.hide, studioActions.clear] },
-  { title: "Interface", items: [studioActions.theme, studioActions.shortcuts] },
+  { title: "Selection", items: [{ key: "↑ / ↓", label: "Previous / next in list" }, { key: "Shift + click", label: "Select several" }, studioActions.isolate, studioActions.hide, studioActions.clear] },
+  { title: "Interface", items: [studioActions.create, studioActions.theme, studioActions.shortcuts] },
 ];
 
 function decisionStorage() {
@@ -144,17 +154,15 @@ function sampleRefLink(sampleId: string): RefLink | null {
       title: "VoronDesign/Voron-Stealthburner issue #24",
     };
   }
-  if (sampleId === "jubilee-groovemount") {
-    const info = sampleByName("jubilee-groovemount");
-    if (info?.repo && info.base.commit.length >= 7 && info.head.commit.length >= 7) {
-      return {
-        label: `${short(info.base.commit)} → ${short(info.head.commit)}`,
-        href: `https://github.com/${info.repo}/compare/${info.base.commit}...${info.head.commit}`,
-        title: `${info.repo} commit comparison`,
-      };
-    }
-  }
-  return null;
+  const info = sampleByName(sampleId);
+  if (info.name !== sampleId || info.source === "demo") return null;
+  // One commit can hold both files.
+  const same = info.base.commit === info.head.commit;
+  return {
+    label: same ? short(info.head.commit) : `${short(info.base.commit)} → ${short(info.head.commit)}`,
+    href: `${info.host ?? "https://github.com/"}${info.repo}${info.host ? "/-" : ""}/${same ? `tree/${info.head.commit}` : `compare/${info.base.commit}...${info.head.commit}`}`,
+    title: `${info.repo} ${same ? "source files" : "commit comparison"}`,
+  };
 }
 
 function changeHideKeys(v: VariantRevision, changeIndex: number, identities: OccurrenceKeys): string[] {
@@ -274,6 +282,23 @@ function buildGantry3WayVariants(loaded: { scene: Scene; report: Report }): Vari
 
 // ------------------------------------------------------------------ inline icons (strokeWidth 1.6)
 
+function IconArrow({ back }: { back?: boolean }) {
+  return (
+    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d={back ? "M13 8H3m4-4L3 8l4 4" : "M3 8h10M9 4l4 4-4 4"} />
+    </svg>
+  );
+}
+
+function IconTarget() {
+  return (
+    <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" aria-hidden="true">
+      <circle cx="8" cy="8" r="4.5" />
+      <path d="M8 1.5v4M8 10.5v4M1.5 8h4M10.5 8h4" />
+    </svg>
+  );
+}
+
 function IconPlus() {
   return (
     <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true">
@@ -300,22 +325,6 @@ function IconPanelRight() {
   );
 }
 
-function IconX() {
-  return (
-    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M4 4l8 8M12 4l-8 8" />
-    </svg>
-  );
-}
-
-function IconFlag() {
-  return (
-    <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M3.5 13.5V2.8M3.5 3.3h8l-1.5 2.8 1.5 2.8h-8" />
-    </svg>
-  );
-}
-
 function IconIsolate() {
   return (
     <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -330,15 +339,6 @@ function IconEye() {
     <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d="M1.6 8c1.1-2.4 3.5-4.2 6.4-4.2s5.3 1.8 6.4 4.2c-1.1 2.4-3.5 4.2-6.4 4.2S2.7 10.4 1.6 8Z" />
       <circle cx="8" cy="8" r="1.9" />
-    </svg>
-  );
-}
-
-function IconEyeOff() {
-  return (
-    <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M2.2 2.2l11.6 11.6M6.8 6.8a1.7 1.7 0 0 0 2.4 2.4" />
-      <path d="M4 5.2C2.8 6.1 2 7.2 1.6 8c1.1 2.4 3.5 4.2 6.4 4.2 1 0 2-.2 2.8-.6M12 10.6c1.1-.8 1.9-1.7 2.4-2.6C13.3 5.6 10.9 3.8 8 3.8c-.6 0-1.2.1-1.7.2" />
     </svg>
   );
 }
@@ -400,11 +400,6 @@ function fmtDelta(row: ChangeRow, report: Report): string {
   return "";
 }
 
-function categoryShortLabel(cat: Category): string {
-  const label = LABEL[cat];
-  return label[0].toUpperCase() + label.slice(1);
-}
-
 function cliCommandFor(
   source:
     | { kind: "sample"; name: string }
@@ -423,13 +418,17 @@ function cliCommandFor(
   }
   const sampleKey = source.name === "gantry-3way" ? "gantry-review" : source.name;
   const info = sampleByName(sampleKey);
-  const oldPath = info?.base.path || "old.step";
-  const newPath = info?.head.path || "new.step";
+  const packed = /\.7z\//.test(info?.base.path ?? "");
+  const oldPath = (!packed && info?.base.path) || "old.step";
+  const newPath = (!packed && info?.head.path) || "new.step";
   if (oldPath === newPath) {
-    return `compair git -time-limit 90s -format json ${short(info.base.commit)} ${short(info.head.commit)} ${oldPath}`;
+    return `compair git -time-limit 90s -format json ${short(info.base.commit)} ${short(info.head.commit)} "${oldPath}"`;
   }
-  return `compair diff -time-limit 90s -format json ${oldPath} ${newPath}`;
+  return `compair diff -time-limit 90s -format json "${oldPath}" "${newPath}"`;
 }
+
+const listedKeys = () => readRecentReviews().map(({ key }) => key);
+const shortCount = (n: number) => n < 1000 ? n : (Math.floor(n / 100) / 10) + "k";
 
 function precisionMm(v: number | undefined): string {
   if (v === undefined || !Number.isFinite(v)) return "—";
@@ -446,6 +445,15 @@ type SourceMeta =
   | ({ kind: "local"; baseName: string; digests: string[] | null } & InstalledLocalBatch)
   | { kind: "pr"; preview: Preview };
 
+// The files with their units, as the units change the size of the model.
+function viewKey(source: SourceMeta) {
+  if (source.kind === "sample") return `sample:${source.id}`;
+  if (source.kind === "pr") return `pr:${source.preview.repo}#${source.preview.pr}`;
+  return source.kind === "local" && source.digests ? `local:${source.digests.join("-")}:${pairUnits(source)}` : null;
+}
+const firstOrientation = (source: SourceMeta): Orientation =>
+  (source.kind === "sample" && STUDIO_SAMPLES.find(({ id }) => id === source.id)?.orientation) || UPRIGHT;
+
 interface ChangeGroup {
   key: string;
   cat: Category;
@@ -453,6 +461,8 @@ interface ChangeGroup {
   metric: string;
   items: ChangeRow[];
 }
+
+const SIZE_NAMES: Record<string, string> = { X: "Along X in the file", Y: "Along Y in the file", Z: "Along Z in the file", L: "Length along the part", W: "Width along the part", H: "Height along the part" };
 
 function instanceMetric(row: ChangeRow, report: Report) {
   if (row.cat !== "position_modified") return fmtDelta(row, report);
@@ -462,18 +472,41 @@ function instanceMetric(row: ChangeRow, report: Report) {
   ].filter(Boolean).join(" · ");
 }
 
-function selectedDimensions(variant: VariantRevision, index: number) {
-  const change = variant.report.changes[index];
-  for (const side of ["head", "base"] as const) {
-    const indices = change.occ[side];
-    if (indices.length === 0) continue;
-    if (indices.length !== 1) return null;
-    const occ = variant.scene[side][indices[0]];
-    if (!occ || occ.g < 0) return null;
-    const dims = computeOccurrenceDims(variant.scene, occ);
-    return dims.some((n) => n > 0) ? { label: side === "head" ? "New bounds (XYZ)" : "Old bounds (XYZ)", dims } : null;
-  }
-  return null;
+// The size of the selected part, at the first of its places, and of the old version where that differs.
+function measure(target: SelectedTarget | null, variant: VariantRevision | undefined) {
+  if (!target || !variant || variant.scene.flat) return null; // a drawing would measure its drawn line
+  const { scene, report } = variant;
+  const at = target.kind === "part" ? { base: [], head: [], [target.side]: [target.occIndex] } : report.changes[target.changeIndex]?.occ;
+  if (!at) return null;
+  const of = (side: Side) => {
+    const places = at[side].map((i) => scene[side][i]), [first] = places;
+    return first && places.every(({ g }) => g === first.g) ? partSize(scene.meshes[first.g], first.m) : null;
+  };
+  const side: Side = at.head.length ? "head" : "base", size = of(side);
+  if (!size?.mm.some((v) => v > 0)) return null;
+  const old = side === "head" ? of("base") : null;
+  const least = Math.max(report.threshold_mm ?? 0, 0.01);
+  const before = old?.letters === size.letters ? old.mm.map((v, k) => (Math.abs(v - size.mm[k]) < least ? null : sizeText(v))) : [];
+  return { variantId: variant.id, side, size, before };
+}
+
+// The loading bar keeps moving while the model is made ready.
+const viewport = () => import("./StudioViewport");
+const prepareModel = async (revisions: VariantRevision[], signal: AbortSignal) => {
+  const [{ prepareGeometries }] = await Promise.all([import("./builtGeometry"), revisions[0].scene.flat ? null : viewport()]);
+  await prepareGeometries(revisions.map((rev) => rev.scene), signal);
+};
+const preload = () => void import("./sampleStore").then(({ preloadSamples }) =>
+  preloadSamples(STUDIO_SAMPLES.flatMap(({ id, unlisted }) => unlisted ? [] : id)));
+
+// The parts that a sample opens without, so that its inside shows.
+function coverKeys(rev: VariantRevision, covers: string[]) {
+  const keys = buildOccurrenceKeys([rev]), hidden = new Set<string>();
+  for (const side of ["base", "head"] as const) rev.scene[side].forEach((occ, i) => {
+    const path = occ.path.split(" / ").slice(1).join(" / ") + " / ";
+    if (covers.some(cover => path.startsWith(cover + " / "))) hidden.add(keys.key(rev.id, side, i));
+  });
+  return hidden;
 }
 
 export function StudioApp() {
@@ -489,7 +522,7 @@ export function StudioApp() {
   const [synced, setSynced] = useState(true);
   const [dragMode, setDragMode] = useState<DragMode>("orbit");
 
-  const [sampleId, setSampleId] = useState<string>("jubilee-groovemount");
+  const [sampleId, setSampleId] = useState<string>(STUDIO_SAMPLES[0].id);
   const [source, setSource] = useState<SourceMeta>({ kind: "empty" });
   const [variants, setVariants] = useState<VariantRevision[]>([]);
   const [activeVariantId, setActiveVariantId] = useState<string>("v1");
@@ -499,6 +532,8 @@ export function StudioApp() {
 
   const [panelOpen, setPanelOpen] = useState(true);
   const [panelWidth, setPanelWidth] = useState<number>();
+  const [lit, setLit] = useState(true);
+  const toggleLights = useCallback(() => setLit((on) => !on), []);
   const [drawerViewport, setDrawerViewport] = useState(false);
   const panelEdge = useRef<PanelEdge>(null);
   const hidePanel = useCallback(() => panelEdge.current?.hide(), []);
@@ -508,12 +543,13 @@ export function StudioApp() {
   const filesModalRef = useRef<HTMLDivElement>(null);
   const [panelTab, setPanelTab] = useState<PanelTab>("changes");
   const [partSearch, setPartSearch] = useState("");
-  const [filterCat, setFilterCat] = useState<Category | "all">("all");
+  const [hiddenCats, setHiddenCats] = useState<Set<Category>>(() => new Set());
   const [expandedGroups, setExpandedGroups] = useState<Set<string>>(() => new Set());
   const [detailsOpen, setDetailsOpen] = useState(false);
 
   const [selection, setSelection] = useState<SelectedTarget[]>([]);
   const selected = selection.at(-1) ?? null; // the panel shows the last one
+  const [dragFromNone, setDragFromNone] = useState(false); // the details then wait for the end, or they would cover the rows
   const setSelected = useCallback((target: SelectedTarget | null) => setSelection(target ? [target] : []), []);
   const hoverTipRef = useRef<HoverTipHandle>(null);
   const setHoverInfo = useCallback((info: HoverInfo | null) => hoverTipRef.current?.show(info), []);
@@ -537,10 +573,13 @@ export function StudioApp() {
   const [shareOpen, setShareOpen] = useState(false);
   const [catMenuOpen, setCatMenuOpen] = useState(false);
   const [filesOpen, setFilesOpen] = useState(false);
-  const [filesTab, setFilesTab] = useState<"local" | "pr" | "recent">("local");
+  const [filesTab, setFilesTab] = useState<"local" | "pr">("local");
   const [recent, setRecent] = useState<RecentReview[]>([]);
   const recentRef = useRef<RecentReview[]>([]);
-  const [recentLocal, setRecentLocal] = useState<RecentReview | null>(null);
+  const [recentKey, setRecentKey] = useState<string | null>(null); // of the comparison on the screen
+  const [changing, setChanging] = useState(false); // the files window shows what is open, not a new comparison
+  // Files compared since the page was loaded can be opened again without choosing them.
+  const comparedRef = useRef(new Map<string, KeptComparison>());
 
   const [versionNames, setVersionNames] = useState<Record<string, string>>({});
   const [editingRevId, setEditingRevId] = useState<string | null>(null);
@@ -555,7 +594,12 @@ export function StudioApp() {
   const nextSlotIdRef = useRef(2);
   const [prUrlInput, setPrUrlInput] = useState("");
   const [prError, setPrError] = useState<string | null>(null);
-  const [progress, setProgress] = useState<string | null>(null);
+  const [progress, setProgressText] = useState<string | null>(null);
+  const [progressPart, setProgressPart] = useState<number>(); // 0 to 1, where the amount of work is known
+  const setProgress = useCallback((text: string | null) => {
+    setProgressText(text);
+    if (!text) setProgressPart(undefined);
+  }, []);
   const [compareError, setCompareError] = useState<string | null>(null);
   const [dragActive, setDragActive] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -581,11 +625,15 @@ export function StudioApp() {
   const pendingRestoreRef = useRef<LinkView | null>(null);
   const [startCamera, setStartCamera] = useState<number[] | null>(null);
   const cameraRef = useRef<(() => number[] | null) | null>(null);
+  const [orientation, setOrientation] = useState(UPRIGHT);
+  const quarterRef = useRef<((way: "toward" | "right") => Orientation) | null>(null);
+  const restRef = useRef<(() => number[] | null) | null>(null);
   const [sharedCamera, setSharedCamera] = useState<number[] | null>(null);
   // The files that a link was made with, until the same ones are compared.
   const [linked, setLinked] = useState<(LinkedFiles & { view: LinkView }) | null>(null);
   const [issue, setIssue] = useState("");
   const linkedIssue = githubLink(issue);
+  const issueNow = useSteady(() => linkedIssue); // after a reload, files are compared again before the page knows the issue
   const toastTimerRef = useRef<number | null>(null);
 
   const showToast = useCallback((msg: string) => {
@@ -598,6 +646,8 @@ export function StudioApp() {
     const entries = saveRecentReview(review, recentRef.current);
     recentRef.current = entries;
     setRecent(entries);
+    setRecentKey(review.key);
+    void forgetUnlisted(listedKeys).catch(() => {});
   }, []);
 
   // Install source, comparison and restored decisions together, only for the
@@ -633,8 +683,11 @@ export function StudioApp() {
     setEarlierLink(false);
     setSource(nextSource);
     setVariants(revisions);
-    setStartCamera(null);
+    const key = viewKey(nextSource), view = key ? readView(key) : null;
+    setOrientation(view?.orientation ?? firstOrientation(nextSource));
+    setStartCamera(view?.camera ?? null);
     setActiveVariantId(revisions[0]?.id ?? "v1");
+    fillLoadingBar();
     return true;
   }, [showToast]);
 
@@ -663,11 +716,11 @@ export function StudioApp() {
     return `local:${source.baseName}`;
   }, [source]);
 
-  const baseDisplayName = versionNames[`${sourceKey}:__base__`] || "Original";
+  const baseDisplayName = versionNames[`${sourceKey}:__base__`] || BEFORE;
 
   const getVariantLabel = useCallback(
-    (v: { id: string; label: string }) => versionNames[`${sourceKey}:${v.id}`] || v.label,
-    [versionNames, sourceKey],
+    (v: { id: string }) => versionNames[`${sourceKey}:${v.id}`] || versionLabel(variants.findIndex(({ id }) => id === v.id), variants.length),
+    [versionNames, sourceKey, variants],
   );
 
   const variantLabelsMap = useMemo(() => {
@@ -792,8 +845,8 @@ export function StudioApp() {
   // hydrated values before the writer runs, avoiding overwriting saved dark theme/layout)
   useEffect(() => {
     if (!prefsReady) return;
-    writeStudioPrefs({ theme, layout, singleMode, fadeUnchanged, synced, panelOpen, panelWidth });
-  }, [prefsReady, theme, layout, singleMode, fadeUnchanged, synced, panelOpen, panelWidth]);
+    writeStudioPrefs({ theme, layout, singleMode, fadeUnchanged, synced, lit, panelOpen, panelWidth });
+  }, [prefsReady, theme, layout, singleMode, fadeUnchanged, synced, lit, panelOpen, panelWidth]);
 
   // Clean up timers on unmount
   useEffect(() => () => {
@@ -838,6 +891,7 @@ export function StudioApp() {
       for (const part of parts) for (const key of keysOf(part.id)) if (!shown.has(key)) hidden.add(key);
     }
     setHiddenKeys(hidden);
+    setHiddenCats(new Set(view.without));
 
     const targetOf = (change?: number, partKey?: string | null): SelectedTarget | null => {
       if (change !== undefined && variant.report.changes[change]) return { kind: "change", changeIndex: change, variantId: variant.id };
@@ -859,8 +913,12 @@ export function StudioApp() {
       const old = target?.kind === "part" ? target.side === "base" : target && !variant.report.changes[target.changeIndex].occ.head.length;
       setWipe(old ? 0 : 100);
     }
-    if (view.camera) setStartCamera(view.camera);
-    else if (target) setFocusKey((k) => k + 1);
+    // A link shows what its sender saw, not what this visitor saw last.
+    if (view.layout || view.camera) {
+      setStartCamera(view.camera ?? null);
+      setOrientation(view.orientation ?? UPRIGHT);
+    }
+    if (!view.camera && target) setFocusKey((k) => k + 1);
   }, [showToast]);
 
   // Load sample (including built-in 3-way Gantry showcase)
@@ -884,7 +942,7 @@ export function StudioApp() {
       setHoverInfo(null);
       setHiddenKeys(new Set());
       setIsolated(false);
-      setFilterCat("all");
+      setHiddenCats(new Set());
       setPartSearch("");
       setExpandedGroups(new Set());
       setDetailsOpen(false);
@@ -895,11 +953,13 @@ export function StudioApp() {
     const nextSource: SourceMeta = { kind: "sample", id, label: meta.label, issue: opts?.issue };
 
     try {
+      const { openSample } = await import("./sampleStore");
       if (id === "gantry-3way") {
-        const loaded = await loadSample("gantry-review", abort.signal);
+        const loaded = await openSample("gantry-review", abort.signal, setProgressPart);
         abort.signal.throwIfAborted();
         const built = buildGantry3WayVariants(loaded);
         // Demo revisions have no complete artifact pin here. Keep them session-only.
+        await prepareModel(built, abort.signal);
         opts?.beforeInstall?.();
         if (!installReview(abort, nextSource, built, built.map(() => null))) return;
         resetReviewContext();
@@ -911,7 +971,7 @@ export function StudioApp() {
         setFitKey((k) => k + 1);
         applyPendingRestore(built, `sample:${id}`);
       } else {
-        const loaded = await loadSample(id, abort.signal);
+        const loaded = await openSample(id, abort.signal, setProgressPart);
         abort.signal.throwIfAborted();
         const info = sampleByName(id);
         const rev: VariantRevision = {
@@ -925,6 +985,7 @@ export function StudioApp() {
           kind: "sample", repo: info.repo, id: info.name, base: info.base, head: info.head,
         }, rev.report, rev.scene);
         const earlierKey = `compair:sample:${info.name}:${revision(info)}`;
+        await prepareModel([rev], abort.signal);
         opts?.beforeInstall?.();
         if (!installReview(abort, nextSource, [rev], [scope], false, [earlierKey])) return;
         resetReviewContext();
@@ -941,7 +1002,9 @@ export function StudioApp() {
           pendingRestoreRef.current = null;
           showToast("This link is for an older revision. Showing the current one.");
         }
+        const linked = pendingRestoreRef.current, open = !linked?.layout || linked.hide?.[0] === "covers";
         applyPendingRestore([rev], `sample:${id}`);
+        if (meta.covers && open) setHiddenKeys(coverKeys(rev, meta.covers));
       }
       opts?.onInstall?.();
       setSampleId(id);
@@ -984,13 +1047,14 @@ export function StudioApp() {
         setEarlierLink(earlierLink);
         setVariants(variants);
         setStartCamera(null);
+        setOrientation(orientation);
         setSource(source);
         setSampleId(sampleId);
         setActiveVariantId(activeVariantId);
         setSelection(selection);
         setHiddenKeys(hiddenKeys);
         setIsolated(isolated);
-        setFilterCat(filterCat);
+        setHiddenCats(hiddenCats);
         setExpandedGroups(expandedGroups);
         setPanelTab(panelTab);
         setPanelOpen(panelOpen);
@@ -1066,13 +1130,13 @@ export function StudioApp() {
       setHoverInfo(null);
       setHiddenKeys(new Set());
       setIsolated(false);
-      setFilterCat("all");
+      setHiddenCats(new Set());
       setPartSearch("");
       setExpandedGroups(new Set());
       setDetailsOpen(false);
       setCopied(false);
       setLoading(true);
-      setProgress(`Loading PR #${preview.pr}…`);
+      setProgress("Loading PR…");
       seen("/studio/pull-request");
 
       try {
@@ -1083,12 +1147,12 @@ export function StudioApp() {
         const [oldFile, newFile] = await fetchPreview(preview, abort.signal);
         abort.signal.throwIfAborted();
 
-        setProgress(`Reading PR #${preview.pr}…`);
+        setProgress("Reading files…");
         const pair = await readPair(oldFile, newFile, abort.signal);
         const settings = { ...preview.settings, precision: "auto" as const };
         const out = await compareFiles(
           pair,
-          (msg) => { if (compareAbortRef.current === abort && !abort.signal.aborted) setProgress(`Comparing PR #${preview.pr} · ${msg}`); },
+          (msg) => { if (compareAbortRef.current === abort && !abort.signal.aborted) setProgress(msg); },
           settings,
           abort.signal,
         );
@@ -1109,6 +1173,7 @@ export function StudioApp() {
           head: { commit: preview.head, path: pairMeta.next }, settings,
         }, rev.report, rev.scene);
         const earlierKey = "compair:github:" + JSON.stringify([preview.repo, preview.base, preview.head, pairMeta, preview.settings]);
+        await prepareModel([rev], abort.signal);
         if (!installReview(abort, { kind: "pr", preview }, [rev], [scope], false, [earlierKey])) return;
         used("pull-request", JSON.stringify([preview.repo, preview.base, preview.head, pairMeta.old, pairMeta.next]));
         setPrUrlInput(`https://github.com/${preview.repo}/pull/${preview.pr}`);
@@ -1152,8 +1217,14 @@ export function StudioApp() {
   // Hydrate saved preferences + URL share parameters on mount
   useEffect(() => {
     const saved = readStudioPrefs();
-    recentRef.current = readRecentReviews();
+    recentRef.current = readRecentReviews().filter(review => review.kind === "pr");
     setRecent(recentRef.current);
+    // An entry opens by itself. Those whose files are no longer here go.
+    void keptKeys().catch((): string[] => []).then(keys => {
+      recentRef.current = pruneRecentReviews(review => review.kind === "pr" || keys.includes(review.key) || comparedRef.current.has(review.key));
+      setRecent(recentRef.current);
+      return forgetUnlisted(listedKeys);
+    }).catch(() => {});
     const params = new URLSearchParams(window.location.search);
     const fragment = window.location.hash;
     const urlSample = params.get("sample");
@@ -1168,6 +1239,7 @@ export function StudioApp() {
     if (saved.singleMode) setSingleMode(saved.singleMode);
     if (saved.fadeUnchanged !== undefined) setFadeUnchanged(saved.fadeUnchanged);
     if (saved.synced !== undefined) setSynced(saved.synced);
+    if (saved.lit !== undefined) setLit(saved.lit);
 
     setPanelWidth(saved.panelWidth);
     if (window.innerWidth <= 900) setPanelOpen(false);
@@ -1200,39 +1272,46 @@ export function StudioApp() {
       }
     }
 
+    const chooseFiles = () => {
+      setFilesTab("local");
+      setFilesOpen(true);
+      const files = linkedFiles(fragment);
+      if (files) {
+        setLinked({ ...files, view });
+        setBaseUnitDraft({ value: files.base });
+        setLocalOptions(files.options);
+        setLocalNewSlots(files.heads.map(unit => ({ id: nextSlotIdRef.current++, file: null, customName: null, unit })));
+      }
+      // Without the files' fingerprints a link has no view to restore.
+      const url = new URL(window.location.href);
+      url.search = "?files=1";
+      if (!files) url.hash = linkIssue && new URLSearchParams({ source: linkIssue }).toString();
+      window.history.replaceState({ ...window.history.state, compairOpen: undefined }, "", url);
+      setLoading(false);
+      seen("/studio/files");
+    };
+    if (localEntry) {
+      const open: unknown = window.history.state?.compairOpen;
+      if (typeof open === "string") void reopenAfterReload(open).then(found => found || chooseFiles());
+      else chooseFiles();
+      return;
+    }
     if (params.get("files") === "1") {
       setFilesTab("local");
       setFilesOpen(true);
-      if (localEntry) {
-        const files = linkedFiles(fragment);
-        if (files) {
-          setLinked({ ...files, view });
-          setBaseUnitDraft({ value: files.base });
-          setLocalOptions(files.options);
-          setLocalNewSlots(files.heads.map(unit => ({ id: nextSlotIdRef.current++, file: null, customName: null, unit })));
-        }
-        // Without the files' fingerprints a link has no view to restore.
-        const url = new URL(window.location.href);
-        url.search = "?files=1";
-        if (!files) url.hash = linkIssue && new URLSearchParams({ source: linkIssue }).toString();
-        window.history.replaceState(window.history.state, "", url);
-        setLoading(false);
-        seen("/studio/files");
-        return;
-      }
     }
 
     const chosenSample =
       urlSample && STUDIO_SAMPLES.some((s) => s.id === urlSample)
         ? urlSample
-        : "jubilee-groovemount";
+        : STUDIO_SAMPLES[0].id;
     void fetchSample(chosenSample, { preserveViewPrefs: preserveViewPrefs || Boolean(urlSample), issue: linkIssue });
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Run one immutable base-to-revisions batch sequentially with explicit pair settings.
   const runLocalMultiCompare = useCallback(
     async (baseFile: File, baseUnit: Unit, slots: readonly LocalSlot[], options: LocalOptions, baseNameDraft: { value: string | null },
-      refit?: { variantId: string; updatePicker: () => void; keyboardTrigger?: HTMLButtonElement }) => {
+      refit?: { variantId: string; updatePicker: () => void; keyboardTrigger?: HTMLButtonElement }, kept?: KeptComparison) => {
       compareAbortRef.current?.abort();
       compareAbortRef.current = null;
       pendingRestoreRef.current = null;
@@ -1252,7 +1331,8 @@ export function StudioApp() {
         }
         return;
       }
-      const expected = refit ? null : linked?.digests;
+      const expected = refit || kept ? null : linked?.digests;
+      const finished = kept?.finished?.reader === VENDOR ? kept.finished : null;
       const otherFiles = "This link needs the files that it was made with, in the same order.";
       if (expected && expected.length !== pairs.length + 1) {
         setCompareError(otherFiles);
@@ -1276,22 +1356,19 @@ export function StudioApp() {
       try {
         // Every pair must be able to fit even before its geometry is read.
         // A refusal leaves the installed review untouched and avoids starting a batch that cannot finish.
-        if (device) {
+        if (device && !finished) {
           const resident = batchResidentBytes(installed, []);
           for (const file of newFiles) assertCadBatchInputMemory(baseFile, file, device, resident);
         }
-        await prepareReader([baseFile.name, ...newFiles.map((f) => f.name)]);
+        if (!finished) await prepareReader([baseFile.name, ...newFiles.map((f) => f.name)]);
         abort.signal.throwIfAborted();
 
-        const results: VariantRevision[] = [];
-        const scopes: (DecisionScope | null)[] = [];
+        const { results, scopes, digests, earlierKeys }: Finished = finished ?? { reader: VENDOR, results: [], scopes: [], digests: [], earlierKeys: [] };
         const completedMeshes = new CompletedBatchMeshes();
-        const digests: (string | null)[] = [];
-        const earlierKeys: string[] = [];
-        for (let i = 0; i < newFiles.length; i++) {
+        for (let i = 0; i < newFiles.length && !finished; i++) {
           const { file: nf, settings } = pairs[i];
           const label = `v${i + 1}`;
-          setProgress(`Comparing Base → ${label} · Reading files…`);
+          setProgress("Reading files…");
           const resident = device ? batchResidentBytes(installed, results.map(result => result.scene)) : 0;
           if (device) assertCadBatchInputMemory(baseFile, nf, device, resident);
           const pair = await readPair(baseFile, nf, abort.signal);
@@ -1305,7 +1382,7 @@ export function StudioApp() {
           if (expected && digests.some((digest, k) => digest !== expected[k])) throw new Error(otherFiles);
           const out = await compareFiles(
             pair,
-            (msg) => { if (compareAbortRef.current === abort && !abort.signal.aborted) setProgress(`Comparing Base → ${label} · ${msg}`); },
+            (msg) => { if (compareAbortRef.current === abort && !abort.signal.aborted) setProgress(msg); },
             settings,
             abort.signal,
             resident,
@@ -1344,12 +1421,13 @@ export function StudioApp() {
           }))),
         };
         const pinned = digests.every(digest => digest !== null) ? digests as string[] : null;
+        await prepareModel(results, abort.signal);
         if (!installReview(abort, { kind: "local", baseName: baseFile.name, digests: pinned, ...batch }, results, scopes, !!refit, earlierKeys)) return;
         setSelected(null);
         setHoverInfo(null);
         setHiddenKeys(new Set());
         setIsolated(false);
-        setFilterCat("all");
+        setHiddenCats(new Set());
         setPartSearch("");
         setExpandedGroups(new Set());
         setDetailsOpen(false);
@@ -1408,15 +1486,21 @@ export function StudioApp() {
         applyPendingRestore(results, localKey);
         setLinked(null);
         setLoadError(null);
-        setRecentLocal(null);
-        rememberReview(localReview(baseFile, newFiles));
+        const review = localReview(baseFile, newFiles);
+        const files: KeptComparison = { key: review.key, base: baseFile, baseUnit, heads: pairs.map(({ file, settings }) => ({ file, unit: settings.head })), options };
+        comparedRef.current.set(review.key, files);
+        rememberReview(review);
+        const keep = (entry: KeptComparison) => keepComparison(entry, listedKeys);
+        // Without room for the result the files are kept, and are compared again.
+        if (!finished) void keep({ ...files, finished: { reader: VENDOR, results, scopes, digests, earlierKeys } }).catch(() => keep(files)).catch(() => {});
         seen("/studio/own-files");
         used("own-files", [...digests].sort().join(" "));
         const url = new URL(window.location.href);
         url.search = "?files=1";
-        // After a reload the same files are chosen again. With the same settings their decisions come back.
-        url.hash = new URLSearchParams({ units: pairUnits(batch), ...(linkedIssue && { source: linkedIssue }) }).toString();
-        window.history.replaceState(window.history.state, "", url);
+        // After a reload it opens again. Where its files are not kept, they are chosen again with the same settings.
+        const linkIssue = issueNow();
+        url.hash = new URLSearchParams({ units: pairUnits(batch), ...(linkIssue && { source: linkIssue }) }).toString();
+        window.history.replaceState({ ...window.history.state, compairOpen: review.key }, "", url);
       } catch (err) {
         if (!abort.signal.aborted) {
           const message = err instanceof Error ? err.message : "Comparison failed.";
@@ -1434,7 +1518,7 @@ export function StudioApp() {
         }
       }
     },
-    [applyPendingRestore, installReview, linked, linkedIssue, rememberReview, showToast, source, variants],
+    [applyPendingRestore, installReview, issueNow, linked, rememberReview, showToast, source, variants],
   );
 
   const handleLoadPrUrl = useCallback(async () => {
@@ -1489,9 +1573,8 @@ export function StudioApp() {
   }, [rows]);
 
   const visibleRows = useMemo(() => {
-    const list = filterCat === "all" ? rows : rows.filter((r) => r.cat === filterCat);
-    return [...list].sort((a, b) => a.rank - b.rank || (b.peak ?? b.movedMm ?? 0) - (a.peak ?? a.movedMm ?? 0));
-  }, [rows, filterCat]);
+    return rows.filter((r) => !hiddenCats.has(r.cat)).sort((a, b) => a.rank - b.rank || (b.peak ?? b.movedMm ?? 0) - (a.peak ?? a.movedMm ?? 0));
+  }, [rows, hiddenCats]);
 
   // Smart grouping of repeated identical changes: (cat, cleanDisplayName, metric)
   const groupedChanges = useMemo((): ChangeGroup[] => {
@@ -1512,6 +1595,15 @@ export function StudioApp() {
     }
     return order.map((k) => map.get(k)!);
   }, [visibleRows, activeVariant]);
+
+  const changeSections = useMemo(() => {
+    const sections: { cat: Category; groups: ChangeGroup[] }[] = [];
+    for (const group of groupedChanges) {
+      if (sections.at(-1)?.cat !== group.cat) sections.push({ cat: group.cat, groups: [] });
+      sections.at(-1)!.groups.push(group);
+    }
+    return sections;
+  }, [groupedChanges]);
 
   // Full unfiltered All Parts list (total badge count NEVER mutates during search)
   const totalPartsList = useMemo(() => {
@@ -1546,7 +1638,7 @@ export function StudioApp() {
           cleanPath: cleanAssemblyPath(rawPath),
           rawPath,
           category: occ.s,
-          statusLabel: statusLabelFor(occ.s),
+          statusLabel: partStatus(activeVariant, side, idx),
         });
       });
     };
@@ -1595,6 +1687,26 @@ export function StudioApp() {
     [selectedHideKeys, hiddenKeys],
   );
 
+  const chooseGroups = (next: Set<Category>) => {
+    // What a group takes out of the view does not stay selected.
+    const gone = (target: SelectedTarget, cats: Set<Category>) => {
+      const variant = variants.find((v) => v.id === target.variantId);
+      if (!variant) return false;
+      const out = (side: "base" | "head", i: number) => inHiddenGroups(variant.scene, variant.report, side, i, cats);
+      if (target.kind === "part") return out(target.side, target.occIndex);
+      const change = variant.report.changes[target.changeIndex];
+      if (!change) return false;
+      const parts = (["base", "head"] as const).flatMap((side) => change.occ[side].map((i) => out(side, i)));
+      return cats.has(change.category) || (parts.length > 0 && parts.every(Boolean));
+    };
+    const left = selection.filter((target) => !gone(target, next) || gone(target, hiddenCats));
+    if (left.length < selection.length) setSelection(left);
+    if (!left.length) setIsolated(false);
+    else if (left.length < selection.length) setFocusKey((k) => k + 1);
+    setHiddenCats(next);
+  };
+  const hiddenGroups = categoryCounts.filter(({ cat }) => hiddenCats.has(cat));
+
   const autoAdjustWipeForTarget = useCallback(
     (target: SelectedTarget, force = false) => {
       if (!force && (layout !== "single" || singleMode !== "wipe")) return;
@@ -1618,7 +1730,6 @@ export function StudioApp() {
     setActiveVariantId(variantId);
     setSelected(null);
     setIsolated(false);
-    setFilterCat("all");
     setExpandedGroups(new Set());
     setDetailsOpen(false);
   }, []);
@@ -1636,8 +1747,7 @@ export function StudioApp() {
       const last = next.at(-1);
       if (!last) return void setIsolated(false);
       if (last.variantId !== activeVariantId) setActiveVariantId(last.variantId);
-      if (add) return; // the view stays where the next part can be clicked
-      autoAdjustWipeForTarget(last);
+      if (!add) autoAdjustWipeForTarget(last);
       setFocusKey((k) => k + 1);
     },
     [selection, activeVariantId, autoAdjustWipeForTarget],
@@ -1670,6 +1780,45 @@ export function StudioApp() {
     [activeVariant, handleSelect],
   );
 
+  // Up and down show the row above or below the current one in the open list.
+  const stepRow = useSteady((key: string) => {
+    const list = document.querySelector(".studio-list-scroll"), rows = [...list?.querySelectorAll("[data-rows]") ?? []];
+    if (!list || !rows.length) return;
+    const here = list.contains(document.activeElement) ? document.activeElement : list.querySelector('[data-rows] [aria-pressed="true"]');
+    const at = rows.findIndex((row) => row.contains(here));
+    const below = here ? rows.findIndex((row) => here.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING) : 0;
+    const above = at >= 0 ? at - 1 : (here && below >= 0 ? below : rows.length) - 1;
+    const row = rows.at(key === "Home" ? 0 : key === "End" || (key === "ArrowDown" && below < 0) ? -1 : key === "ArrowDown" ? below : Math.max(above, 0));
+    const button = row?.querySelector("button");
+    button?.focus();
+    // A click on the only selected row would clear it.
+    if (button?.getAttribute("aria-pressed") !== "true" || selection.length > 1) button?.click();
+  });
+  const stepOnKey = (e: React.KeyboardEvent<HTMLElement>) => {
+    if (!["ArrowUp", "ArrowDown", "Home", "End"].includes(e.key) || e.shiftKey || e.metaKey || e.ctrlKey || e.altKey) return;
+    e.preventDefault();
+    stepRow(e.key);
+  };
+
+  // A drag starts from what is selected then, so going back over a row leaves it as it was.
+  const dragSelect = (targets: SelectedTarget[], off: boolean) => {
+    const rest = selection.filter((s) => !targets.some((t) => sameTarget(s, t)));
+    const next = off ? rest : [...selection, ...targets.filter((t) => !selection.some((s) => sameTarget(s, t)))];
+    setDragFromNone(!selection.length);
+    setCopied(false);
+    setDetailsOpen(false);
+    setSelection(next);
+    if (next.length) setFocusKey((k) => k + 1);
+    else setIsolated(false);
+  };
+  const changeDrag = useRowDrag((ids, off) => {
+    if (activeVariant) dragSelect(ids.map((id) => ({ kind: "change", changeIndex: Number(id), variantId: activeVariant.id })), off);
+  });
+  const partDrag = useRowDrag((ids, off) => {
+    if (activeVariant) dragSelect(ids.map((id) => filteredPartsList[Number(id)]).map((item) =>
+      targetAt(activeVariant, item.side, item.occIndex, item.partKey)), off);
+  });
+
   const unhideKeys = useCallback((keys: string[]) => {
     if (!keys.length) return;
     setHiddenKeys((prev) => {
@@ -1678,6 +1827,16 @@ export function StudioApp() {
       return next;
     });
   }, []);
+
+  const rowKeysOf = (change: number) => activeVariant ? changeHideKeys(activeVariant, change, identities) : [];
+  const isRowHidden = (change: number) => {
+    const keys = rowKeysOf(change);
+    return keys.length > 0 && keys.every((k) => hiddenKeys.has(k));
+  };
+  const pickChange = useSteady((change: number, add: boolean) => handlePickRows([change], add));
+  const unhideChange = useSteady((change: number) => unhideKeys(rowKeysOf(change)));
+  const pickPart = useSteady((index: number, add: boolean) => handlePickPartFromList(filteredPartsList[index], add));
+  const unhidePart = useSteady((index: number) => unhideKeys([filteredPartsList[index].partKey]));
 
   const toggleHideSelected = useCallback(() => {
     if (!selectedHideKeys.length) return;
@@ -1748,7 +1907,22 @@ export function StudioApp() {
     for (const t of selection) if (t.kind === "change") setRowDecision(t.variantId, t.changeIndex, decided(next) ? null : next);
   };
 
-  const fitView = useCallback(() => setFitKey((k) => k + 1), []);
+  const fitView = useCallback(() => {
+    setOrientation(firstOrientation(source));
+    setFitKey((k) => k + 1);
+  }, [source]);
+  const turnView = useCallback((way: "toward" | "right") => {
+    if (quarterRef.current) setOrientation(quarterRef.current(way));
+  }, []);
+  // The next visit shows each model from where the visitor left it.
+  const rememberView = useSteady(() => {
+    const key = viewKey(source), camera = restRef.current?.();
+    if (key && camera !== undefined) writeView(key, camera || orientation !== firstOrientation(source) ? { orientation, camera } : null);
+  });
+  useEffect(() => {
+    window.addEventListener("pagehide", rememberView);
+    return () => window.removeEventListener("pagehide", rememberView);
+  }, [rememberView]);
   const toggleTheme = useCallback(() => fadeTheme(() => setTheme((prev) => (prev === "light" ? "dark" : "light"))), []);
   const toggleLayout = useCallback(() => setLayout((prev) => (prev === "single" ? "split" : "single")), []);
   const toggleFade = useCallback(() => setFadeUnchanged((prev) => !prev), []);
@@ -1796,8 +1970,12 @@ export function StudioApp() {
   const shownTab = panelTabs.some(tab => tab.id === panelTab) ? panelTab : "changes";
 
   // A link holds only a short list of hidden parts.
-  const hiddenList = useMemo(() => [...hiddenKeys].join(","), [hiddenKeys]);
-  const hiddenFits = hiddenKeys.size <= 24 && hiddenList.length <= 600;
+  const hiddenList = useMemo(() => {
+    const covers = source.kind === "sample" && STUDIO_SAMPLES.find(s => s.id === source.id)?.covers;
+    const keys = covers && variants[0] ? coverKeys(variants[0], covers) : null;
+    return keys?.size === hiddenKeys.size && [...keys].every(key => hiddenKeys.has(key)) ? "covers" : [...hiddenKeys].join(",");
+  }, [hiddenKeys, source, variants]);
+  const hiddenFits = hiddenList === "covers" || hiddenKeys.size <= 24 && hiddenList.length <= 600;
 
   const shareUrl = useMemo(() => {
     if (typeof window === "undefined") return "";
@@ -1828,6 +2006,7 @@ export function StudioApp() {
     params.set("sync", synced ? "1" : "0");
     if (layout === "single" && singleMode === "wipe") params.set("pos", String(wipe));
     if (shownTab !== "changes") params.set("tab", shownTab);
+    if (orientation !== UPRIGHT) params.set("turn", orientation);
     if (sharedCamera) params.set("cam", sharedCamera.map(n => +n.toPrecision(6)).join(","));
     if (activeVariant) params.set("v", activeVariant.id);
 
@@ -1850,10 +2029,11 @@ export function StudioApp() {
     }
 
     if (hiddenList && hiddenFits) params.set("hide", hiddenList);
+    if (hiddenCats.size) params.set("without", [...hiddenCats].join(","));
 
     if (local) url.hash = params.toString();
     return url.toString();
-  }, [source, linkedIssue, sharedCamera, shownTab, layout, singleMode, wipe, fadeUnchanged, synced, activeVariant, selected, selection, isolated, sourceKey, versionNames, hiddenList, hiddenFits]);
+  }, [source, linkedIssue, orientation, sharedCamera, shownTab, layout, singleMode, wipe, fadeUnchanged, synced, activeVariant, selected, selection, isolated, sourceKey, versionNames, hiddenList, hiddenFits, hiddenCats]);
 
   const handleCopyShareLink = useCallback(async () => {
     if (!shareUrl) return;
@@ -1935,7 +2115,7 @@ export function StudioApp() {
   }, [drawerOpen]);
 
   useEffect(() => {
-    if (!filesOpen) return;
+    if (!filesOpen) return void setChanging(false);
     // Drag-and-drop and restored links can open Files without using its trigger.
     // Do not leave an underlying popup active while the dialog owns focus.
     setCatMenuOpen(false);
@@ -1974,14 +2154,11 @@ export function StudioApp() {
   useEffect(() => {
     if (catMenuOpen) {
       const menu = catMenuRef.current;
-      (menu?.querySelector<HTMLElement>('[role="option"][aria-selected="true"]')
-        ?? menu?.querySelector<HTMLElement>('[role="option"]'))?.focus();
+      menu?.style.setProperty("--menu-top", `${menu.getBoundingClientRect().bottom + 4}px`);
+      menu?.querySelector<HTMLElement>('[role="checkbox"]')?.focus();
     }
   }, [catMenuOpen]);
 
-  // The change list has independent buttons for expanding and unhiding rows.
-  // Do not use listbox roles for that composite. Arrow keys move between the
-  // main row buttons without activating a change.
   function moveRowFocus(e: React.KeyboardEvent<HTMLElement>, selector: string) {
     const buttons = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>(selector));
     const index = buttons.indexOf(e.target as HTMLButtonElement);
@@ -2010,6 +2187,61 @@ export function StudioApp() {
     tabs[next]?.focus();
     tabs[next]?.click();
   }
+
+  const emptyPicker = (revisions = 1) => {
+    setLocalBase(null);
+    setLocalBaseNameDraft({ value: null });
+    setBaseUnitDraft({ value: defaults.base });
+    setLocalOptions(localDefaults);
+    setCompareError(null);
+    setLocalNewSlots(Array.from({ length: revisions }, () => ({ id: nextSlotIdRef.current++, file: null, customName: null, unit: defaults.head })));
+  };
+
+  const newComparison = () => {
+    // Files that were chosen but not compared yet stay.
+    if (localBase && [...comparedRef.current.values()].some(({ base }) => base === localBase)) emptyPicker();
+    setChanging(false);
+    setFilesTab("local");
+    setFilesOpen(true);
+  };
+  const onNewKey = useEffectEvent(newComparison);
+
+  const forgetRecent = (review: RecentReview) => {
+    recentRef.current = removeRecentReview(review, recentRef.current);
+    setRecent(recentRef.current);
+    void forgetComparison(review.key).catch(() => {});
+  };
+
+  // The files and the result of an earlier comparison, as they were kept. False where the browser no longer has them.
+  const reopen = async (key: string) => {
+    compareAbortRef.current?.abort();
+    const abort = new AbortController();
+    compareAbortRef.current = abort;
+    setLoading(false);
+    setProgress("Reading files…");
+    const kept = await keptComparison(key).catch(() => undefined) ?? comparedRef.current.get(key);
+    if (abort.signal.aborted) return true;
+    setProgress(null);
+    if (!kept) return false;
+    const slots = kept.heads.map(head => ({ ...head, id: nextSlotIdRef.current++, customName: null }));
+    setLocalBase(kept.base);
+    setLocalBaseNameDraft({ value: null });
+    setBaseUnitDraft({ value: kept.baseUnit });
+    setLocalOptions(kept.options);
+    setLocalNewSlots(slots);
+    void runLocalMultiCompare(kept.base, kept.baseUnit, slots, kept.options, { value: null }, undefined, kept);
+    return true;
+  };
+
+  const openRecent = async (review: RecentReview) => {
+    if (review.key === recentKey && (source.kind === "local" || source.kind === "pr")) return;
+    if (review.kind === "pr") return void loadPrPreview(withOmitted(parsePreview(new URLSearchParams(review.params))));
+    if (await reopen(review.key)) return;
+    forgetRecent(review);
+    showToast("This browser no longer has the files of that comparison.");
+  };
+
+  const reopenAfterReload = useEffectEvent(reopen);
 
   // Global keyboard shortcuts
   useEffect(() => {
@@ -2040,6 +2272,10 @@ export function StudioApp() {
 
       if (isField || filesOpen || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
       if (drawerOpen && interactive) return;
+      if ((e.key === "ArrowUp" || e.key === "ArrowDown") && !e.shiftKey && !target?.closest('[role="slider"], [role="listbox"], [role="dialog"]')) {
+        e.preventDefault();
+        return void stepRow(e.key);
+      }
       if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && interactive) return;
       if (e.repeat && e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
 
@@ -2053,6 +2289,10 @@ export function StudioApp() {
       }
 
       const lower = e.key.toLowerCase();
+      if (lower === studioActions.create.key.toLowerCase()) {
+        e.preventDefault();
+        return void onNewKey();
+      }
       if (lower === studioActions.layout.key.toLowerCase()) {
         e.preventDefault();
         return void toggleLayout();
@@ -2069,9 +2309,17 @@ export function StudioApp() {
         e.preventDefault();
         return void fitView();
       }
+      if ((lower === "x" || lower === "y") && !activeVariant?.scene.flat) {
+        e.preventDefault();
+        return void turnView(lower === "x" ? "toward" : "right");
+      }
       if (lower === studioActions.pan.key.toLowerCase()) {
         e.preventDefault();
         return void setDragMode((m) => (m === "orbit" ? "pan" : "orbit"));
+      }
+      if (lower === studioActions.lights.key.toLowerCase() && !activeVariant?.scene.flat) {
+        e.preventDefault();
+        return void toggleLights();
       }
       if (lower === studioActions.sync.key.toLowerCase() && layout === "split") {
         e.preventDefault();
@@ -2129,8 +2377,12 @@ export function StudioApp() {
     toggleFade,
     toggleSync,
     toggleTheme,
+    toggleLights,
     fitView,
+    turnView,
+    activeVariant,
     toggleHideSelected,
+    stepRow,
     flipRevision,
     autoAdjustWipeForTarget,
     layout,
@@ -2202,8 +2454,7 @@ export function StudioApp() {
   const flaggedBefore = useMemo(() => source.kind === "local" && source.digests ? readFlags(source.digests[0], decisionStorage()) : [], [source]);
   const earlierFlags = useMemo(() => source.kind === "local" && !!source.digests && hasEarlierFlags(source.digests[0], decisionStorage()), [source]);
 
-  const heroAngle: [number, number, number] =
-    STUDIO_SAMPLES.find((s) => s.id === sampleId)?.angle ?? [1, -1.4, 0.9];
+  const heroAngle = source.kind === "sample" ? STUDIO_SAMPLES.find((s) => s.id === source.id)?.angle : undefined;
   const palette = STUDIO_PALETTES[theme];
   const activeDecisions = decisions[activeVariant?.id ?? ""] ?? NO_DECISIONS;
   const selectedChanges = useMemo(() => new Set(selection.flatMap((target) =>
@@ -2216,6 +2467,7 @@ export function StudioApp() {
     activeDecisions,
     selectedReviewId,
   ), [rows, groupedChanges, activeDecisions, selectedReviewId]);
+  const reviewDetail = `${review.unresolved} unresolved${review.uncertain > 0 ? `, ${review.uncertain} need verification` : ""}`;
   const reviewSelectionAnnouncement = useMemo(() => {
     if (selection.length > 1) return `${selection.length} selected.`;
     if (selectedReviewId === null || !selectedRow) return "No change selected.";
@@ -2315,16 +2567,7 @@ export function StudioApp() {
   const inspectorPath = cleanAssemblyPath(
     selected?.kind === "part" ? selected.path : selectedRow?.assembly ?? "",
   );
-  const bounds = useMemo(() => {
-    if (selectedVariant?.scene.flat) return null; // it would measure the drawn line
-    if (selected?.kind === "part" && selected.dimsMm.some((n) => n > 0)) {
-      return { label: "Bounds (XYZ)", dims: selected.dimsMm };
-    }
-    if (selected?.kind === "change" && selectedVariant && selectedRow) {
-      return selectedDimensions(selectedVariant, selectedRow.i);
-    }
-    return null;
-  }, [selected, selectedVariant, selectedRow]);
+  const measured = useMemo(() => (several ? null : measure(selected, selectedVariant)), [several, selected, selectedVariant]);
 
   const filledNewSlots = localNewSlots.filter((s): s is LocalSlot & { file: File } => !!s.file);
   const filledNewFiles = filledNewSlots.map((s) => s.file);
@@ -2383,11 +2626,20 @@ export function StudioApp() {
   const prPath = prPreview?.files[prPreview.index].next;
   const pinnedPrListing = !!prPreview && !prPreview.run && prPreview.files.length === 1 &&
     !!prPreview.total && parseInt(prPreview.total, 10) > 3;
-  const versionSummary = variants.length > 0 ? variants.map((v) => getVariantLabel(v)).join(" · ") : "v1";
+  const versionSummary = variants.length > 0 ? variants.map((v) => getVariantLabel(v)).join(" · ") : versionLabel(0, 1);
   const intakeName = source.kind === "sample" ? source.label
     : source.kind === "pr" ? source.preview.repo.split("/").at(-1) || source.preview.repo
     : source.kind === "local" ? cleanDisplayName(source.baseName) : "Choose files";
-  const activeDisplayLabel = activeVariant ? getVariantLabel(activeVariant) : "v1";
+  const openNames: { name: string; detail?: string; tip?: string } = (() => {
+    if (source.kind === "empty") return { name: recent.length ? "Recent" : "Samples" };
+    if (source.kind === "sample") return { name: intakeName, detail: "Sample" };
+    if (source.kind === "pr") return { name: intakeName, detail: prPath?.split("/").at(-1) };
+    const base = versionNames[`${sourceKey}:__base__`] || intakeName;
+    if (variants.length > 1 || !activeVariant) return { name: base, detail: activeVariant && `→ ${variants.length} versions` };
+    const head = versionNames[`${sourceKey}:${activeVariant.id}`] || cleanDisplayName(activeVariant.fileName ?? "");
+    return { ...pairNames(base, head), tip: `${base} → ${head}` };
+  })();
+  const activeDisplayLabel = activeVariant ? getVariantLabel(activeVariant) : versionLabel(0, 1);
   const resultOrigin = activeVariant?.isDerivedPreview
     ? "Demo revision derived in your browser: the carriage move only. No file was compared for it."
     : activeVariant?.report.mode !== "exact"
@@ -2453,7 +2705,7 @@ export function StudioApp() {
   const intakeSamples = (
     <section className="studio-intake-samples" aria-label="Try a sample">
       <h4>Try a sample</h4>
-      <ul onKeyDown={e => moveRowFocus(e, "button")}>
+      <ul onPointerEnter={preload} onFocus={preload} onKeyDown={e => moveRowFocus(e, "button")}>
         {STUDIO_SAMPLES.filter(sample => !sample.unlisted).map(sample => {
           const active = source.kind === "sample" && source.id === sample.id;
           return (
@@ -2491,31 +2743,48 @@ export function StudioApp() {
 
           <span className="studio-divider-v" aria-hidden="true" />
 
-          {source.kind === "sample" && <SampleMenu current={source.id} onOpen={openExample} />}
-
-          <FilesTrigger
-            ref={filesTriggerRef}
-            name={source.kind === "sample" ? "Files" : intakeName}
-            detail={activeVariant && (prPath ? prPath.split("/").at(-1) : `${baseDisplayName} → ${versionSummary}`)}
-            aria-expanded={filesOpen}
-            aria-label={prPath ? "Pull request files" : activeVariant ? `Files and versions (${intakeName}, ${versionSummary})` : "Files and versions"}
-            title={prPath || "Open files, samples or pull requests"}
-            onClick={() => {
-              if (!filesOpen) setFilesTab(prPreview ? "pr" : "local");
-              setFilesOpen((v) => !v);
-              setShortcutsOpen(false);
-              setShareOpen(false);
-              setCatMenuOpen(false);
+          <OpenMenu
+            name={openNames.name}
+            detail={openNames.detail}
+            tip={prPath ?? openNames.tip}
+            recent={recent}
+            current={source.kind === "sample" ? source.id : source.kind === "empty" ? null : recentKey}
+            folded={source.kind !== "empty"}
+            onRecent={(review) => void openRecent(review)}
+            onRemove={forgetRecent}
+            onClear={() => {
+              clearRecentReviews();
+              recentRef.current = [];
+              setRecent([]);
+              void forgetComparisons().catch(() => {});
+            }}
+            onSample={openExample}
+            onNear={preload}
+            source={source.kind === "sample" ? refLink : null}
+            change={source.kind !== "local" && source.kind !== "pr" ? undefined : {
+              label: source.kind === "pr" ? "Choose another file from this pull request…" : "Change files or add a version…",
+              open: () => {
+                setChanging(true);
+                setFilesTab(source.kind === "pr" ? "pr" : "local");
+                setFilesOpen(true);
+              },
             }}
           />
 
-          {refLink && (
+          <button ref={filesTriggerRef} type="button" className="studio-new-btn" aria-label="New comparison" aria-haspopup="dialog" aria-expanded={filesOpen}
+            data-tip="Compare your files or a pull request" data-key={studioActions.create.key} onClick={newComparison}>
+            <IconPlus />
+            <span className="studio-new-full">New comparison</span>
+            <span className="studio-new-short">New</span>
+          </button>
+
+          {refLink && source.kind !== "sample" && (
             <a
               href={refLink.href}
               target="_blank"
               rel="noopener noreferrer"
               className="studio-pr-chip"
-              title={refLink.title}
+              data-tip={refLink.title}
             >
               <span>{refLink.label}</span>
               <IconExternal />
@@ -2533,7 +2802,7 @@ export function StudioApp() {
               aria-pressed={layout === "single"}
               aria-label="Single view"
               onClick={() => setLayout("single")}
-              title="Single view (L)"
+              data-tip="Single view" data-key="L"
             >
               <span className="studio-layout-full">Single view</span>
               <span className="studio-layout-short">Single</span>
@@ -2544,7 +2813,7 @@ export function StudioApp() {
               aria-pressed={layout === "split"}
               aria-label="Side by side"
               onClick={() => setLayout("split")}
-              title="Side by side (L)"
+              data-tip="Side by side" data-key="L"
             >
               <span className="studio-layout-full">
                 Side by side{variants.length > 1 ? ` (${paneCount})` : ""}
@@ -2573,7 +2842,7 @@ export function StudioApp() {
                 setCatMenuOpen(false);
               }}
               aria-label="Share link"
-              title="Share link"
+              data-tip="Share link"
             >
               <IconShare />
               <span className="studio-share-label">Share</span>
@@ -2654,7 +2923,7 @@ export function StudioApp() {
           <ThemeButton
             dark={theme === "dark"}
             onClick={toggleTheme}
-            title={studioHint(studioActions.theme)}
+            {...studioHint(studioActions.theme)}
             aria-label={studioActions.theme.label}
           />
 
@@ -2664,7 +2933,7 @@ export function StudioApp() {
               className="studio-top-btn is-icon-only studio-shortcuts-btn"
               aria-expanded={shortcutsOpen}
               aria-label="Keyboard shortcuts"
-              title={studioHint(studioActions.shortcuts)}
+              {...studioHint(studioActions.shortcuts)}
               onClick={() => {
                 setShortcutsOpen((v) => !v);
                 setShareOpen(false);
@@ -2704,7 +2973,7 @@ export function StudioApp() {
             disabled={!activeVariant}
             aria-expanded={panelOpen && !!activeVariant}
             aria-label={panelOpen && activeVariant ? "Collapse inspector panel" : `Open inspector panel (${rows.length} changes)`}
-            title={panelOpen && activeVariant ? "Collapse inspector" : "Open inspector"}
+            data-tip={panelOpen && activeVariant ? "Collapse inspector" : "Open inspector"}
             onClick={() => panelOpen ? hidePanel() : setPanelOpen(true)}
           >
             <IconPanelRight />
@@ -2742,6 +3011,7 @@ export function StudioApp() {
               selection={selection}
               isolated={isolated}
               hiddenKeys={hiddenKeys}
+              hiddenCats={hiddenCats}
               synced={synced}
               fitKey={fitKey}
               focusKey={focusKey}
@@ -2753,6 +3023,10 @@ export function StudioApp() {
           ) : variants.length > 0 && activeVariant ? (
             <StudioViewport
               startCamera={startCamera}
+              orientation={orientation}
+              quarterRef={quarterRef}
+              restRef={restRef}
+              onStill={rememberView}
               cameraRef={cameraRef}
               variants={variants}
               activeVariantId={activeVariant.id}
@@ -2765,10 +3039,13 @@ export function StudioApp() {
               scrubbing={scrubbing}
               angle={heroAngle}
               selection={selection}
+              measured={measured}
               isolated={isolated}
               hiddenKeys={hiddenKeys}
+              hiddenCats={hiddenCats}
               synced={synced}
               dragMode={dragMode}
+              lit={lit}
               fitKey={fitKey}
               focusKey={focusKey}
               focusSpot={focusSpot}
@@ -2792,12 +3069,12 @@ export function StudioApp() {
                   <span style={{ fontSize: "var(--ui-text-md)", color: "var(--studio-ink-2)" }}>{loadError}</span>
                 </div>
               ) : progress ? null : loading ? (
-                <LoadingBar>Loading assembly…</LoadingBar>
+                <LoadingBar step="Loading assembly…" />
               ) : !filesOpen && (
                 <div className="studio-stage-fallback-card studio-stage-empty studio-surface-bar">
                   <strong>Choose files to compare</strong>
                   {intakeNote}
-                  <button type="button" className="studio-primary-btn" onClick={() => { setFilesTab("local"); setFilesOpen(true); }}>Choose files</button>
+                  <button type="button" className="studio-primary-btn" onClick={() => newComparison()}>Choose files</button>
                   {intakeSamples}
                 </div>
               )}
@@ -2829,17 +3106,23 @@ export function StudioApp() {
             onToggleSync={toggleSync}
             dragMode={dragMode}
             onToggleDragMode={activeVariant?.scene.flat ? undefined : () => setDragMode((m) => (m === "orbit" ? "pan" : "orbit"))}
+            lit={lit}
+            onToggleLights={activeVariant?.scene.flat ? undefined : toggleLights}
             wipe={displayWipe}
             targetWipe={wipe}
             onWipe={setWipeClamped}
             onScrubChange={setScrubbing}
-            onFitAll={fitView}
+            onFitAll={activeVariant?.scene.flat ? fitView : undefined}
+            onTurn={turnView}
             baseLabel={baseDisplayName}
             activeLabel={activeDisplayLabel}
             hiddenCount={panelOpen ? 0 : hiddenKeys.size}
+            hiddenGroups={panelOpen || !hiddenGroups.length ? "" : hiddenGroups.length === 1 ? categoryShortLabel(hiddenGroups[0].cat) : `${hiddenGroups.length} groups`}
+            onShowAllGroups={() => setHiddenCats(new Set())}
             onShowAllHidden={showAllHidden}
             empty={!activeVariant}
             progressMessage={progress}
+            progressPart={progressPart}
             onCancelProgress={progress ? cancelCompare : undefined}
           />}
         </main>
@@ -2875,7 +3158,7 @@ export function StudioApp() {
                     onClick={() => setPanelTab(tab.id)}
                   >
                     <span>{tab.label}</span>
-                    {tab.count !== undefined && <span className="studio-panel-tab-count">{tab.count}</span>}
+                    {tab.count !== undefined && <span className="studio-panel-tab-count" aria-label={String(tab.count)}>{shortCount(tab.count)}</span>}
                   </button>
                 ))}
               </div>
@@ -2883,7 +3166,7 @@ export function StudioApp() {
                 type="button"
                 className="studio-icon-close"
                 aria-label="Collapse inspector"
-                title="Collapse inspector"
+                data-tip="Collapse inspector"
                 onClick={hidePanel}
               >
                 <IconX />
@@ -2936,7 +3219,7 @@ export function StudioApp() {
                           setRevDraftName(vLabel);
                           setEditingRevId(v.id);
                         }}
-                        title="Double-click to rename"
+                        data-tip="Double-click to rename"
                       >
                         <span>{vLabel}</span>
                         <span className="studio-panel-rev-count">
@@ -2947,7 +3230,7 @@ export function StudioApp() {
                         type="button"
                         className="studio-inline-rename-btn is-rev"
                         aria-label={`Rename ${vLabel}`}
-                        title="Rename"
+                        data-tip="Rename"
                         onClick={(e) => {
                           e.stopPropagation();
                           setRevDraftName(vLabel);
@@ -2990,153 +3273,15 @@ export function StudioApp() {
               <>
                 {categoryCounts.length > 0 && (
                   <div className="studio-filter-area">
-                    <div className="studio-cat-spectrum" aria-hidden="true">
-                      {categoryCounts.map(({ cat, count }) => (
-                        <span
-                          key={cat}
-                          className="studio-cat-spectrum-seg"
-                          style={{
-                            flex: count,
-                            background: palette[cat],
-                            opacity: filterCat === "all" || filterCat === cat ? 1 : 0.25,
-                          }}
-                          title={`${categoryShortLabel(cat)}: ${count}`}
-                        />
-                      ))}
-                    </div>
                     <div className="studio-filter-bar" ref={catMenuRef}>
-                      <div className="studio-filter-left">
-                        <button
-                          type="button"
-                          className="studio-cat-trigger"
-                          aria-haspopup="listbox"
-                          aria-expanded={catMenuOpen}
-                          aria-label="Filter changes by category"
-                          title={filterCat === "all" ? "All changes" : categoryShortLabel(filterCat)}
-                          onClick={() => {
-                            setCatMenuOpen((v) => !v);
-                            setShareOpen(false);
-                            setShortcutsOpen(false);
-                            setFilesOpen(false);
-                          }}
-                        >
-                          {filterCat === "all" ? (
-                            <>
-                              <span className="studio-cat-trigger-label">All changes</span>
-                              <span className="studio-cat-trigger-count">{rows.length}</span>
-                            </>
-                          ) : (
-                            <>
-                              <span
-                                className="studio-cat-swatch"
-                                style={{ background: palette[filterCat] }}
-                                aria-hidden="true"
-                              />
-                              <span className="studio-cat-trigger-label">{categoryShortLabel(filterCat)}</span>
-                              <span className="studio-cat-trigger-count">
-                                {categoryCounts.find((c) => c.cat === filterCat)?.count ?? 0}
-                              </span>
-                            </>
-                          )}
-                          <span className="studio-chevron" aria-hidden="true">
-                            <IconChevronDown />
-                          </span>
-                        </button>
-
-                        {filterCat !== "all" && (
-                          <button
-                            type="button"
-                            className="studio-cat-clear"
-                            aria-label="Clear category filter"
-                            title="Show all changes"
-                            onClick={() => {
-                              setFilterCat("all");
-                              setCatMenuOpen(false);
-                            }}
-                          >
-                            <IconX />
-                          </button>
-                        )}
-
-                        {catMenuOpen && (
-                          <div
-                            ref={leaves}
-                            className="studio-cat-popover studio-popover-surface"
-                            role="listbox"
-                            aria-label="Change categories"
-                            onKeyDown={e => moveRowFocus(e, '[role="option"]')}
-                          >
-                            <button
-                              type="button"
-                              role="option"
-                              aria-selected={filterCat === "all"}
-                              className="studio-cat-option"
-                              onClick={() => {
-                                setFilterCat("all");
-                                setCatMenuOpen(false);
-                                catMenuRef.current?.querySelector<HTMLButtonElement>(".studio-cat-trigger")?.focus();
-                              }}
-                            >
-                              <span className="studio-cat-swatch-spacer" aria-hidden="true" />
-                              <span className="studio-cat-option-label">All changes</span>
-                              <span className="studio-cat-option-count">{rows.length}</span>
-                              <span className="studio-cat-option-check" aria-hidden="true">
-                                {filterCat === "all" ? <IconCheck /> : null}
-                              </span>
-                            </button>
-                            {categoryCounts.map(({ cat, count }) => (
-                              <button
-                                key={cat}
-                                type="button"
-                                role="option"
-                                aria-selected={filterCat === cat}
-                                className="studio-cat-option"
-                                title={categoryShortLabel(cat)}
-                                onClick={() => {
-                                  setFilterCat(cat);
-                                  setCatMenuOpen(false);
-                                  catMenuRef.current?.querySelector<HTMLButtonElement>(".studio-cat-trigger")?.focus();
-                                }}
-                              >
-                                <span
-                                  className="studio-cat-swatch"
-                                  style={{ background: palette[cat] }}
-                                  aria-hidden="true"
-                                />
-                                <span className="studio-cat-option-label">{categoryShortLabel(cat)}</span>
-                                <span className="studio-cat-option-count">{count}</span>
-                                <span className="studio-cat-option-check" aria-hidden="true">
-                                  {filterCat === cat ? <IconCheck /> : null}
-                                </span>
-                              </button>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-
-                      <div className="studio-cat-quick" role="group" aria-label="Quick category filters">
-                        {categoryCounts.slice(0, 4).map(({ cat, count }) => {
-                          const label = categoryShortLabel(cat);
-                          return (
-                            <button
-                              key={cat}
-                              type="button"
-                              className="studio-cat-quick-btn"
-                              aria-pressed={filterCat === cat}
-                              title={`Filter by ${label} (${count})`}
-                              aria-label={`Filter by ${label} (${count})`}
-                              onClick={() => setFilterCat((prev) => (prev === cat ? "all" : cat))}
-                            >
-                              <span
-                                className="studio-cat-swatch"
-                                style={{ background: palette[cat] }}
-                                aria-hidden="true"
-                              />
-                              <span className="studio-cat-quick-count">{count}</span>
-                            </button>
-                          );
-                        })}
-                      </div>
+                      <ChangeGroups groups={categoryCounts} hidden={hiddenCats} colors={palette} open={catMenuOpen} onChange={chooseGroups}
+                        onOpen={(open) => {
+                          setCatMenuOpen(open);
+                          setShareOpen(false);
+                          setShortcutsOpen(false);
+                          setFilesOpen(false);
+                        }}
+                        onKeyDown={e => moveRowFocus(e, '[role="checkbox"]')} />
                     </div>
                   </div>
                 )}
@@ -3144,22 +3289,29 @@ export function StudioApp() {
                 {review.total > 0 && (
                   <section className="studio-review-progress" aria-label="Review progress">
                     <div className="studio-review-count" role="status">
-                      <span><strong>{review.approved} of {review.total}</strong> approved · {review.unresolved} unresolved</span>
-                      {(review.flagged > 0 || review.uncertain > 0) && (
-                        <span className="studio-review-note">
-                          {[
-                            review.flagged > 0 ? `${review.flagged} flagged` : "",
-                            review.uncertain > 0 ? `${review.uncertain} need verification` : "",
-                          ].filter(Boolean).join(" · ")}
-                        </span>
-                      )}
-                      {filterCat !== "all" && <span className="studio-review-note">{review.inView} unresolved in view</span>}
+                      <span data-tip={reviewDetail}>
+                        <strong>{review.approved} of {review.total}</strong> approved
+                        {review.flagged > 0 && ` · ${review.flagged} flagged`}
+                      </span>
+                      <span className="sr-only">{reviewDetail}</span>
+                      {hiddenGroups.length > 0 && <span className="sr-only">{review.inView} unresolved in view</span>}
                     </div>
                     <div className="studio-review-nav" role="group" aria-label="Navigate unresolved changes">
-                      <button type="button" aria-label="Previous unresolved change" aria-disabled={review.previous === null}
-                        onClick={() => navigateReview(review.previous)}>← Prev</button>
-                      <button type="button" aria-label="Next unresolved change" aria-disabled={review.next === null}
-                        onClick={() => navigateReview(review.next)}>Next →</button>
+                      {layout === "single" && (
+                        <label className="studio-guided-review" data-tip={guidedReview ? "Stop framing each change" : "Frame each change"}>
+                          <input type="checkbox" checked={guidedReview} disabled={!viewportReady || loading || !!progress}
+                            aria-label="Frame on Prev / Next" aria-describedby="studio-guided-description"
+                            onChange={event => setGuidedScope(event.target.checked ? activeVariant : null)} />
+                          <IconTarget />
+                          <span id="studio-guided-description" className="sr-only">
+                            Frames whole parts, not single edits. Wipe and hidden parts can still cover the change.
+                          </span>
+                        </label>
+                      )}
+                      <button type="button" aria-label="Previous unresolved change" data-tip="Previous unresolved change" aria-disabled={review.previous === null}
+                        onClick={() => navigateReview(review.previous)}><IconArrow back /></button>
+                      <button type="button" aria-label="Next unresolved change" data-tip="Next unresolved change" aria-disabled={review.next === null}
+                        onClick={() => navigateReview(review.next)}><IconArrow /></button>
                     </div>
                     <span className="sr-only studio-review-selection" role="status" aria-atomic="true">
                       {reviewSelectionAnnouncement}
@@ -3177,10 +3329,8 @@ export function StudioApp() {
                   <p className="studio-coverage-note">Flagged on the previous revision: {flaggedBefore.join(", ")}.</p>
                 )}
                 {resultOrigin && activeVariant.isDerivedPreview && <p className="studio-coverage-note studio-result-origin">{resultOrigin}</p>}
-                {rows.length > 0 && activeVariant.report.coverage && (
-                  <p className="studio-coverage-note">{coverageText(activeVariant.report)}</p>
-                )}
-                <div ref={reviewListRef} className="studio-list-scroll" role="group" aria-label="Detected changes" onKeyDown={e => moveRowFocus(e, ".studio-list-row, .studio-group-main-btn")}>
+                <div ref={reviewListRef} className="studio-list-scroll" role="group" aria-label="Detected changes" {...changeDrag.handlers}
+                  onKeyDown={stepOnKey}>
                   {unitRefit && unitHint && activeVariant.unitFit && (
                     <div className="studio-unit-fit" role="group" aria-label="Suggested units">
                       <p>{unitHint.text}</p>
@@ -3192,61 +3342,22 @@ export function StudioApp() {
                   )}
                   {groupedChanges.length === 0 ? (
                     <div className="studio-panel-empty">
-                      {rows.length === 0 ? withoutChanges(activeVariant.report) : "No matching changes."}
+                      {rows.length === 0 ? withoutChanges(activeVariant.report) : "No group is shown."}
+                      {rows.length > 0 && <button type="button" className="studio-hidden-show-all" onClick={() => setHiddenCats(new Set())}>Show all</button>}
                     </div>
                   ) : (
-                    groupedChanges.map((group) => {
+                    changeSections.map(({ cat, groups }) => (
+                    <section key={cat} aria-label={categoryShortLabel(cat)}>
+                    {(changeSections.length > 1 || categoryCounts.length === 1) && <h3 className="studio-list-head">{categoryShortLabel(cat)}</h3>}
+                    {groups.map((group) => {
                       const rowColor = studioColorFor(group.cat, theme);
                       if (group.items.length === 1) {
                         const row = group.items[0];
-                        const isSelected = selectedChanges.has(row.i);
-                        const decision = activeDecisions[row.i];
-                        const rowKeys = changeHideKeys(activeVariant, row.i, identities);
-                        const isRowHidden = rowKeys.length > 0 && rowKeys.every((k) => hiddenKeys.has(k));
+                        const hidden = isRowHidden(row.i);
                         return (
-                          <div key={row.i} className="studio-list-row-wrap" data-hidden={isRowHidden || undefined}>
-                            <button
-                              type="button"
-                              aria-pressed={isSelected}
-                              className="studio-list-row"
-                              data-review-change={row.i}
-                              onClick={(e) => handlePickRows([row.i], addsToSelection(e))}
-                            >
-                              <span className="studio-row-dot" style={{ background: rowColor }} aria-hidden="true" />
-                              <span className="studio-row-main">
-                                <span className="studio-row-name" title={group.displayName}>{group.displayName}</span>
-                                <span className="studio-row-sub">
-                                  {isRowHidden ? "Hidden" : categoryShortLabel(row.cat)}
-                                </span>
-                              </span>
-                              <span className="studio-row-meta">
-                                {group.metric && <span className="studio-row-delta">{group.metric}</span>}
-                                {decision && (
-                                  <span
-                                    className="studio-decision-mark"
-                                    data-state={decision}
-                                    title={decision === "accepted" ? "Approved" : "Flagged"}
-                                  >
-                                    {decision === "accepted" ? <IconCheck /> : <IconFlag />}
-                                  </span>
-                                )}
-                              </span>
-                            </button>
-                            {isRowHidden && (
-                              <button
-                                type="button"
-                                className="studio-row-unhide"
-                                title="Unhide"
-                                aria-label={`Unhide ${group.displayName}`}
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  unhideKeys(rowKeys);
-                                }}
-                              >
-                                <IconEyeOff />
-                              </button>
-                            )}
-                          </div>
+                          <ListRow key={row.i} change id={row.i} name={group.displayName} tip={group.displayName} spoken={hidden ? "Hidden" : categoryShortLabel(row.cat)}
+                            delta={group.metric} decision={activeDecisions[row.i]} selected={selectedChanges.has(row.i)} hidden={hidden} color={rowColor}
+                            onPick={pickChange} onUnhide={unhideChange} />
                         );
                       }
 
@@ -3258,25 +3369,27 @@ export function StudioApp() {
 
                       return (
                         <div key={group.key} className="studio-group-wrap">
-                          <div className="studio-group-row" data-selected={groupHasSelection || undefined} data-collapsed={!isExpanded || undefined}>
+                          <div className="studio-group-row" data-rows={isExpanded ? undefined : group.items.map((row) => row.i).join(" ")} data-selected={groupHasSelection || undefined} data-collapsed={!isExpanded || undefined}>
                             <button
                               type="button"
                               className="studio-group-main-btn"
                               aria-pressed={groupHasSelection}
                               onClick={(e) => handlePickRows((addsToSelection(e) ? group.items : group.items.slice(0, 1)).map((row) => row.i), addsToSelection(e))}
                             >
-                              <span className="studio-row-dot" style={{ background: rowColor }} aria-hidden="true" />
+                              <span />
                               <span className="studio-row-main">
                                 <span className="studio-group-name">
-                                  <span className="studio-row-name" title={group.displayName}>{group.displayName}</span>
+                                  <span className="studio-row-name" data-tip={group.displayName}>{group.displayName}</span>
                                   <span className="studio-instance-count" aria-label={`${group.items.length} instances`}>×{group.items.length}</span>
                                 </span>
-                                <span className="studio-row-sub">{categoryShortLabel(group.cat)}</span>
+                                <span className="sr-only">{categoryShortLabel(group.cat)}</span>
                               </span>
                               <span className="studio-row-meta">
                                 {group.metric && <span className="studio-row-delta">{group.metric}</span>}
                               </span>
                             </button>
+                            <RowTick on={group.items.every((row) => selectedChanges.has(row.i)) || (groupHasSelection && "mixed")} color={rowColor}
+                              name={`all ${group.items.length} of ${group.displayName}`} onToggle={() => handlePickRows(group.items.map((row) => row.i), true)} />
                             <button
                               type="button"
                               className="studio-group-toggle"
@@ -3293,89 +3406,33 @@ export function StudioApp() {
 
                           {isExpanded && (
                             <div className="studio-group-children" id={instanceListId}>
-                              {sharedPath && <div className="studio-instance-context" title={sharedPath}>{sharedPath}</div>}
+                              {sharedPath && <div className="studio-instance-context" data-tip={sharedPath}>{sharedPath}</div>}
                               {group.items.map((row, idx) => {
-                                const isSelected = selectedChanges.has(row.i);
-                                const decision = activeDecisions[row.i];
-                                const instPath = instancePaths[idx];
-                                const metric = instanceMetric(row, activeVariant.report);
-                                const rowKeys = changeHideKeys(activeVariant, row.i, identities);
-                                const isRowHidden = rowKeys.length > 0 && rowKeys.every((k) => hiddenKeys.has(k));
+                                const hidden = isRowHidden(row.i);
                                 return (
-                                  <div key={row.i} className="studio-list-row-wrap is-child" data-hidden={isRowHidden || undefined}>
-                                    <button
-                                      type="button"
-                                      aria-pressed={isSelected}
-                                      className="studio-list-row"
-                                      data-review-change={row.i}
-                                      onClick={(e) => handlePickRows([row.i], addsToSelection(e))}
-                                    >
-                                      <span className="studio-row-main">
-                                        <span className="studio-row-name">Instance {idx + 1}</span>
-                                        {(isRowHidden || (instPath && !sharedPath)) && (
-                                          <span className="studio-row-sub" title={instPath}>{isRowHidden ? "Hidden" : instPath}</span>
-                                        )}
-                                      </span>
-                                      <span className="studio-row-meta">
-                                        {metric && <span className="studio-row-delta">{metric}</span>}
-                                        {decision && (
-                                          <span
-                                            className="studio-decision-mark"
-                                            data-state={decision}
-                                            title={decision === "accepted" ? "Approved" : "Flagged"}
-                                          >
-                                            {decision === "accepted" ? <IconCheck /> : <IconFlag />}
-                                          </span>
-                                        )}
-                                      </span>
-                                    </button>
-                                    {isRowHidden && (
-                                      <button
-                                        type="button"
-                                        className="studio-row-unhide"
-                                        title="Unhide"
-                                        aria-label={`Unhide ${group.displayName} instance ${idx + 1}`}
-                                        onClick={(e) => {
-                                          e.stopPropagation();
-                                          unhideKeys(rowKeys);
-                                        }}
-                                      >
-                                        <IconEyeOff />
-                                      </button>
-                                    )}
-                                  </div>
+                                  <ListRow key={row.i} change child id={row.i} name={`Instance ${idx + 1}`} fullName={`${group.displayName} instance ${idx + 1}`}
+                                    spoken={hidden ? "Hidden" : undefined} sub={sharedPath ? undefined : instancePaths[idx]} subTip={instancePaths[idx]}
+                                    delta={instanceMetric(row, activeVariant.report)} decision={activeDecisions[row.i]} selected={selectedChanges.has(row.i)}
+                                    hidden={hidden} color={rowColor} onPick={pickChange} onUnhide={unhideChange} />
                                 );
                               })}
                             </div>
                           )}
                         </div>
                       );
-                    })
+                    })}
+                    </section>
+                    ))
                   )}
                 </div>
-                {(review.total > 0 || resultNotes.length > 0) && (
+                {resultNotes.length > 0 && (
                   <div className="studio-list-foot">
-                    {review.total > 0 && layout === "single" && (
-                      <label className="studio-guided-review">
-                        <input type="checkbox" checked={guidedReview} disabled={!viewportReady || loading || !!progress}
-                          onChange={event => setGuidedScope(event.target.checked ? activeVariant : null)}
-                          aria-describedby={guidedReview ? "studio-guided-description" : undefined} />
-                        <span>Frame on Prev / Next</span>
-                      </label>
-                    )}
-                    {review.total > 0 && layout === "single" && guidedReview && (
-                      <span id="studio-guided-description" className="studio-review-note">
-                        Frames whole parts, not single edits. Wipe and hidden parts can still cover the change.
-                      </span>
-                    )}
-                    {resultNotes.length > 0 && (
-                      <details className="studio-result-notes" open={rows.length === 0}>
-                        <summary>Notes on this result ({resultNotes.length}) <IconChevronDown /></summary>
-                        {resultNotes.map(note => (
-                          <p key={note} className={`studio-coverage-note${note === resultOrigin ? " studio-result-origin" : ""}`}>{note}</p>
-                        ))}
-                      </details>
-                    )}
+                    <details className="studio-result-notes" open={rows.length === 0}>
+                      <summary>Notes on this result ({resultNotes.length}) <IconChevronDown /></summary>
+                      {resultNotes.map(note => (
+                        <p key={note} className={`studio-coverage-note${note === resultOrigin ? " studio-result-origin" : ""}`}>{note}</p>
+                      ))}
+                    </details>
                   </div>
                 )}
               </>
@@ -3416,54 +3473,27 @@ export function StudioApp() {
                   )}
                 </div>
 
-                <div className="studio-list-scroll" role="group" aria-label="All parts in assembly" onKeyDown={e => moveRowFocus(e, ".studio-list-row")}>
+                <div className="studio-list-scroll" role="group" aria-label="All parts in assembly" {...partDrag.handlers} onKeyDown={stepOnKey}>
                   {filteredPartsList.length === 0 ? (
                     <div className="studio-panel-empty">No matching parts.</div>
                   ) : (
-                    filteredPartsList.map((item) => {
+                    filteredPartsList.map((item, index) => {
                       const isHidden = hiddenKeys.has(item.partKey);
-                      const isSelected = selection.some((target) => target.kind === "part" && target.partKey === item.partKey);
-                      const dotColor = studioColorFor(item.category, theme);
+                      const change = mostSpecificChangeIndex(activeVariant, item.side, item.occIndex);
+                      const isSelected = selection.some((target) => target.kind === "part" ? target.partKey === item.partKey
+                        : target.variantId === activeVariant.id && target.changeIndex === change);
+                      const inHiddenGroup = !isSelected && inHiddenGroups(activeVariant.scene, activeVariant.report, item.side, item.occIndex, hiddenCats);
                       const matchedViaPath =
                         !!trimmedSearch &&
                         !item.displayName.toLowerCase().includes(trimmedSearch) &&
                         !item.statusLabel.toLowerCase().includes(trimmedSearch) &&
                         item.cleanPath.length > 0;
+                      const out = isHidden || inHiddenGroup, plain = !out && item.statusLabel === statusLabelFor(undefined);
                       return (
-                        <div key={item.partKey} className="studio-list-row-wrap" data-hidden={isHidden || undefined}>
-                          <button
-                            type="button"
-                            aria-pressed={isSelected}
-                            className="studio-list-row"
-                            onClick={(e) => handlePickPartFromList(item, addsToSelection(e))}
-                          >
-                            <span className="studio-row-dot" style={{ background: dotColor }} aria-hidden="true" />
-                            <span className="studio-row-main">
-                              <span className="studio-row-name">{item.displayName}</span>
-                              <span className="studio-row-sub">
-                                {isHidden
-                                  ? "Hidden"
-                                  : matchedViaPath
-                                    ? item.cleanPath
-                                    : item.statusLabel}
-                              </span>
-                            </span>
-                          </button>
-                          {isHidden && (
-                            <button
-                              type="button"
-                              className="studio-row-unhide"
-                              title="Unhide"
-                              aria-label={`Unhide ${item.displayName}`}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                unhideKeys([item.partKey]);
-                              }}
-                            >
-                              <IconEyeOff />
-                            </button>
-                          )}
-                        </div>
+                        <ListRow key={item.partKey} id={index} name={item.displayName} sub={matchedViaPath ? item.cleanPath : undefined}
+                          status={plain ? undefined : out ? "Hidden" : item.statusLabel} spoken={plain ? item.statusLabel : undefined}
+                          selected={isSelected} hidden={isHidden} dimmed={inHiddenGroup} color={studioColorFor(item.category, theme)}
+                          onPick={pickPart} onUnhide={unhidePart} />
                       );
                     })
                   )}
@@ -3472,20 +3502,23 @@ export function StudioApp() {
             )}
 
             {/* Region 4: Integrated Selected-Part Inspector Section */}
-            {selected && selectedVariant && (
+            {selected && selectedVariant && !(dragFromNone && (changeDrag.dragging || partDrag.dragging)) && (
               <section className="studio-inspector" aria-label="Selected part details">
-                <div className="studio-inspector-head">
-                  <span className="studio-row-dot" style={{ background: inspectorColor }} aria-hidden="true" />
-                  <div style={{ minWidth: 0 }}>
+                <div className="studio-inspector-head" data-several={several || undefined}>
+                  <div>
                     <h2 className="studio-inspector-title">{several ? `${selection.length} selected` : inspectorTitle}</h2>
-                    <div className="studio-inspector-sub">{several ? `Last: ${inspectorTitle}` : inspectorSubtitle}</div>
+                    {!several && (
+                      <div className="studio-inspector-sub">
+                        <span className="studio-row-dot" style={{ background: inspectorColor }} aria-hidden="true" />{inspectorSubtitle}
+                      </div>
+                    )}
                   </div>
                   <button
                     type="button"
                     className="studio-icon-close"
                     onClick={clearSelection}
                     aria-label={studioActions.clear.label}
-                    title={studioHint(studioActions.clear)}
+                    {...studioHint(studioActions.clear)}
                   >
                     <IconX />
                   </button>
@@ -3493,10 +3526,16 @@ export function StudioApp() {
 
                 {!several && inspectorPath && <div className="studio-inspector-path">{inspectorPath}</div>}
 
-                {!several && bounds && (
-                  <div className="studio-inspector-metric">
-                    <span className="studio-inspector-metric-label">{bounds.label}</span>
-                    <span>{bounds.dims.map(fmtNum).join(" × ")} mm</span>
+                {measured && (
+                  <div className="studio-inspector-metric studio-size" role="group" aria-label="Size in mm">
+                    {[...measured.size.letters].map((letter, k) => (
+                      <span key={letter} data-tip={SIZE_NAMES[letter]}>
+                        <span className="studio-inspector-metric-label">{letter}</span>
+                        {measured.before[k] && <s aria-label={`${measured.before[k]} before`}>{measured.before[k]}</s>}
+                        {sizeText(measured.size.mm[k])}
+                      </span>
+                    ))}
+                    <span className="studio-inspector-metric-label">mm</span>
                   </div>
                 )}
 
@@ -3537,14 +3576,13 @@ export function StudioApp() {
                   </div>
                 )}
 
-                {/* Equal-width Action Grid Row 1 */}
-                <div className="studio-action-grid-3">
+                <div className="studio-action-grid-2">
                   <button
                     type="button"
                     className="studio-action-btn"
                     aria-pressed={isolated}
                     onClick={() => setIsolated((v) => !v)}
-                    title={studioHint(studioActions.isolate)}
+                    {...studioHint(studioActions.isolate)}
                   >
                     <IconIsolate />
                     <span>{studioActions.isolate.label}</span>
@@ -3554,23 +3592,14 @@ export function StudioApp() {
                     className="studio-action-btn"
                     onClick={toggleHideSelected}
                     aria-label={isSelectedHidden ? "Unhide selected" : "Hide selected"}
-                    title={isSelectedHidden ? "Unhide selected (H)" : "Hide selected (H)"}
+                    data-tip={isSelectedHidden ? "Unhide selected" : "Hide selected"}
+                    data-key={studioActions.hide.key}
                   >
                     {isSelectedHidden ? <IconEye /> : <IconEyeOff />}
                     <span>{isSelectedHidden ? "Unhide" : "Hide"}</span>
                   </button>
-                  <button
-                    type="button"
-                    className="studio-action-btn"
-                    onClick={fitView}
-                    title={studioHint(studioActions.reset)}
-                  >
-                    <IconFit />
-                    <span>{studioActions.reset.label}</span>
-                  </button>
                 </div>
 
-                {/* Equal-width Action Grid Row 2 (Decisions) */}
                 {selectedChangeRows.length > 0 && (
                   <div className="studio-action-grid-2">
                     <button
@@ -3692,10 +3721,10 @@ export function StudioApp() {
             ref={filesModalRef}
             role="dialog"
             aria-modal="true"
-            aria-label="Files and versions"
+            aria-label={changing ? "Change files" : "New comparison"}
           >
             <div className="studio-files-head">
-              <h3>Files &amp; versions</h3>
+              <h3>{changing ? "Change files" : "New comparison"}</h3>
               <button
                 type="button"
                 className="studio-icon-close"
@@ -3715,7 +3744,7 @@ export function StudioApp() {
                 className="studio-panel-tab"
                 onClick={() => setFilesTab("local")}
               >
-                Local files
+                Your files
               </button>
               <button
                 type="button"
@@ -3727,16 +3756,6 @@ export function StudioApp() {
               >
                 Pull request
               </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={filesTab === "recent"}
-                tabIndex={filesTab === "recent" ? 0 : -1}
-                className="studio-panel-tab"
-                onClick={() => setFilesTab("recent")}
-              >
-                Recent
-              </button>
             </div>
 
             {/* The head and tabs stay while this part changes. A new tab starts new: at the top, faded in. */}
@@ -3744,11 +3763,6 @@ export function StudioApp() {
               {filesTab === "local" ? (
                 <>
                   {intakeNote}
-                  {recentLocal && (
-                    <p className="studio-source-note" role="status">
-                      Choose <strong>{recentLocal.title}</strong> again, then {recentLocal.files.join(", ")}.
-                    </p>
-                  )}
                   {linked?.digests && (
                     <p className="studio-source-note" role="status">
                       Choose the files of this link, in the same order, to restore its view.{" "}
@@ -3760,8 +3774,8 @@ export function StudioApp() {
                       <input
                         type="text"
                         className="studio-slot-name-input"
-                        aria-label="Base version name"
-                        placeholder="Original"
+                        aria-label={`${BEFORE} name`}
+                        placeholder={BEFORE}
                         maxLength={48}
                         value={basePickerName}
                         onChange={(e) => setLocalBaseNameDraft({ value: e.target.value })}
@@ -3771,7 +3785,7 @@ export function StudioApp() {
                           type="file"
                           accept={localFileAccept}
                           className="sr-only"
-                          aria-label="Base file"
+                          aria-label={`${BEFORE} file`}
                           onChange={(e) => {
                             const file = e.target.files?.[0];
                             if (!file) return;
@@ -3783,7 +3797,7 @@ export function StudioApp() {
                           }}
                         />
                         <span className="studio-file-slot-name">
-                          {localBase ? localBase.name : "Base file"}
+                          {localBase ? localBase.name : "Choose the old file…"}
                         </span>
                       </label>
                     </div>
@@ -3796,8 +3810,8 @@ export function StudioApp() {
                         <input
                           type="text"
                           className="studio-slot-name-input"
-                          aria-label={`v${idx + 1} version name`}
-                          placeholder={`v${idx + 1}`}
+                          aria-label={`${versionLabel(idx, localNewSlots.length)} name`}
+                          placeholder={versionLabel(idx, localNewSlots.length)}
                           maxLength={48}
                           value={slotPickerName(slot)}
                           onChange={(e) => {
@@ -3810,7 +3824,7 @@ export function StudioApp() {
                             type="file"
                             accept={localFileAccept}
                             className="sr-only"
-                            aria-label={`v${idx + 1} file`}
+                            aria-label={`${versionLabel(idx, localNewSlots.length)} file`}
                             onChange={(e) => {
                               const f = e.target.files?.[0];
                               if (!f) return;
@@ -3820,14 +3834,14 @@ export function StudioApp() {
                             }}
                           />
                           <span className="studio-file-slot-name">
-                            {slot.file ? slot.file.name : `v${idx + 1} file`}
+                            {slot.file ? slot.file.name : localNewSlots.length > 1 ? `Choose version ${idx + 1}…` : "Choose the new file…"}
                           </span>
                         </label>
                         {localNewSlots.length > 1 && (
                           <button
                             type="button"
                             className="studio-file-remove"
-                            aria-label={`Remove v${idx + 1}`}
+                            aria-label={`Remove ${versionLabel(idx, localNewSlots.length)}`}
                             onClick={() => {
                               setLocalNewSlots((prev) => prev.filter((s) => s.id !== slot.id));
                               setCompareError(null);
@@ -3857,14 +3871,14 @@ export function StudioApp() {
                       <fieldset disabled={!!progress}>
                         <p className="studio-source-note">Choose the same files and settings to restore saved decisions.</p>
                         {canLackUnit(localBase) && (
-                          <label>Base file units{unlessStated(localBase)}
+                          <label>{BEFORE} file units{unlessStated(localBase)}
                             <select value={localBaseUnit} onChange={e => { setBaseUnitDraft({ value: e.target.value as Unit }); setCompareError(null); }}>
                               {Object.keys(units).map(unit => <option key={unit}>{unit}</option>)}
                             </select>
                           </label>
                         )}
                         {localNewSlots.map((slot, index) => canLackUnit(slot.file) && (
-                          <label key={slot.id}>v{index + 1} file units{unlessStated(slot.file)}
+                          <label key={slot.id}>{versionLabel(index, localNewSlots.length)} file units{unlessStated(slot.file)}
                             <select value={slot.unit} onChange={e => {
                               const unit = e.target.value as Unit;
                               setLocalNewSlots(prev => prev.map(s => s.id === slot.id ? { ...s, unit } : s));
@@ -3932,9 +3946,9 @@ export function StudioApp() {
                     <p>STEP, IGES, BREP, STL, OBJ, 3MF, GLB, glTF, DAE, URDF, expanded Xacro and basic DXF. Up to 100 MB each, or about 200 MB for binary STL.</p>
                     <BrowserLimits formats={LOCAL_FORMATS} />
                   </details>
-                  {intakeSamples}
+                  {source.kind === "empty" && intakeSamples}
                 </>
-              ) : filesTab === "pr" ? (
+              ) : (
                 <div className="studio-pr-pane">
                   <input
                     type="url"
@@ -3987,50 +4001,6 @@ export function StudioApp() {
                     {progress ? "Loading…" : "Open pull request"}
                   </button>
                 </div>
-              ) : (
-                <section className="studio-recent" aria-label="Recent comparisons">
-                  <p className="studio-source-note">Saved in this browser. Local files must be selected again.</p>
-                  {recent.length ? (
-                    <>
-                      <ul>
-                        {recent.map((review) => (
-                          <li key={review.key}>
-                            <button
-                              type="button"
-                              className="studio-recent-review"
-                              title={review.files.join("\n")}
-                              onClick={() => {
-                                if (review.kind === "pr") {
-                                  void loadPrPreview(withOmitted(parsePreview(new URLSearchParams(review.params))));
-                                } else {
-                                  setRecentLocal(review);
-                                  setLinked(null);
-                                  setLocalBase(null);
-                                  setLocalBaseNameDraft({ value: null });
-                                  setBaseUnitDraft({ value: defaults.base });
-                                  setLocalOptions(localDefaults);
-                                  setCompareError(null);
-                                  setLocalNewSlots(review.files.slice(0, 4).map(() => ({ id: nextSlotIdRef.current++, file: null, customName: null, unit: defaults.head })));
-                                  setFilesTab("local");
-                                }
-                              }}
-                            >
-                              <span>{review.title}</span>
-                              <time dateTime={new Date(review.viewedAt).toISOString()}>{new Date(review.viewedAt).toLocaleDateString()}</time>
-                              <small>{review.files.map((path) => path.split("/").at(-1)).join(", ")}</small>
-                            </button>
-                          </li>
-                        ))}
-                      </ul>
-                      <button type="button" className="studio-source-link" onClick={() => {
-                        clearRecentReviews();
-                        recentRef.current = [];
-                        setRecent([]);
-                        setRecentLocal(null);
-                      }}>Clear recent comparisons</button>
-                    </>
-                  ) : <p className="studio-source-note">No recent comparisons.</p>}
-                </section>
               )}
             </div>
           </div>

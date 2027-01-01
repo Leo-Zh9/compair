@@ -12,11 +12,15 @@ export const pages = [
   "/studio/own-files",
   "/studio/pull-request",
   "/studio/sample/doomcube-frame",
+  "/studio/sample/easyrc-car",
+  "/studio/sample/compute-blade",
   "/studio/sample/gantry-3way",
   "/studio/sample/gantry-review",
   "/studio/sample/jubilee-groovemount",
+  "/studio/sample/openhand-prosthetic",
   "/studio/sample/stealthburner-cw2",
   "/studio/sample/stealthchanger-sb-backplate",
+  "/studio/sample/upsat-power-board",
   "/studio/sample/voron-tap-r6-r8",
 ] as const;
 export type Page = (typeof pages)[number];

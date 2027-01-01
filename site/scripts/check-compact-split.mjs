@@ -56,7 +56,7 @@ export async function checkCompactSplit() {
     });
     const btn = name => p.getByRole("button", { name, exact: true });
     await p.goto(root + "studio/?files=1");
-    const picker = p.getByRole("dialog", { name: "Files and versions" });
+    const picker = p.getByRole("dialog", { name: /^(New comparison|Change files)$/ });
     await picker.waitFor();
     for (let i = 0; i < 3; i++) await btn("Add version").click();
     for (let i = 0; i < 5; i++) {
@@ -184,7 +184,8 @@ export async function checkCompactSplit() {
     assert.equal(report.title, "version-0.obj → version-3.obj");
     assert.ok(Object.values(report.review).includes("investigate"));
     await btn("Close share dialog").click();
-    await p.locator(".studio-files-trigger").click();
+    await p.locator(".studio-open-trigger").click();
+    await p.getByRole("menuitem", { name: /^(Change files|Choose another file)/ }).click();
     await picker.waitFor();
     assert.equal(await picker.locator(".studio-file-slot[data-filled=true]").count(), 5);
     await btn("Close modal").click();

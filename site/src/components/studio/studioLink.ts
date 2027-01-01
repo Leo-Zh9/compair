@@ -1,5 +1,7 @@
 // The view that an address asks for. The earlier viewer named the same things differently, and its links still open.
 import { defaults, units, validate, type Settings, type Unit } from "../../formats/settings.ts";
+import { PRIORITY, type Category } from "../../types.ts";
+import { isOrientation, type Orientation } from "./orientation.ts";
 import { localDefaults, type InstalledLocalBatch, type LocalOptions } from "./localComparison.ts";
 
 export interface LinkView {
@@ -10,12 +12,14 @@ export interface LinkView {
   wipe?: number | "selection"; // on the revision that has the selection
   tab?: "parts" | "bom" | "about";
   camera?: number[]; // position and target
+  orientation?: Orientation;
   variantId?: string;
   names?: Record<string, string>;
   change?: number;
   part?: string;
   also?: { change?: number; part?: string }[]; // what else is selected
   hide?: string[];
+  without?: Category[]; // the groups of changes that are off
   isolate?: boolean;
   revision?: string; // of the sample that the link was made for
   earlier?: true; // made by the earlier viewer, which numbered the parts
@@ -101,11 +105,13 @@ export function linkView(search: string, fragment: string): LinkView {
     wipe: position(q.get("pos")),
     tab: oneOf(q.get("tab"), "parts", "bom", "about"),
     camera: camera(q.get("cam")),
+    orientation: isOrientation(q.get("turn")) ? q.get("turn")! : undefined,
     variantId: q.get("v") ?? undefined,
     names: names(q.get("names")),
     ...first,
     ...(also.length > 0 && { also }),
     hide: list(q.get("hide")),
+    without: list(q.get("without"))?.flatMap(item => PRIORITY.find(cat => cat === item) ?? []),
     isolate: q.get("isolate") === "1",
   };
 }

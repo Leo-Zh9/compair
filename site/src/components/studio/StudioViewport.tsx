@@ -1,27 +1,30 @@
 "use client";
 
+import { BEFORE } from "./pairNames";
 import { OrbitControls } from "@react-three/drei";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Component, type CSSProperties, type ReactNode, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   Box3,
   Box3Helper,
-  BufferAttribute,
-  BufferGeometry,
+  type Camera,
   Color,
   DoubleSide,
   EdgesGeometry,
   Group,
+  type Light,
   LineBasicMaterial,
   LineSegments,
   Matrix4,
   Mesh,
   MeshBasicMaterial,
   MeshStandardMaterial,
+  NeutralToneMapping,
   MOUSE,
   PerspectiveCamera,
   Plane,
   PlaneGeometry,
+  Quaternion,
   Raycaster,
   Sphere,
   Vector2,
@@ -31,13 +34,17 @@ import {
 import { OrbitControls as ThreeOrbitControls } from "three-stdlib";
 import { drawnDepth, isRenderedHit, pickHit, shownMeshes } from "./pickVisibility";
 import { splitArrangement, type SplitArrangement } from "./splitLayout";
+import { type BuiltGeometry, disposeGeometries, geometriesOf } from "./builtGeometry";
 import { cameraDepthRange } from "./cameraDepth";
+import { type Orientation, quarterTurn, toModel } from "./orientation";
 import { addsToSelection } from "./studioActions";
 import { currentGuidedRequest, guidedDistance, narrowness, type GuidedRequest } from "./guidedReview";
+import type { PartSize } from "../../lib/partSize";
 import { assemblyBounds, registrationInverse } from "./assemblyBounds";
+import { SizeLines, SizeOverlay } from "./SizeLines";
 import { buildOccurrenceKeys, type OccurrenceKeys } from "./occurrenceIdentity";
 import { occurrenceChangeIndex, prepareChangeIndex } from "./changeIndex";
-import { markedGeometry } from "@/lib/marks";
+import { occurrenceChanges, paintedChanges } from "@/lib/partChanges";
 import type { Settings } from "@/formats/settings";
 import type { UnitFit } from "./localComparison";
 import { partName } from "@/lib/review";
@@ -72,7 +79,6 @@ export type SelectedTarget =
       variantId: string;
       name: string;
       path: string;
-      dimsMm: [number, number, number];
       statusLabel: string;
       category?: Category;
       partKey: string;
@@ -109,39 +115,54 @@ export interface StudioPalette {
 
 export const STUDIO_PALETTES: Record<StudioTheme, StudioPalette> = {
   light: {
-    neutral: "#D6D5CE",
-    edge: "#9C9A91",
-    edgeFaint: "#B5B3AB",
-    ghost: "#C9C8C0",
-    added: "#0D7A57",
-    removed: "#C43B35",
-    geometry_modified: "#B85E00",
-    geometry_inconclusive: "#6F53A8",
-    position_modified: "#1B63C2",
-    unresolved_identity: "#6F53A8",
-    hierarchy_changed: "#545862",
-    quantity_changed: "#545862",
-    property_changed: "#B85E00",
-    metadata_changed: "#545862",
+    neutral: "#D9D9D6",
+    edge: "#9A9A97",
+    edgeFaint: "#B4B4B0",
+    ghost: "#CACAC6",
+    added: "#197A5B",
+    removed: "#BF3A45",
+    geometry_modified: "#B05512",
+    geometry_inconclusive: "#8747A3",
+    position_modified: "#2C64BE",
+    unresolved_identity: "#8747A3",
+    hierarchy_changed: "#56575C",
+    quantity_changed: "#56575C",
+    property_changed: "#B05512",
+    metadata_changed: "#56575C",
     cutFrame: "#16181C",
   },
   dark: {
-    neutral: "#949DAE",
-    edge: "#B0B8C9",
-    edgeFaint: "#8790A2",
-    ghost: "#7E8696",
-    added: "#4CC39B",
-    removed: "#F0716B",
-    geometry_modified: "#ECA95B",
-    geometry_inconclusive: "#B29CE6",
-    position_modified: "#6EA9F5",
-    unresolved_identity: "#B29CE6",
-    hierarchy_changed: "#969DAB",
-    quantity_changed: "#969DAB",
-    property_changed: "#ECA95B",
-    metadata_changed: "#969DAB",
+    neutral: "#97989C",
+    edge: "#BDBEC2",
+    edgeFaint: "#8E8F93",
+    ghost: "#808185",
+    added: "#45B78E",
+    removed: "#E2636B",
+    geometry_modified: "#EC9558",
+    geometry_inconclusive: "#C58FE0",
+    position_modified: "#6199EC",
+    unresolved_identity: "#C58FE0",
+    hierarchy_changed: "#9C9DA2",
+    quantity_changed: "#9C9DA2",
+    property_changed: "#EC9558",
+    metadata_changed: "#9C9DA2",
     cutFrame: "#F2F4F8",
   },
+};
+
+// The palette also has to be readable as text and as a dot. On a light page that takes shades that are too dark for a whole part.
+const SURFACES: Record<StudioTheme, StudioPalette> = {
+  light: {
+    ...STUDIO_PALETTES.light,
+    added: "#2A9C77",
+    removed: "#D4505A",
+    geometry_modified: "#E07F3E",
+    geometry_inconclusive: "#A263BE",
+    position_modified: "#3F7DDB",
+    unresolved_identity: "#A263BE",
+    property_changed: "#E07F3E",
+  },
+  dark: STUDIO_PALETTES.dark,
 };
 
 const PRESERVED_ACRONYMS = new Set([
@@ -211,13 +232,16 @@ export function statusLabelFor(cat: Category | undefined): string {
   return raw ? raw[0].toUpperCase() + raw.slice(1) : "Changed";
 }
 
-export function mostSpecificChangeIndex(v: VariantRevision, side: Side, occIndex: number): number {
-  return occurrenceChangeIndex(v, side, occIndex);
+export const partStatus = (v: VariantRevision, side: Side, occIndex: number) =>
+  occurrenceChanges(v.scene, v.report)[side][occIndex].map(statusLabelFor).join(" · ") || statusLabelFor(undefined);
+
+export function mostSpecificChangeIndex(v: VariantRevision, side: Side, occIndex: number, category?: Category): number {
+  return occurrenceChangeIndex(v, side, occIndex, category);
 }
 
 // What a click on an occurrence selects: its own change, or else the part.
-export function targetAt(v: VariantRevision, side: Side, occIndex: number, partKey: string): SelectedTarget {
-  const changeIndex = mostSpecificChangeIndex(v, side, occIndex);
+export function targetAt(v: VariantRevision, side: Side, occIndex: number, partKey: string, category?: Category): SelectedTarget {
+  const changeIndex = mostSpecificChangeIndex(v, side, occIndex, category);
   return changeIndex >= 0 ? { kind: "change", changeIndex, variantId: v.id } : partAt(v, side, occIndex, partKey);
 }
 
@@ -226,34 +250,8 @@ export function partAt(v: VariantRevision, side: Side, occIndex: number, partKey
   return {
     kind: "part", side, occIndex, variantId: v.id, partKey,
     name: occ.name || "Unnamed part", path: occ.path || occ.name || "",
-    dimsMm: computeOccurrenceDims(v.scene, occ), statusLabel: statusLabelFor(occ.s), category: occ.s,
+    statusLabel: partStatus(v, side, occIndex), category: occ.s,
   };
-}
-
-export function computeOccurrenceDims(scene: Scene, occ: Occurrence): [number, number, number] {
-  if (occ.g < 0 || !scene.meshes[occ.g]) return [0, 0, 0];
-  const pos = scene.meshes[occ.g].positions;
-  if (pos.length < 3) return [0, 0, 0];
-  let minX = Infinity, minY = Infinity, minZ = Infinity;
-  let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
-  const r = occ.m;
-  for (let i = 0; i < pos.length; i += 3) {
-    const px = pos[i], py = pos[i + 1], pz = pos[i + 2];
-    const x = r[0] * px + r[1] * py + r[2] * pz + r[3];
-    const y = r[4] * px + r[5] * py + r[6] * pz + r[7];
-    const z = r[8] * px + r[9] * py + r[10] * pz + r[11];
-    if (x < minX) minX = x;
-    if (y < minY) minY = y;
-    if (z < minZ) minZ = z;
-    if (x > maxX) maxX = x;
-    if (y > maxY) maxY = y;
-    if (z > maxZ) maxZ = z;
-  }
-  return [
-    Math.max(0, +(maxX - minX).toFixed(1)),
-    Math.max(0, +(maxY - minY).toFixed(1)),
-    Math.max(0, +(maxZ - minZ).toFixed(1)),
-  ];
 }
 
 // ------------------------------------------------------------------ error guard
@@ -306,7 +304,7 @@ function makeStandardMat(
   const material = new MeshStandardMaterial({
     color: new Color(hex),
     roughness: opts.semantic ? (isLight ? 0.46 : 0.40) : isLight ? 0.58 : 0.48,
-    metalness: opts.semantic ? (isLight ? 0.10 : 0.14) : isLight ? 0.14 : 0.16,
+    metalness: 0.04,
     transparent: opacity < 1,
     opacity,
     depthWrite: opacity >= 1,
@@ -327,67 +325,20 @@ function makeLineMat(hex: string, opacity: number, clippingPlanes?: Plane[]) {
   });
 }
 
-interface BuiltGeometry {
-  mesh: BufferGeometry;
-  edges: EdgesGeometry;
-  marked: boolean;
-}
-
-function buildGeometries(scene: Scene): BuiltGeometry[] {
-  return scene.meshes.map((m) => {
-    const g = new BufferGeometry();
-    g.setAttribute("position", new BufferAttribute(m.positions, 3));
-    const sequential =
-      m.positions.length === m.index.length * 3 &&
-      m.index.every((v, idx) => v === idx);
-    if (!sequential) g.setIndex(new BufferAttribute(m.index, 1));
-    g.computeVertexNormals();
-
-    let finalGeo: BufferGeometry = g;
-    let edgeSource: BufferGeometry = g;
-
-    const marked = !!m.changedFaces?.some((v) => v === 1);
-    if (marked) {
-      const { geometry, hot } = markedGeometry(g, m);
-      finalGeo = geometry;
-      // Unchanged faces first, then the changed ones, so that each kind has its own material.
-      const order = new Uint32Array(hot.length * 3);
-      let n = 0;
-      for (const changed of [false, true]) {
-        const start = n;
-        hot.forEach((h, i) => {
-          if (!!h === changed) for (let k = 0; k < 3; k++) order[n++] = 3 * i + k;
-        });
-        geometry.addGroup(start, n - start, Number(changed));
-      }
-      geometry.setIndex(new BufferAttribute(order, 1));
-      if (m.changedCuts) edgeSource = g;
-      else {
-        g.dispose();
-        edgeSource = finalGeo;
-      }
-    }
-
-    finalGeo.computeBoundingSphere();
-    finalGeo.computeBoundingBox();
-    const edges = new EdgesGeometry(edgeSource, 34);
-    if (edgeSource !== finalGeo) edgeSource.dispose();
-
-    return { mesh: finalGeo, edges, marked };
-  });
-}
-
 interface MaterialBank {
   neutral: MeshStandardMaterial;
   ghost: MeshStandardMaterial;
   overlayGhost: MeshStandardMaterial;
-  surface: MeshStandardMaterial[];
+  reshaped: MeshStandardMaterial[]; // what stayed the same, then what changed
+  reshapedMoved: MeshStandardMaterial[];
   byCat: Map<Category, MeshStandardMaterial>;
   edgeSolid: LineBasicMaterial;
   edgeFaint: LineBasicMaterial;
   edgeSemantic: LineBasicMaterial;
   edgeSelected: LineBasicMaterial;
+  edgeReshaped: LineBasicMaterial; // small changes are easy to miss without it
   setPlanes: (planes: Plane[]) => void;
+  setEdges: (even: number) => void; // from 0 to 1, how much the edges alone have to show the shape
   setFront: (front: boolean) => void; // in front of the other version and its outlines, whatever the change
   dispose: () => void;
 }
@@ -396,12 +347,13 @@ function makeMaterialBank(theme: StudioTheme): MaterialBank {
   const p = STUDIO_PALETTES[theme];
   const byCat = new Map<Category, MeshStandardMaterial>();
   for (const cat of PRIORITY) {
-    byCat.set(cat, makeStandardMat(p[cat], { theme, rank: depthRank(cat), semantic: true }));
+    byCat.set(cat, makeStandardMat(SURFACES[theme][cat], { theme, rank: depthRank(cat), semantic: true }));
   }
   const neutral = makeStandardMat(p.neutral, { theme, rank: depthRank() });
   const ghost = makeStandardMat(p.ghost, { theme, opacity: 0.14, rank: RANKS.length + 1 });
   const overlayGhost = makeStandardMat(p.ghost, { theme, opacity: 0.22, rank: RANKS.length + 1 });
-  const surface = [neutral, byCat.get("geometry_modified")!];
+  const [changed, moved] = [byCat.get("geometry_modified")!, byCat.get("position_modified")!];
+  const reshaped = [neutral, changed], reshapedMoved = [moved, changed];
   const edgeSolid = makeLineMat(p.edge, theme === "light" ? 0.38 : 0.34);
   const edgeFaint = makeLineMat(p.edgeFaint, 0.15);
   const edgeSemantic = makeLineMat(
@@ -412,23 +364,37 @@ function makeMaterialBank(theme: StudioTheme): MaterialBank {
     theme === "light" ? "#2A2D34" : "#ECEFF5",
     theme === "light" ? 0.38 : 0.50,
   );
-  const all = [neutral, ghost, overlayGhost, ...byCat.values(), edgeSolid, edgeFaint, edgeSemantic, edgeSelected];
+  const edgeReshaped = makeLineMat(p.geometry_modified, 1), pull = { value: 1 };
+  // Lines have no polygon offset. Without this, the outline sinks into the surfaces that setFront brings forward, and flickers.
+  edgeReshaped.onBeforeCompile = (shader) => {
+    shader.uniforms.pull = pull;
+    shader.vertexShader = "uniform float pull;\n" + shader.vertexShader.replace("#include <project_vertex>",
+      "#include <project_vertex>\n  gl_Position = projectionMatrix * vec4(mvPosition.xyz * pull, 1.0);");
+  };
+  const shaded = [edgeSolid, edgeSemantic, edgeSelected].map((m) => [m, m.opacity] as const);
+  const all = [neutral, ghost, overlayGhost, ...byCat.values(), edgeSolid, edgeFaint, edgeSemantic, edgeSelected, edgeReshaped];
   return {
     neutral,
     ghost,
     overlayGhost,
-    surface,
+    reshaped,
+    reshapedMoved,
     byCat,
     edgeSolid,
     edgeFaint,
     edgeSemantic,
     edgeSelected,
+    edgeReshaped,
     setPlanes(planes: Plane[]) {
       for (const m of all) m.clippingPlanes = planes;
+    },
+    setEdges(even: number) {
+      for (const [m, opacity] of shaded) m.opacity = opacity + (0.8 - opacity) * even;
     },
     setFront(front: boolean) {
       const shift = front ? -RANKS.length - 1 : 0;
       setDepthRank(neutral, shift + depthRank());
+      pull.value = front ? 0.9997 : 1;
       byCat.forEach((m, cat) => setDepthRank(m, shift + depthRank(cat)));
     },
     dispose() {
@@ -437,41 +403,41 @@ function makeMaterialBank(theme: StudioTheme): MaterialBank {
   };
 }
 
+// How strong the lights are, in the order that they are drawn. The last one is even, and replaces the others.
+const LIGHTS = { light: [1.6, 2.1, 0.75, 0.5, 3.1], dark: [1.25, 2.5, 0.85, 0.95, 2.9] };
+const LIGHTS_MS = 220;
+
+const TOOLBAR = 72; // px at the bottom of the view
+
 interface AxisPlan {
-  axis: "x" | "y";
-  sign: 1 | -1;
-  dir: Vector3;
-  minC: number;
-  maxC: number;
   center: Vector3;
   size: Vector3;
   bounds: Box3;
   radius: number;
 }
 
-function computeAxisPlan(variants: VariantRevision[], angle: [number, number, number]): AxisPlan {
+function computeAxisPlan(variants: VariantRevision[]): AxisPlan {
   const bounds = assemblyBounds(variants.map(v => v.scene));
 
   const size = bounds.getSize(new Vector3());
   const center = bounds.getCenter(new Vector3());
   const radius = Math.max(bounds.getBoundingSphere(new Sphere()).radius, 1);
 
-  const axis: "x" | "y" = size.x >= size.y ? "x" : "y";
-  const axisVec = axis === "x" ? new Vector3(1, 0, 0) : new Vector3(0, 1, 0);
+  return { center, size, bounds, radius };
+}
 
-  const camDir = new Vector3(angle[0], angle[1], angle[2]).normalize();
-  const forward = camDir.clone().negate();
-  const up = new Vector3(0, 0, 1);
-  const right = new Vector3().crossVectors(forward, up).normalize();
-  const sign: 1 | -1 = axisVec.dot(right) >= 0 ? 1 : -1;
-  const dir = axisVec.clone().multiplyScalar(sign);
-
-  const aMin = axis === "x" ? bounds.min.x : bounds.min.y;
-  const aMax = axis === "x" ? bounds.max.x : bounds.max.y;
-  const minC = sign > 0 ? aMin : -aMax;
-  const maxC = sign > 0 ? aMax : -aMin;
-
-  return { axis, sign, dir, minC, maxC, center, size, bounds, radius };
+// The cut runs from left to right on the screen, as the model first appears.
+function cutRange({ bounds, size }: AxisPlan, angle: [number, number, number], orientation: Orientation) {
+  const stage = toModel(orientation), up = new Vector3(0, 0, 1).applyQuaternion(stage).round();
+  const right = new Vector3(-angle[1], angle[0], 0).applyQuaternion(stage);
+  const [along, across] = [0, 1, 2].filter((k) => !up.getComponent(k)).sort((a, b) => size.getComponent(b) - size.getComponent(a));
+  const sign = right.getComponent(along) >= 0 ? 1 : -1, dir = new Vector3().setComponent(along, sign);
+  const ends = [bounds.min, bounds.max].map((end) => sign * end.getComponent(along));
+  return {
+    along, sign, dir, minC: Math.min(...ends), maxC: Math.max(...ends),
+    width: size.getComponent(across), height: Math.abs(size.dot(up)),
+    faces: new Quaternion().setFromRotationMatrix(new Matrix4().makeBasis(up.clone().cross(dir), up, dir)),
+  };
 }
 
 interface BuiltPaneData {
@@ -490,8 +456,8 @@ interface PickMeta {
   side: Side;
   occIndex: number;
   name: string;
-  category?: Category;
-  statusLabel: string;
+  changes: Category[]; // the most important first
+  surface?: "changed" | "same"; // of a reshaped part, where the pointer is
   partKey: string;
   isGhost: boolean;
 }
@@ -500,6 +466,7 @@ function buildGroupForSide(
   variantId: string,
   side: Side,
   scene: Scene,
+  report: Report,
   geoms: BuiltGeometry[],
   bank: MaterialBank,
   applyRegInv: boolean,
@@ -510,7 +477,7 @@ function buildGroupForSide(
     group.matrixAutoUpdate = false;
     group.matrix.copy(registrationInverse(scene.registration));
   }
-  const occs = scene[side];
+  const occs = scene[side], changes = occurrenceChanges(scene, report)[side];
   const meshes: Mesh[] = [];
   const edges: LineSegments[] = [];
 
@@ -528,8 +495,7 @@ function buildGroupForSide(
       side,
       occIndex,
       name: occ.name || "Unnamed part",
-      category: occ.s,
-      statusLabel: statusLabelFor(occ.s),
+      changes: changes[occIndex],
       partKey: identities.key(variantId, side, occIndex),
       isGhost: false,
     };
@@ -562,10 +528,26 @@ function pickPart(raycaster: Raycaster, targets: Group[], camera: PerspectiveCam
   const metaOf = (mesh: Mesh) => mesh.userData.pick as PickMeta | undefined;
   const hits = raycaster.intersectObjects<Mesh>(shownMeshes(targets), false)
     .filter((h) => metaOf(h.object) && isRenderedHit(h, camera, gl.localClippingEnabled))
-    .map((h) => ({ object: h.object, depth: drawnDepth(h, camera, height * gl.getPixelRatio()) }))
+    .map((h) => ({ object: h.object, group: h.face!.materialIndex, depth: drawnDepth(h, camera, height * gl.getPixelRatio()) }))
     .sort((a, b) => a.depth - b.depth);
   const hit = pickHit(hits, (mesh) => metaOf(mesh)!.isGhost);
-  return hit ? metaOf(hit.object)! : null;
+  if (!hit) return null;
+  const meta = metaOf(hit.object)!, marked = hit.object.geometry.groups.length > 0;
+  return marked && meta.changes[0] === "geometry_modified" ? { ...meta, surface: hit.group ? "changed" : "same" } : meta;
+}
+
+// The change that the color under the pointer stands for.
+const shownChange = ({ changes, surface }: PickMeta, hidden: ReadonlySet<Category>) => {
+  const [first, rest] = paintedChanges(changes, hidden);
+  return surface === "same" ? rest ?? first : first;
+};
+
+function pointerStatus({ changes, surface }: PickMeta) {
+  const labels = changes.map(statusLabelFor);
+  if (changes[0] !== "geometry_modified" || surface === "changed") return labels.join(" · ");
+  if (!surface) return [...labels, "exact place unknown"].join(" · ");
+  const [reshaped, ...others] = labels;
+  return [...(others.length ? others : ["Unchanged here"]), `${reshaped} elsewhere`].join(" · ");
 }
 
 // ------------------------------------------------------------------ props
@@ -580,12 +562,17 @@ export interface StudioViewportProps {
   fadeUnchanged: boolean;
   wipe: number;
   scrubbing: boolean;
-  angle: [number, number, number];
+  angle?: [number, number, number]; // where the first view looks from, or else onto the longer side
+  orientation: Orientation;
+  quarterRef?: React.Ref<(way: "toward" | "right") => Orientation>; // how the model stands after a quarter turn, as seen now
   selection: SelectedTarget[]; // the last one is the one in the panel
+  measured?: { variantId: string; side: Side; size: PartSize } | null; // the part whose size is drawn
   isolated: boolean;
   hiddenKeys: Set<string>;
+  hiddenCats: Set<Category>;
   synced: boolean;
   dragMode?: DragMode;
+  lit: boolean; // without lights each surface has one even colour
   fitKey: number;
   focusKey: number;
   focusSpot?: { key: number; spot: Spot } | null; // what to frame at this focusKey, instead of the whole selection
@@ -594,6 +581,8 @@ export interface StudioViewportProps {
   onGuidedUnavailable?: () => void;
   onViewportReady?: (ready: boolean) => void;
   startCamera?: number[] | null; // where new revisions open, instead of on the whole model
+  onStill?: () => void; // the view has stopped moving
+  restRef?: React.Ref<() => number[] | null>; // as cameraRef, but for the view that is left without a selection
   cameraRef?: React.Ref<() => number[] | null>; // reads where the camera is now, or null while it shows the whole model
   onSelectVariant?: (variantId: string) => void;
   onPickTarget: (target: SelectedTarget | null, add: boolean) => void;
@@ -607,7 +596,9 @@ export interface StudioViewportProps {
 // ------------------------------------------------------------------ scene engine
 
 interface EngineProps extends StudioViewportProps {
+  angle: [number, number, number];
   paneElementsRef: React.MutableRefObject<(HTMLDivElement | null)[]>;
+  sizeRef: React.RefObject<SVGSVGElement | null>;
   splitMountSeq: number;
   arrangement: SplitArrangement;
   resetPaneKey: { pane: number; seq: number } | null;
@@ -627,12 +618,17 @@ function StudioEngine({
   wipe,
   scrubbing,
   angle,
+  orientation,
+  quarterRef,
   axisPlan,
   selection,
+  measured,
   isolated,
   hiddenKeys,
+  hiddenCats,
   synced,
   dragMode = "orbit",
+  lit,
   fitKey,
   focusKey,
   focusSpot,
@@ -641,9 +637,12 @@ function StudioEngine({
   onGuidedUnavailable,
   onViewportReady,
   startCamera,
+  onStill,
+  restRef,
   cameraRef,
   resetPaneKey,
   paneElementsRef,
+  sizeRef,
   splitMountSeq,
   arrangement,
   onPickTarget,
@@ -685,19 +684,14 @@ function StudioEngine({
   const geomCache = useMemo(() => {
     const map = new Map<Scene, BuiltGeometry[]>();
     for (const v of variants) {
-      if (!map.has(v.scene)) map.set(v.scene, buildGeometries(v.scene));
+      if (!map.has(v.scene)) map.set(v.scene, geometriesOf(v.scene));
     }
     return map;
   }, [variants]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     return () => {
-      for (const geoms of geomCache.values()) {
-        for (const bg of geoms) {
-          bg.mesh.dispose();
-          bg.edges.dispose();
-        }
-      }
+      for (const geometries of geomCache.values()) disposeGeometries(geometries);
     };
   }, [geomCache]);
 
@@ -722,6 +716,7 @@ function StudioEngine({
       baseVariant.id,
       "base",
       baseVariant.scene,
+      baseVariant.report,
       geomCache.get(baseVariant.scene)!,
       baseBank,
       false,
@@ -731,12 +726,12 @@ function StudioEngine({
     const activeBases = new Map<string, BuiltPaneData>();
     for (const v of variants) {
       const geoms = geomCache.get(v.scene)!;
-      heads.set(v.id, buildGroupForSide(v.id, "head", v.scene, geoms, headBank, true, identities));
+      heads.set(v.id, buildGroupForSide(v.id, "head", v.scene, v.report, geoms, headBank, true, identities));
       activeBases.set(
         v.id,
         v === baseVariant
           ? baseData
-          : buildGroupForSide(v.id, "base", v.scene, geoms, baseBank, false, identities),
+          : buildGroupForSide(v.id, "base", v.scene, v.report, geoms, baseBank, false, identities),
       );
     }
     return { baseData, heads, activeBases };
@@ -763,14 +758,13 @@ function StudioEngine({
   }, [sceneGroups, invalidate]);
 
   // Optical cut plane reticle for Wipe
+  const cut = useMemo(() => cutRange(axisPlan, angle, orientation), [axisPlan, angle, orientation]);
   const cutPlaneGeom = useMemo(() => {
     const pad = axisPlan.radius * 0.12;
-    const h = axisPlan.size.z + pad * 2;
-    const w = (axisPlan.axis === "x" ? axisPlan.size.y : axisPlan.size.x) + pad * 2;
-    const planeGeo = new PlaneGeometry(w, h);
+    const planeGeo = new PlaneGeometry(cut.width + pad * 2, cut.height + pad * 2);
     const frameEdges = new EdgesGeometry(planeGeo);
     return { planeGeo, frameEdges };
-  }, [axisPlan]);
+  }, [axisPlan, cut]);
 
   useEffect(() => {
     return () => {
@@ -861,17 +855,12 @@ function StudioEngine({
       pane.meshes.forEach((mesh, idx) => {
         const meta = mesh.userData.pick as PickMeta;
         const occ = pane.occs[meta.occIndex];
-        const isHidden = hiddenKeys.has(meta.partKey);
-        if (isHidden) {
-          mesh.visible = false;
-          pane.edges[idx].visible = false;
-          return;
-        }
-
         const isSel = selectedMatches.some((match) =>
           match.variantId === pane.variantId ? match[pane.side].has(meta.occIndex) : match.keys.has(meta.partKey));
 
-        if (isolated && hasSelection && !isSel) {
+        // A part goes when it is hidden or with the groups of its colors, and shows while it is selected.
+        const shownChanges = paintedChanges(meta.changes, isSel ? undefined : hiddenCats);
+        if (!isSel && (hiddenKeys.has(meta.partKey) || (isolated && hasSelection) || (!shownChanges.length && paintedChanges(meta.changes).length > 0))) {
           mesh.visible = false;
           pane.edges[idx].visible = false;
           return;
@@ -934,12 +923,12 @@ function StudioEngine({
             edgeMat = isSel ? bank.edgeSelected : bank.edgeSolid;
           }
         } else {
-          const useSurface = occ.s === "geometry_modified" && !!bg?.marked;
-          if (useSurface) {
-            mat = bank.surface;
-            edgeMat = isSel ? bank.edgeSelected : bank.edgeSemantic;
-          } else if (occ.s && bank.byCat.has(occ.s)) {
-            mat = bank.byCat.get(occ.s)!;
+          const [painted, rest] = shownChanges;
+          if (painted === "geometry_modified") {
+            mat = !bg.marked ? bank.byCat.get(painted)! : rest ? bank.reshapedMoved : bank.reshaped;
+            edgeMat = isSel ? bank.edgeSelected : bank.edgeReshaped;
+          } else if (painted) {
+            mat = bank.byCat.get(painted)!;
             edgeMat = isSel ? bank.edgeSelected : bank.edgeSemantic;
           } else {
             mat = bank.neutral;
@@ -978,6 +967,7 @@ function StudioEngine({
     hasSelection,
     isolated,
     hiddenKeys,
+    hiddenCats,
     invalidate,
   ]);
 
@@ -986,14 +976,14 @@ function StudioEngine({
   const pureOld = isWipe && wipe <= 0.05;
   const pureNew = isWipe && wipe >= 99.95;
   const showCutPlane = isWipe && !pureOld && !pureNew && selected === null;
-  const span = Math.max(axisPlan.maxC - axisPlan.minC, 1e-3);
-  const cutCoord = axisPlan.maxC - (wipe / 100) * span;
+  const span = Math.max(cut.maxC - cut.minC, 1e-3);
+  const cutCoord = cut.maxC - (wipe / 100) * span;
 
   useEffect(() => {
     if (isWipe && !pureOld && !pureNew) {
-      basePlane.normal.copy(axisPlan.dir).negate();
+      basePlane.normal.copy(cut.dir).negate();
       basePlane.constant = cutCoord;
-      headPlane.normal.copy(axisPlan.dir);
+      headPlane.normal.copy(cut.dir);
       headPlane.constant = -cutCoord;
       baseBank.setPlanes([basePlane]);
       headBank.setPlanes([headPlane]);
@@ -1004,7 +994,7 @@ function StudioEngine({
       headBank.setPlanes([]);
     }
     invalidate();
-  }, [isWipe, pureOld, pureNew, cutCoord, axisPlan, basePlane, headPlane, baseBank, headBank, scrubbing, cutFillMat, cutLineMat, invalidate]);
+  }, [isWipe, pureOld, pureNew, cutCoord, cut, basePlane, headPlane, baseBank, headBank, scrubbing, cutFillMat, cutLineMat, invalidate]);
 
   // Refit only the depth interval for the actual current camera pose. A fixed
   // tiny near plane makes polygon offset represent millimetres at far zoom,
@@ -1027,38 +1017,36 @@ function StudioEngine({
     invalidate();
   }, [camera, size.width, size.height, layout, invalidate]);
 
-  // Compute whole-model camera pose using actual pane aspect ratio
-  const wholePose = useCallback(
-    (paneAspectOverride?: number) => {
-      const dir = new Vector3(angle[0], angle[1], angle[2]).normalize();
-      const vFov = (35 * Math.PI) / 180;
-      let paneAspect: number;
-      if (paneAspectOverride && paneAspectOverride > 0) {
-        paneAspect = paneAspectOverride;
-      } else if (layout === "split") {
-        const el = paneElementsRef.current[0];
-        if (el && el.clientWidth > 0 && el.clientHeight > 0) {
-          paneAspect = el.clientWidth / el.clientHeight;
-        } else {
-          const nPanes = Math.max(1 + variants.length, 1);
-          paneAspect = Math.max(size.width / nPanes, 1) / Math.max(size.height - 34, 1);
+  // Where to see the whole model from, in the middle of the space above the toolbar.
+  const framed = useCallback(
+    (direction: Vector3, paneAspect?: number) => {
+      const pane = layout === "split" ? paneElementsRef.current[0] : null;
+      const width = pane?.clientWidth || Math.max(size.width / (layout === "split" ? 1 + variants.length : 1), 1);
+      const height = pane?.clientHeight || Math.max(size.height - (layout === "split" ? 34 : 0), 1);
+      const aspect = paneAspect || width / height, tall = Math.tan((35 * Math.PI) / 360), wide = tall * aspect;
+      const toolbar = Math.min(TOOLBAR / height, 0.3);
+      const dir = direction.clone().normalize();
+      const right = new Vector3(0, 0, 1).applyQuaternion(toModel(orientation)).cross(dir).normalize(), up = dir.clone().cross(right);
+      const { min, max } = axisPlan.bounds, target = axisPlan.center.clone(), corner = new Vector3();
+      const near = Math.max(axisPlan.radius * 3, 10);
+      let dist = Math.max((axisPlan.radius / Math.sin(Math.max(Math.atan(Math.min(tall, wide)), 0.1))) * 1.05, near);
+      // Things that are near look larger, so the middle of the model is not the middle of its picture.
+      for (let step = 0; step < 6; step++) {
+        const x = [Infinity, -Infinity], y = [Infinity, -Infinity];
+        for (let k = 0; k < 8; k++) {
+          corner.set(k & 1 ? max.x : min.x, k & 2 ? max.y : min.y, k & 4 ? max.z : min.z).sub(target);
+          const depth = Math.max(dist - corner.dot(dir), dist * 0.1), across = corner.dot(right) / (depth * wide), above = corner.dot(up) / (depth * tall);
+          x[0] = Math.min(x[0], across); x[1] = Math.max(x[1], across);
+          y[0] = Math.min(y[0], above); y[1] = Math.max(y[1], above);
         }
-      } else {
-        paneAspect = Math.max(size.width, 1) / Math.max(size.height, 1);
+        target.addScaledVector(right, ((x[0] + x[1]) / 2) * dist * wide).addScaledVector(up, ((y[0] + y[1]) / 2 - toolbar) * dist * tall);
+        dist = Math.max(dist * Math.max((x[1] - x[0]) / 1.76, (y[1] - y[0]) / (1.8 * (1 - toolbar))), near);
       }
-      const hFov = 2 * Math.atan(Math.tan(vFov / 2) * paneAspect);
-      const limitingFov = Math.min(vFov, hFov);
-      const fitDist =
-        (axisPlan.radius / Math.sin(Math.max(limitingFov, 0.2) / 2)) *
-        (layout === "split" ? 1.12 : 1.05);
-      const dist = Math.max(fitDist, axisPlan.radius * 3.0, 10);
-      return {
-        target: axisPlan.center.clone(),
-        pos: axisPlan.center.clone().addScaledVector(dir, dist),
-      };
+      return { target, pos: target.clone().addScaledVector(dir, dist) };
     },
-    [angle, axisPlan, layout, variants.length, size.height, size.width, paneElementsRef],
+    [orientation, axisPlan, layout, variants.length, size.height, size.width, paneElementsRef],
   );
+  const wholePose = useCallback((paneAspect?: number) => framed(new Vector3(...angle).applyQuaternion(toModel(orientation)), paneAspect), [framed, angle, orientation]);
 
   // Compute selected target bounding box in world frame
   const computeSelectionBox = useCallback((): Box3 | null => {
@@ -1103,10 +1091,13 @@ function StudioEngine({
   // A resized single viewport can refit an untouched whole-assembly pose.
   // A different camera position, target or zoom belongs to the reviewer.
   const wholeFitRef = useRef<{ pos: Vector3; target: Vector3; zoom: number } | null>(null);
+  const paneFitRef = useRef<{ pos: Vector3; target: Vector3 } | null>(null); // the same for side by side
   const previousAspectRef = useRef<number | null>(null);
   const initializedRef = useRef(false);
   const userZoomedRef = useRef(false);
   const hadSelectionRef = useRef(false);
+  // The view from before parts were selected, to go back to. `turned`: the visitor has turned the model since.
+  const beforeRef = useRef<{ pos: Vector3; target: Vector3; whole: boolean; zoomed: boolean; turned: boolean } | null>(null);
   const lastCamDistRef = useRef<number | null>(null);
   const dragModeRef = useRef<DragMode>(dragMode);
   dragModeRef.current = dragMode;
@@ -1131,6 +1122,90 @@ function StudioEngine({
     ctrl.enableDamping = damping;
     wholeFitRef.current = { pos: camera.position.clone(), target: ctrl.target.clone(), zoom: (camera as PerspectiveCamera).zoom };
   };
+  // The cameras and lights turn about the model, so that nothing else has to know how it stands.
+  const standsRef = useRef(orientation); // that the cameras are at, or turn to
+  const lightsRef = useRef<Group>(null);
+  const turnRef = useRef<{ part: number; by: Quaternion; up: Vector3; light: Quaternion; whole: boolean;
+    views: { cam: Camera; ctrl: ThreeOrbitControls; from: Vector3; target: Vector3; offset: Vector3; end: Vector3 }[] } | null>(null);
+  const setUp = (up: Vector3) => [camera, ...paneCamerasRef.current].forEach((cam) => cam.up.copy(up));
+  const lightsOn = useRef(Number(lit)); // 0 to 1, on its way to `lit`
+  const setLights = useCallback(() => {
+    lightsRef.current?.children.forEach((light, i, { length }) => {
+      const on = lightsOn.current, share = i === length - 1 ? 1 - on : on;
+      (light as Light).intensity = LIGHTS[theme][i] * share;
+      light.visible = share > 0;
+    });
+    for (const bank of [baseBank, headBank]) bank.setEdges(1 - lightsOn.current);
+    invalidate();
+  }, [theme, baseBank, headBank, invalidate]);
+  useLayoutEffect(setLights, [setLights]);
+  useEffect(() => {
+    if (lightsOn.current === Number(lit)) return;
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) lightsOn.current = Number(lit);
+    setLights();
+  }, [lit, setLights]);
+  useFrame((_, delta) => {
+    const left = Number(lit) - lightsOn.current;
+    if (!left) return;
+    lightsOn.current += Math.sign(left) * Math.min(Math.abs(left), Math.min(delta, 0.034) * 1000 / LIGHTS_MS);
+    setLights();
+  });
+  const standAt = (to: Orientation) => {
+    turnRef.current = null;
+    standsRef.current = to;
+    setUp(new Vector3(0, 0, 1).applyQuaternion(toModel(to)).round());
+    lightsRef.current?.quaternion.copy(toModel(to));
+  };
+  const turnTo = (part: number) => {
+    const turning = turnRef.current;
+    if (!turning) return;
+    turning.part = part;
+    const eased = part < 0.5 ? 4 * part ** 3 : 1 - (2 - 2 * part) ** 3 / 2;
+    const by = new Quaternion().slerp(turning.by, eased);
+    if (part < 1) {
+      setUp(turning.up.clone().applyQuaternion(by));
+      lightsRef.current?.quaternion.copy(by).multiply(turning.light);
+    } else standAt(standsRef.current);
+    lastCamDistRef.current = null;
+    syncingRef.current = true;
+    for (const { cam, ctrl, from, target, offset, end } of turning.views) {
+      ctrl.target.lerpVectors(from, target, eased);
+      cam.position.lerpVectors(offset, end, eased).setLength(offset.length() + (end.length() - offset.length()) * eased)
+        .applyQuaternion(by).add(ctrl.target);
+      ctrl.update();
+    }
+    syncingRef.current = false;
+    const [first] = turning.views;
+    if (first) sharedPoseRef.current = { pos: first.cam.position.clone(), target: first.ctrl.target.clone() };
+    if (part === 1 && turning.whole) {
+      if (layout === "single") snapSingleWholeFit(wholePose());
+      else paneFitRef.current = sharedPoseRef.current;
+    }
+    invalidate();
+  };
+  const endTurn = () => { if (turnRef.current) turnTo(1); };
+  /** `to` gives where a camera looks from in the end, from where it is now or was going to. */
+  const turn = (next: Orientation, to: (pos: Vector3, target: Vector3) => { pos: Vector3; target: Vector3 }) => {
+    if (standsRef.current === next) return;
+    endTurn();
+    const by = toModel(next).multiply(toModel(standsRef.current).invert()), back = by.clone().invert(), { up } = camera, goal = goalRef.current;
+    const views = (layout === "split" ? paneControlsRef.current.map((ctrl, i) => ({ cam: paneCamerasRef.current[i] as Camera, ctrl }))
+      : singleControlsRef.current ? [{ cam: camera, ctrl: singleControlsRef.current }] : []).map(({ cam, ctrl }) => {
+      const { pos, target } = to(goal?.pos ?? cam.position, goal?.target ?? ctrl.target);
+      return { cam, ctrl, from: ctrl.target.clone(), target, offset: cam.position.clone().sub(ctrl.target), end: pos.clone().sub(target).applyQuaternion(back) };
+    });
+    const whole = wholePose(), first = views[0];
+    turnRef.current = {
+      part: 0, by, views, up: up.clone(), light: lightsRef.current?.quaternion.clone() ?? new Quaternion(),
+      whole: !!first && first.end.clone().applyQuaternion(by).add(first.target).distanceTo(whole.pos) < axisPlan.radius * 1e-3,
+    };
+    standsRef.current = next;
+    goalRef.current = null;
+    wholeFitRef.current = null;
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) turnTo(1);
+    invalidate();
+  };
+
   // The resize effect is driven by viewport changes, not by a new angle
   // array from an unrelated local/PR hover render.
   const resizeFitRef = useRef({ camera: camera as PerspectiveCamera, radius: axisPlan.radius, wholePose, snapSingleWholeFit });
@@ -1155,7 +1230,12 @@ function StudioEngine({
 
     const cams: PerspectiveCamera[] = [];
     const ctrls: ThreeOrbitControls[] = [];
-    const saved = sharedPoseRef.current;
+    endTurn();
+    // The whole model is framed anew for each layout. Any other view goes along.
+    const fit = wholeFitRef.current, near = axisPlan.radius * 1e-3;
+    const saved = fit && (goalRef.current === fit || camera.position.distanceTo(fit.pos) < near) ? null : sharedPoseRef.current;
+    paneFitRef.current = saved ? null : wholePose();
+    if (!saved) sharedPoseRef.current = paneFitRef.current;
     let isReady = false;
 
     for (let i = 0; i < paneCount; i++) {
@@ -1171,7 +1251,7 @@ function StudioEngine({
         Math.max(axisPlan.radius * 0.002, 0.05),
         Math.max(axisPlan.radius * 120, 1e5),
       );
-      pCam.up.set(0, 0, 1);
+      pCam.up.copy(camera.up);
       pCam.position.copy(saved ? saved.pos : pose.pos);
 
       const ctrl = new ThreeOrbitControls(pCam, el);
@@ -1191,7 +1271,9 @@ function StudioEngine({
 
       ctrl.addEventListener("start", () => {
         lastInteractedPaneRef.current = i;
+        endTurn();
         goalRef.current = null;
+        if (beforeRef.current) beforeRef.current.turned = true;
         lastCamDistRef.current = pCam.position.distanceTo(ctrl.target);
       });
       ctrl.addEventListener("change", () => {
@@ -1310,7 +1392,13 @@ function StudioEngine({
     const prevLayout = prevLayoutRef.current;
     prevLayoutRef.current = layout;
     if (prevLayout === "split" && layout === "single" && sharedPoseRef.current) {
-      const saved = sharedPoseRef.current;
+      const saved = sharedPoseRef.current, fit = paneFitRef.current;
+      paneFitRef.current = null;
+      if (fit && saved.pos.distanceTo(fit.pos) < axisPlan.radius * 1e-3) {
+        goalRef.current = null;
+        snapSingleWholeFit(wholePose());
+        return invalidate();
+      }
       camera.position.copy(saved.pos);
       if (singleControlsRef.current) {
         singleControlsRef.current.target.copy(saved.target);
@@ -1321,7 +1409,7 @@ function StudioEngine({
       goalRef.current = null;
       invalidate();
     }
-  }, [layout, camera, invalidate]);
+  }, [layout, camera, invalidate]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Fit immediately on assembly switch (variants change) & smooth lerp on explicit Fit (fitKey)
   useEffect(() => {
@@ -1333,13 +1421,19 @@ function StudioEngine({
       sharedPoseRef.current = null;
       initializedRef.current = false;
       hadSelectionRef.current = false;
+      beforeRef.current = null;
     }
+    if (beforeRef.current) Object.assign(beforeRef.current, { whole: true, turned: false });
 
     const opening = !initializedRef.current || variantsChanged;
+    if (opening) standAt(orientation);
+    else if (standsRef.current !== orientation) return turn(orientation, () => wholePose());
+    endTurn();
     const start = opening && startCamera
       ? { pos: new Vector3().fromArray(startCamera), target: new Vector3().fromArray(startCamera, 3) } : null;
     const pose = { ...(start ?? wholePose()), zoom: (camera as PerspectiveCamera).zoom };
     wholeFitRef.current = pose;
+    paneFitRef.current = layout === "split" && !start ? pose : null;
     if (opening) {
       initializedRef.current = true;
       if (layout === "single") snapSingleWholeFit(pose);
@@ -1409,14 +1503,27 @@ function StudioEngine({
     }
   }, [dragMode, layout, splitMountSeq]);
 
-  useImperativeHandle(cameraRef, () => () => {
+  const poseNow = (atRest: boolean) => {
+    endTurn();
     const pane = layout === "split" ? lastInteractedPaneRef.current : -1;
-    const cam = paneCamerasRef.current[pane] ?? camera, target = (paneControlsRef.current[pane] ?? singleControlsRef.current)?.target;
-    if (!target) return null;
-    const whole = pane < 0 ? wholeFitRef.current : wholePose(cam.aspect), near = axisPlan.radius * 1e-3;
-    if (whole && cam.position.distanceTo(whole.pos) < near && target.distanceTo(whole.target) < near) return null;
-    return [...cam.position.toArray(), ...target.toArray()];
+    const cam = paneCamerasRef.current[pane] ?? camera, at = (paneControlsRef.current[pane] ?? singleControlsRef.current)?.target;
+    if (!at) return null;
+    const { pos, target } = atRest && beforeRef.current ? rest(beforeRef.current, cam.position, at) : atRest && goalRef.current || { pos: cam.position, target: at };
+    const whole = pane < 0 && !atRest ? wholeFitRef.current : wholePose((cam as PerspectiveCamera).aspect), near = axisPlan.radius * 1e-3;
+    if (whole && pos.distanceTo(whole.pos) < near && target.distanceTo(whole.target) < near) return null;
+    return [...pos.toArray(), ...target.toArray()];
+  };
+  useImperativeHandle(cameraRef, () => () => poseNow(false));
+  useImperativeHandle(restRef, () => () => poseNow(true));
+
+  // The model is drawn only while something moves.
+  const stillTimer = useRef(0);
+  useFrame(() => {
+    if (!onStill) return;
+    clearTimeout(stillTimer.current);
+    stillTimer.current = window.setTimeout(onStill, 300);
   });
+  useEffect(() => () => clearTimeout(stillTimer.current), []);
 
   useEffect(() => {
     onViewportReady?.(true);
@@ -1436,6 +1543,73 @@ function StudioEngine({
     invalidate();
     return () => spotOutline?.dispose();
   }, [spotOutline, invalidate]);
+
+  const measuredScene = variants.find((v) => v.id === measured?.variantId)?.scene;
+  const measuredPlace = useMemo(() => measuredScene && measured?.side === "head"
+    ? registrationInverse(measuredScene.registration) : new Matrix4(), [measuredScene, measured?.side]);
+
+  const framedCount = useRef(0);
+  const travel = (pos: Vector3, target: Vector3) => {
+    endTurn();
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      camera.position.copy(pos);
+      singleControlsRef.current?.target.copy(target);
+      singleControlsRef.current?.update();
+      paneCamerasRef.current.forEach((c, i) => {
+        c.position.copy(pos);
+        paneControlsRef.current[i]?.target.copy(target);
+        paneControlsRef.current[i]?.update();
+      });
+      goalRef.current = null;
+    } else goalRef.current = { pos, target };
+    invalidate();
+  };
+
+  useImperativeHandle(quarterRef, () => (way) => {
+    if (turnRef.current) return standsRef.current; // one turn at a time
+    const cam = (layout === "split" && paneCamerasRef.current[lastInteractedPaneRef.current]) || camera;
+    return quarterTurn(standsRef.current, way, new Vector3(1, 0, 0).applyQuaternion(cam.quaternion));
+  });
+
+  // A quarter turn also centers what is selected, or else the whole model.
+  useEffect(() => {
+    if (standsRef.current === orientation) return;
+    const by = toModel(orientation).multiply(toModel(standsRef.current).invert()), before = beforeRef.current;
+    if (before) before.pos.sub(before.target).applyQuaternion(by).add(before.target);
+    const center = computeSelectionBox()?.getCenter(new Vector3());
+    if (!center) userZoomedRef.current = false;
+    turn(orientation, (pos, at) => {
+      const away = pos.clone().sub(at).applyQuaternion(by);
+      return center ? { target: center, pos: away.add(center) } : framed(away);
+    });
+  }, [orientation]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Without a selection the view goes back to where it was, from the side that the visitor turned to.
+  const selecting = selection.length > 0;
+  const rest = (before: NonNullable<typeof beforeRef.current>, from: Vector3, at?: Vector3) => {
+    if (before.whole) return before.turned && at ? framed(from.clone().sub(at)) : wholePose();
+    const { pos, target } = { pos: before.pos.clone(), target: before.target.clone() };
+    if (before.turned && at) pos.copy(from).sub(at).setLength(before.pos.distanceTo(before.target)).add(target);
+    return { pos, target };
+  };
+  useEffect(() => {
+    const before = beforeRef.current;
+    if (selecting || !before) return;
+    beforeRef.current = null;
+    hadSelectionRef.current = false;
+    framedCount.current = 0;
+    userZoomedRef.current = before.zoomed;
+    endTurn();
+    const cam = (layout === "split" && paneCamerasRef.current[0]) || camera;
+    const at = (layout === "split" && paneControlsRef.current[0] ? paneControlsRef.current[0] : singleControlsRef.current)?.target;
+    const { pos, target } = rest(before, cam.position, at);
+    lastCamDistRef.current = null;
+    travel(pos, target);
+    if (before.whole && !before.turned && layout === "single" && goalRef.current) {
+      const whole = { ...goalRef.current, zoom: (camera as PerspectiveCamera).zoom };
+      wholeFitRef.current = goalRef.current = whole;
+    }
+  }, [selecting]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const previousFocusKey = useRef(0);
   const previousGuidedRequest = useRef(guidedRequest);
@@ -1471,9 +1645,14 @@ function StudioEngine({
       layout === "split" && paneControlsRef.current[0]
         ? paneControlsRef.current[0].target
         : singleControlsRef.current?.target ?? axisPlan.center;
+    const fit = wholeFitRef.current, near = axisPlan.radius * 1e-3;
+    beforeRef.current ??= {
+      pos: (goalRef.current?.pos ?? refCam.position).clone(), target: (goalRef.current?.target ?? refTgt).clone(),
+      whole: !!fit && (goalRef.current === fit || (refCam.position.distanceTo(fit.pos) < near && refTgt.distanceTo(fit.target) < near)), zoomed: userZoomedRef.current, turned: false,
+    };
     const currentDist = refCam.position.distanceTo(refTgt);
     const dir = refCam.position.clone().sub(refTgt);
-    if (dir.lengthSq() < 1e-4) dir.set(angle[0], angle[1], angle[2]);
+    if (dir.lengthSq() < 1e-4) dir.set(...angle).applyQuaternion(toModel(orientation));
     dir.normalize();
     if (spot) {
       // Look at its marks from where they face, or else from the side of the part that it is on.
@@ -1492,29 +1671,19 @@ function StudioEngine({
       onGuidedUnavailable?.();
       return;
     }
-    // A tall view shows little across, so a distance kept from before must still fit the whole selection.
-    const dist = guidedFit ?? (spot ? Math.max(boxRadius * 8 * narrowness(aspect), axisPlan.radius * 0.2, 1) : userZoomedRef.current || hadSelectionRef.current
-      ? Math.max(currentDist, aspect < 1 ? autoDist : radius * 1.4) : autoDist);
+    // Several parts are framed again as each one comes or goes. A single part keeps the distance from before.
+    const several = selection.length > 1 || framedCount.current > 1;
+    framedCount.current = selection.length;
+    // A distance kept from before must still fit the whole selection, also in a tall view, which shows little across.
+    const dist = guidedFit ?? (spot ? Math.max(boxRadius * 8 * narrowness(aspect), axisPlan.radius * 0.2, 1) : !several && (userZoomedRef.current || hadSelectionRef.current)
+      ? Math.max(currentDist, aspect < 1 ? autoDist : boxRadius * 3.6) : autoDist);
     wholeFitRef.current = null; // a selected-part view is not a whole-assembly fit
     hadSelectionRef.current = true;
     const pos = target.clone().addScaledVector(dir, dist);
     lastCamDistRef.current = dist;
 
-    const reduced = typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (reduced) {
-      camera.position.copy(pos);
-      singleControlsRef.current?.target.copy(target);
-      singleControlsRef.current?.update();
-      paneCamerasRef.current.forEach((c, i) => {
-        c.position.copy(pos);
-        paneControlsRef.current[i]?.target.copy(target);
-        paneControlsRef.current[i]?.update();
-      });
-      goalRef.current = null;
-    } else {
-      goalRef.current = { pos, target };
-      if (guided) guidedGoal.current = goalRef.current;
-    }
+    travel(pos, target);
+    if (guided) guidedGoal.current = goalRef.current;
     invalidate();
   }, [focusKey, guidedRequest]); // explicit focus requests, not selection or camera changes
 
@@ -1537,8 +1706,8 @@ function StudioEngine({
       return [headD.group, baseD.group];
     };
 
-    const metaToTarget = ({ variantId, side, occIndex, partKey }: PickMeta) =>
-      targetAt(variants.find((x) => x.id === variantId) ?? activeVariant, side, occIndex, partKey);
+    const metaToTarget = (hit: PickMeta) =>
+      targetAt(variants.find((x) => x.id === hit.variantId) ?? activeVariant, hit.side, hit.occIndex, hit.partKey, shownChange(hit, hiddenCats));
 
     const pickAt = (clientX: number, clientY: number, paneIdx: number | null): PickMeta | null => {
       if (layout === "split" && paneIdx !== null) {
@@ -1598,11 +1767,11 @@ function StudioEngine({
       el.style.cursor = hit ? "pointer" : dragModeRef.current === "pan" ? "move" : "grab";
       if (!hit) { onHover(null); return; }
       const v = variants.find((variant) => variant.id === hit.variantId) ?? activeVariant;
-      const chIdx = mostSpecificChangeIndex(v, hit.side, hit.occIndex);
+      const chIdx = mostSpecificChangeIndex(v, hit.side, hit.occIndex, shownChange(hit, hiddenCats));
       const resolvedName = chIdx >= 0
         ? (changeLabelCache.get(v.id)?.get(chIdx) ?? cleanDisplayName(hit.name))
         : cleanDisplayName(hit.name);
-      const resolvedStatus = chIdx >= 0 ? statusLabelFor(v.report.changes[chIdx]?.category) : hit.statusLabel;
+      const resolvedStatus = pointerStatus(hit) || statusLabelFor(v.report.changes[chIdx]?.category);
       const r = el.getBoundingClientRect();
       onHover({ name: resolvedName, statusLabel: resolvedStatus, x, y,
         bounds: layout === "split" && paneIdx !== null ? { left: r.left, top: r.top, right: r.right, bottom: r.bottom } : undefined });
@@ -1678,6 +1847,7 @@ function StudioEngine({
   // Unified priority-1 renderer (ONE persistent WebGL context)
   useFrame((_, delta) => {
     const dt = Math.min(delta, 0.05);
+    if (turnRef.current) turnTo(Math.min(1, turnRef.current.part + dt / 0.55));
     const goal = goalRef.current;
 
     if (goal) {
@@ -1806,44 +1976,28 @@ function StudioEngine({
   const cz = axisPlan.center.z;
   const isLight = theme === "light";
 
-  const cutSignedPos = cutCoord * axisPlan.sign;
-  const cutPos: [number, number, number] =
-    axisPlan.axis === "x" ? [cutSignedPos, cy, cz] : [cx, cutSignedPos, cz];
-  const cutRot: [number, number, number] =
-    axisPlan.axis === "x" ? [Math.PI / 2, Math.PI / 2, 0] : [Math.PI / 2, 0, 0];
+  const cutSignedPos = cutCoord * cut.sign;
+  const cutPos = axisPlan.center.clone().setComponent(cut.along, cutSignedPos);
 
   return (
     <>
-      <hemisphereLight
-        args={[
-          isLight ? "#FFFFFF" : "#E8EEF8",
-          isLight ? "#D8D3C8" : "#4A5263",
-          isLight ? 1.15 : 1.45,
-        ]}
-      />
-      <directionalLight
-        position={[cx + r * 2.2, cy - r * 1.9, cz + r * 2.8]}
-        intensity={isLight ? 1.55 : 1.85}
-        color={isLight ? "#FFF9F0" : "#FFF8EE"}
-      />
-      <directionalLight
-        position={[cx - r * 2.4, cy + r * 1.4, cz + r * 1.2]}
-        intensity={isLight ? 0.65 : 1.05}
-        color={isLight ? "#E4ECF7" : "#C4D6F0"}
-      />
-      <directionalLight
-        position={[cx - r * 0.6, cy + r * 2.4, cz - r * 1.2]}
-        intensity={isLight ? 0.4 : 0.78}
-        color={isLight ? "#FFFFFF" : "#AFC2DC"}
-      />
+      {/* The light comes from above on the screen, whichever way up the model is. */}
+      <group ref={lightsRef}>
+        <hemisphereLight args={["#FFFFFF", isLight ? "#DAD9D6" : "#5A5A5C"]} />
+        <directionalLight position={[cx + r * 2.2, cy - r * 1.9, cz + r * 2.8]} />
+        <directionalLight position={[cx - r * 2.4, cy + r * 1.4, cz + r * 1.2]} color={isLight ? "#F7F9FC" : "#F4F6FA"} />
+        <directionalLight position={[cx - r * 0.6, cy + r * 2.4, cz - r * 1.2]} color={isLight ? "#F7F9FC" : "#F4F6FA"} />
+        <ambientLight />
+      </group>
 
       <group ref={mountedRootRef} />
 
-      <group ref={cutPlaneGroupRef} position={cutPos} rotation={cutRot} visible={false} renderOrder={20}>
+      <group ref={cutPlaneGroupRef} position={cutPos} quaternion={cut.faces} visible={false} renderOrder={20}>
         <mesh geometry={cutPlaneGeom.planeGeo} material={cutFillMat} raycast={() => {}} />
         <lineSegments geometry={cutPlaneGeom.frameEdges} material={cutLineMat} raycast={() => {}} />
       </group>
 
+      {layout === "single" && <SizeLines size={measured?.size ?? null} place={measuredPlace} overlay={sizeRef} />}
       {spotOutline && <primitive object={spotOutline} raycast={() => {}} />}
 
       <OrbitControls
@@ -1863,7 +2017,9 @@ function StudioEngine({
         minDistance={Math.max(r * 0.2, 1)}
         maxDistance={Math.max(r * 16, 100)}
         onStart={() => {
+          endTurn();
           goalRef.current = null;
+          if (beforeRef.current) beforeRef.current.turned = true;
           if (singleControlsRef.current) {
             lastCamDistRef.current = camera.position.distanceTo(singleControlsRef.current.target);
           }
@@ -1889,13 +2045,14 @@ function StudioEngine({
 
 // ------------------------------------------------------------------ exported component
 
+const ONTO_X: [number, number, number] = [-0.8, -1.45, 0.85], ONTO_Y: [number, number, number] = [-1.45, -0.8, 0.85];
+
 export function StudioViewport(props: StudioViewportProps) {
   const {
     variants,
     activeVariantId,
     theme,
     layout,
-    angle,
     synced,
     baseName,
     variantLabels,
@@ -1905,6 +2062,7 @@ export function StudioViewport(props: StudioViewportProps) {
   } = props;
   const [contextLost, setContextLost] = useState(false);
   const paneElementsRef = useRef<(HTMLDivElement | null)[]>([]);
+  const sizeRef = useRef<SVGSVGElement>(null);
   // The same functions in every render. Others would empty the list while the model starts within the same commit.
   const paneRefs = useMemo(() => Array.from({ length: variants.length + 1 }, (_, i) => (el: HTMLDivElement | null) => {
     paneElementsRef.current[i] = el;
@@ -1925,7 +2083,8 @@ export function StudioViewport(props: StudioViewportProps) {
     return () => observer.disconnect();
   }, [layout, variants.length, contextLost]);
 
-  const axisPlan = useMemo(() => computeAxisPlan(variants, angle), [variants, angle]);
+  const axisPlan = useMemo(() => computeAxisPlan(variants), [variants]);
+  const angle = props.angle ?? (axisPlan.size.x >= axisPlan.size.y ? ONTO_X : ONTO_Y);
 
   useEffect(() => {
     setContextLost(false);
@@ -1974,7 +2133,7 @@ export function StudioViewport(props: StudioViewportProps) {
   if (contextLost) return <div ref={stageRef} className="studio-stage">{fallback}</div>;
 
   const paneDefs = [
-    { id: "__base__", title: baseName || "Original", subtitle: "Reference", isVariant: false },
+    { id: "__base__", title: baseName || BEFORE, subtitle: "Reference", isVariant: false },
     ...variants.map((v) => ({
       id: v.id,
       title: variantLabels?.[v.id] || v.label,
@@ -2015,14 +2174,17 @@ export function StudioViewport(props: StudioViewportProps) {
             dpr={[1, 2]}
             // By default the model waits for a resize to end, and trails the edge of the inspector.
             resize={{ debounce: 0 }}
-            gl={{ antialias: true, alpha: true, localClippingEnabled: true, powerPreference: "high-performance" }}
+            // The usual tone mapping turns orange into mustard. This one keeps the hue, and the lights have next to none.
+            gl={{ antialias: true, alpha: true, localClippingEnabled: true, powerPreference: "high-performance", toneMapping: NeutralToneMapping }}
             camera={cameraProps}
             style={{ position: "absolute", inset: 0, touchAction: "none" }}
           >
             <StudioEngine
               {...props}
+              angle={angle}
               resetPaneKey={resetPaneKey}
               paneElementsRef={paneElementsRef}
+              sizeRef={sizeRef}
               splitMountSeq={splitMountSeq}
               arrangement={arrangement}
               axisPlan={axisPlan}
@@ -2030,6 +2192,7 @@ export function StudioViewport(props: StudioViewportProps) {
               onContextRestored={handleRestored}
             />
           </Canvas>
+          {layout === "single" && <SizeOverlay ref={sizeRef} />}
 
           {layout === "split" && paired && variants.length > 1 && (
             <div className="studio-split-revisions">
@@ -2111,7 +2274,7 @@ export function StudioViewport(props: StudioViewportProps) {
                                 setDraftName(p.title);
                                 setEditingPaneId(p.id);
                               }}
-                              title={canRename ? "Double-click to rename" : undefined}
+                              data-tip={canRename ? "Double-click to rename" : undefined}
                             >
                               {p.title}
                             </span>
@@ -2120,7 +2283,7 @@ export function StudioViewport(props: StudioViewportProps) {
                                 type="button"
                                 className="studio-inline-rename-btn"
                                 aria-label={`Rename ${p.title}`}
-                                title="Rename"
+                                data-tip="Rename"
                                 onClick={(e) => {
                                   e.stopPropagation();
                                   setDraftName(p.title);
@@ -2145,7 +2308,7 @@ export function StudioViewport(props: StudioViewportProps) {
                             e.stopPropagation();
                             setResetPaneKey((prev) => ({ pane: idx, seq: (prev?.seq ?? 0) + 1 }));
                           }}
-                          title={`Reset ${p.title} camera`}
+                          data-tip={`Reset ${p.title} camera`}
                         >
                           Reset
                         </button>

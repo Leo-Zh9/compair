@@ -410,7 +410,7 @@ test("compareFiles split flow forwards damagedStep warnings and runs Pass-2 refi
     assert.equal(out.report.error_bounds.tessellationDeflectionMm, 0.1);
     assert.equal("precisionTier" in out.report.error_bounds, false);
     assert.ok(progressLog.includes("Planning STEP split…"));
-    assert.ok(progressLog.includes("Refining ambiguous parts…"));
+    assert.ok(progressLog.includes("Looking closely at the changed parts…"));
     assert.ok(splitCalls.length > expectedPlan.basePlan.uniqueDefs + expectedPlan.headPlan.uniqueDefs);
     assert.ok(env.workers.every((w) => w.terminated));
   } finally {
@@ -874,6 +874,26 @@ test("selectRefinementDefs uses exact occurrence defId with duplicate names, mul
     { baseDefId: "b-2", headDefId: "h-2" },
     { baseDefId: "b-0", headDefId: "h-1" },
   ]);
+});
+
+test("reshaped parts are read again until their triangles are finer than the threshold, with all their partners", () => {
+  const names = ["Shell", "Motor", "Pin"];
+  const [basePlan, headPlan] = [makeFakePlan(names, "b"), makeFakePlan(names, "h")];
+  const scene = makeSceneFor(names);
+  scene.pairs.push([0, 1]); // the same old shell is also compared with another new part
+  const report = (significanceThresholdMm) => makeReport({
+    changes: [{ category: "geometry_modified", level: "part", name: "Shell", occ: { base: [0], head: [0] } }],
+    error_bounds: { significanceThresholdMm },
+  });
+  const select = (threshold, options) => selectRefinementDefs(report(threshold), scene, basePlan, headPlan, options);
+  const found = select(0.15, { pass1Tier: "coarse" });
+  assert.equal(found.targetTier, "high");
+  assert.deepEqual(found.matchedPairs.map((p) => [p.baseDefId, p.headDefId]).sort(), [["b-0", "h-0"], ["b-0", "h-1"], ["b-1", "h-1"]]);
+  assert.equal(select(0.15, { pass1Tier: "standard" }).targetTier, "high");
+  assert.equal(select(0.3, { pass1Tier: "coarse" }).targetTier, "standard");
+  assert.equal(select(0.15, { pass1Tier: "coarse", headroomRatio: 1.3 }).targetTier, "standard", "as fine as the memory allows");
+  assert.equal(select(0.5, { pass1Tier: "coarse" }).targetTier, undefined, "already fine enough");
+  assert.deepEqual(select(0.15, { pass1Tier: "coarse", maxDefs: 1 }).matchedPairs, [], "never only some of the partners");
 });
 
 // ---------------------------------------------------------------------------

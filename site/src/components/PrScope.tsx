@@ -12,7 +12,7 @@ export function PrScope({ preview }: { preview: Preview }) {
   const path = preview.files[preview.index].next;
   return (
     <section className="studio-pr-scope" aria-label="Pull request review scope">
-      <span className="studio-pr-scope-file" title={path}>{path.split("/").at(-1)}</span>
+      <span className="studio-pr-scope-file" data-tip={path}>{path.split("/").at(-1)}</span>
       <span className="studio-pr-scope-count" role="status">{previewScope(preview)}</span>
       <div className="studio-pr-scope-actions">
         {preview.omitted && (

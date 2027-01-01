@@ -14,7 +14,7 @@ export interface PackedMesh {
 
 // Rows of a changedCuts array: triangle, 1 if changed, then two weights for each of three corners.
 export const CUT = 8;
-const FULL = 4095; // the weights take two bytes, and few different ones pack well: on a part of 100 mm this is 0.02 mm
+export const FULL = 4095; // the weights take two bytes, and few different ones pack well: on a part of 100 mm this is 0.02 mm
 
 export const packCuts = (cuts: Float32Array = new Float32Array()) => Uint16Array.from(cuts, (v, k) => (k % CUT < 2 ? v : Math.round(Math.min(1, Math.max(0, v)) * FULL)));
 

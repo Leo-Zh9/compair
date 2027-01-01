@@ -12,7 +12,7 @@ A shared preview pins the files and commits. For lists longer than three pairs, 
 
 A pull request opened in Studio lists every changed pair, including robot files and drawings.
 
-**Recent** in **Files & versions** keeps up to 12 comparisons in your browser. Public reviews reopen at the saved commits. Local entries keep file names for reference and ask you to select the files again.
+**Recent**, under the name of what is open, keeps up to 12 comparisons in your browser. It starts folded while a comparison is open. You can remove one of them or clear all. Public reviews reopen at the saved commits. Your own files open again too, also after a reload: the browser keeps them on this device with their result until you remove the entry or newer comparisons need the room.
 
 Choose **🔗 Preview in browser** to compare the revisions. It opens on one of the changes, or on the whole model when there are many. Switch files above the model. When several previews are available, select a filename in the table to open its comparison. The commit links under the filename in the viewer open the original and revised files on GitHub. Single-file, renamed and unpreviewed entries keep their source links. Below the filename, **before** opens the old revision on GitHub, at the commit that was compared. The filename opens the new one, or **after** does when the filename opens a preview. The line below the table names both commits. Use **Copy link** to share the current view or **Full GitHub report** to see exact STEP results.
 

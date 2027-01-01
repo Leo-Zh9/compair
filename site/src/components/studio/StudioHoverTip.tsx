@@ -26,7 +26,7 @@ export const StudioHoverTip = forwardRef<HoverTipHandle>(function StudioHoverTip
   return (
     <div className="studio-hover-tip studio-popover-surface" style={{ left, top, maxWidth }} aria-hidden="true">
       <span className="studio-hover-tip-name">{info.name}</span>
-      <span className="studio-hover-tip-status">· {info.statusLabel}</span>
+      <span className="studio-hover-tip-status">{info.statusLabel}</span>
     </div>
   );
 });
