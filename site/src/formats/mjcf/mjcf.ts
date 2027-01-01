@@ -52,7 +52,8 @@ function settled(tag: Tag): Tag {
   const children = tag.children.map(settled), a = Object.fromEntries(Object.entries(tag.a).map(([k, v]) => [k, plain(v)]));
   if (!["replicate", "frame", "body"].includes(tag.name)) return { ...tag, a, children };
   const [joints, others] = [true, false].map((one) => children.filter((t) => (t.name === "joint") === one));
-  return { ...tag, a, children: [...joints, ...others.sort((one, two) => (canonical(one) < canonical(two) ? -1 : 1))] };
+  const sorted = others.map((t) => [canonical(t), t] as const).sort(([one], [two]) => (one < two ? -1 : 1));
+  return { ...tag, a, children: [...joints, ...sorted.map(([, t]) => t)] };
 }
 const has = (tag: Tag, name: string): boolean => tag.children.some((t) => t.name === name || has(t, name));
 function filled(value: string, otherwise: string) {
