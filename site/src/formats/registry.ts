@@ -1,5 +1,5 @@
 // Browser import families; only files from the same family can be compared.
-type Family = "model" | "robot" | "drawing" | "board";
+type Family = "model" | "robot" | "drawing" | "board" | "schematic";
 type Group = "cad" | "mesh" | "structured";
 
 export type BrowserFormat = {
@@ -22,6 +22,7 @@ export const browserFormats: readonly BrowserFormat[] = [
   { name: "Expanded Xacro", extensions: ["xacro"], family: "robot", group: "structured" },
   { name: "ASCII DXF", extensions: ["dxf"], family: "drawing", group: "structured" },
   { name: "KiCad board", extensions: ["kicad_pcb"], family: "board", group: "structured" },
+  { name: "KiCad schematic", extensions: ["kicad_sch"], family: "schematic", group: "structured" },
 ];
 
 export const extensions = browserFormats.flatMap((format) => format.extensions);

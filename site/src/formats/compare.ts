@@ -8,8 +8,11 @@ import { doubt, fittingUnit } from "./doubts.ts";
 import { records } from "./records.ts";
 import { belowThreshold, byName, comparePieces, count, notCompared, perPart, remark, type Gap } from "./remarks.ts";
 import { matchJoints, matchShapes, robot } from "./robot.ts";
-import { board, placeStep } from "./board.ts";
+import { board } from "./board.ts";
 import { compareBoards } from "./boardChanges.ts";
+import { placeStep } from "./kicad.ts";
+import { schematic } from "./schematic.ts";
+import { compareSchematics } from "./schematicChanges.ts";
 import { drawing, refuseBinary } from "./drawing.ts";
 import { matchDrawings } from "./placements.ts";
 import { tolerance } from "./entities.ts";
@@ -28,7 +31,7 @@ import { areaOf } from "./spread.ts";
 import { changedHoles } from "./holes.ts";
 import { exactFaces, solidsOf, untouched } from "./solids.ts";
 import { CLOSE, surfaces, type Closeness } from "./surface.ts";
-import { boardText, drawingText, xmlText } from "./text.ts";
+import { drawingText, kicadText, xmlText } from "./text.ts";
 import { laidOut, tellSheet, type Sheet } from "./sheet.ts";
 import { sameDecimals, type Fewer } from "./fewer.ts";
 import { sameTriangles } from "./triangles.ts";
@@ -176,7 +179,7 @@ export async function compare(
   const start = performance.now();
   validate(settings);
   const family = kind(base.name);
-  if (family !== kind(head.name)) throw new Error("Select two models, two robot descriptions, two drawings or two KiCad boards.");
+  if (family !== kind(head.name)) throw new Error("Select two models, two robot descriptions, two drawings, two KiCad boards or two KiCad schematics.");
   for (const file of [base, head]) {
     if (!file.bytes.length) throw new Error("Choose non-empty files.");
     const error = sizeError({ name: file.name, size: file.bytes.length });
@@ -198,12 +201,19 @@ export async function compare(
       if (other) remark(result.report, other);
       return result;
     });
-    if (family === "board") return run((bytes) => board(boardText(bytes)), (a, b) => {
+    if (family === "board") return run((bytes) => board(kicadText(bytes)), (a, b) => {
       const { documents, remarks, moved } = compareBoards(a, b), result = records(...documents);
       result.report.threshold_mm = placeStep;
       if (moved) result.report.registration = {
         translation_mm: [...moved.by, 0], rotation_deg: 0, agreeing_occurrences: moved.found, next_largest_group: 0, of_occurrences: moved.of, drawing: true,
       };
+      for (const found of remarks) remark(result.report, found);
+      result.scene.flat = true;
+      return result;
+    });
+    if (family === "schematic") return run((bytes) => schematic(kicadText(bytes)), (a, b) => {
+      const { documents, remarks } = compareSchematics(a, b), result = records(...documents);
+      result.report.threshold_mm = placeStep;
       for (const found of remarks) remark(result.report, found);
       result.scene.flat = true;
       return result;

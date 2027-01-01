@@ -21,6 +21,8 @@ const LIMITS: [(formats: string[]) => boolean, string][] = [
     "ASCII DXF supports lines, circles, arcs, splines and lightweight polylines in model space. Texts, dimensions, leaders and filled areas are left out and counted. Blocks are replaced by what they place."],
   [any(/^kicad_pcb$/),
     "KiCad boards from version 5 or later are compared as they are written: footprints, pads, tracks, vias, zones, graphics and texts. Copper fills, dimensions, groups and plot settings are left out and counted."],
+  [any(/^kicad_sch$/),
+    "KiCad schematics from version 6 or later are compared one sheet at a time: symbols, fields, labels, wires, texts and the pins that are connected on the sheet. Other sheets are not opened."],
 ];
 
 // The limits that concern these formats, which are the file extensions of a comparison.

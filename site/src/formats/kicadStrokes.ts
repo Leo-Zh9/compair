@@ -7,8 +7,8 @@ const radius = 0.05; // mm. The view draws lines with a width in pixels.
 
 export const segmentsOf = (lines: Point[][]) => lines.reduce((sum, line) => sum + Math.max(0, line.length - 1), 0);
 
-// Many lines as one part, each a tube of its own like those of strokePart. A board has far more lines than a drawing
-// can have parts. In the view y goes up, and in the file of a board down.
+// Many lines as one part, each a tube of its own like those of strokePart. A KiCad file has far more lines than a
+// drawing can have parts. In the view y goes up, and in the file down.
 export function strokes(all: Point[][], name: string, path: string[]): ParsedPart {
   const lines = all.filter((line) => line.length > 1);
   const points = lines.reduce((sum, line) => sum + line.length, 0);

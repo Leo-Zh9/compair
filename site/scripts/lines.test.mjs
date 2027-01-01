@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { BufferAttribute, BufferGeometry, Mesh, PerspectiveCamera, Raycaster, Vector2 } from "three";
 import { centerLine, pickLine, viewHeight } from "../src/lib/lines.ts";
 import { drawing } from "../src/formats/drawing.ts";
-import { strokes } from "../src/formats/boardStrokes.ts";
+import { strokes } from "../src/formats/kicadStrokes.ts";
 
 // The geometry of a closed square, as the viewer gets it from the reader
 function square(x, y, size) {
