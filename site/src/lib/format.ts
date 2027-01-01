@@ -28,7 +28,7 @@ export function measurementPair(a: number[], b: number[], separator = "", minimu
 
 export function propertyDisplay(field: string, before: unknown, after: unknown) {
   const box = /^((?:visual|collision)(?: \d+)?) geometry box size \(m\)$/.exec(field);
-  const origin = field.endsWith("origin xyz (m)");
+  const origin = /(origin|pose) xyz \(m\)$/.test(field);
   const plain = { field, before: String(before ?? "—"), after: String(after ?? "—") };
   const vector = box || origin;
   // A point of a drawing, or where an arc starts and ends
@@ -51,7 +51,7 @@ export function propertyDisplay(field: string, before: unknown, after: unknown) 
   }
   const a = numbers(before), b = numbers(after);
   if (!a || !b) return plain;
-  const label = box ? box[1] + " size (mm)" : field.replace("origin xyz (m)", "origin XYZ (mm)")
+  const label = box ? box[1] + " size (mm)" : field.replace(/(origin|pose) xyz \(m\)$/, "$1 XYZ (mm)")
     .replace(/^limit (upper|lower) /, "$1 limit ");
   return { field: label, ...measurementPair(a, b, box ? " x " : ", ", vector ? 0 : 2) };
 }

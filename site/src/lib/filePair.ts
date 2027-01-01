@@ -1,5 +1,5 @@
 import { sizeError } from "../formats/limits.ts";
-import { defaults, ext, extensions, kind, validate, type Settings } from "../formats/settings.ts";
+import { defaults, ext, extensions, kind, onlySdf, validate, type Settings } from "../formats/settings.ts";
 import type { Side } from "../types.ts";
 
 export type Files = Partial<Record<Side, File>>;
@@ -16,6 +16,7 @@ export function pairError({ base, head }: Files, settings: Settings) {
   if (!base || !head) return "";
   const family = kind(base.name);
   if (family !== kind(head.name)) return "Select two 3D models, two robot descriptions or two DXF drawings.";
+  if (onlySdf(base.name, head.name)) return onlySdf(base.name, head.name);
   try {
     validate(family === "model" ? settings : { ...settings, tolerance: defaults.tolerance });
   } catch {
