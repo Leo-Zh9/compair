@@ -7,6 +7,24 @@ function endOfIges(text: string) {
   return ["S", "G", "D", "P"].every((section, i) => (found.get(section) ?? 0) >= +(end?.[i + 1] ?? Infinity)) ? end!.index : -1;
 }
 
+// The lines for the entities (D) and for their numbers (P) are counted, because they name each other by that. In a D
+// line whole numbers stand in fields of eight letters, and both lines of an entity begin with its type.
+function wrongLines(text: string) {
+  const count: Record<string, number> = { D: 0, P: 0 };
+  let type = "";
+  for (const [, line, entity, section, n] of text.matchAll(/^(.{64})(.{8})([DP])([ \d]{7})[ \t\r]*$/gm)) {
+    if (+n !== ++count[section]) return true;
+    if (section === "P") {
+      if (!/^ *\d+ *$/.test(entity)) return true;
+      continue;
+    }
+    const fields = line.match(/.{8}/g)!.map((field) => field.trim()), first = count.D % 2;
+    if (!fields.slice(0, first ? 8 : 5).every((field) => /^[-+]?\d*$/.test(field)) || (!first && fields[0] !== type)) return true;
+    type = fields[0];
+  }
+  return false;
+}
+
 // A word in the list of shapes of a BREP file that is no number, kind of shape or continuity (3CN). The kernel
 // can run on without end from there.
 const stray = /(?<!\S)(?!(?:[-+ie]?\d+|-?\d+(?:\.\d*)?(?:[eE][-+]?\d+)?|\*|Ve|Ed|Wi|Fa|Sh|So|CS|Co|\d*[CG][\dN])(?!\S))\S/;
@@ -39,5 +57,5 @@ export function incomplete(type: string, bytes: Uint8Array) {
   const brep = type === "brep", text = new TextDecoder("latin1").decode(bytes);
   if (!begins[type].test(text)) return false;
   const end = brep ? endOfBrep(text) : endOfIges(text);
-  return end < 0 || text.slice(0, end).includes("\0");
+  return end < 0 || text.slice(0, end).includes("\0") || (!brep && wrongLines(text));
 }
