@@ -33,7 +33,9 @@ function skip(bytes: Uint8Array, i: number) {
 
 // Some programs leave a color or a property without what it refers to, and everything else is there.
 function shapesMissing(bytes: Uint8Array, missing: Set<number>) {
-  for (const written of textOf(bytes).split(/;\s*(?:\/\*(?:[^*]|\*(?!\/))*\*\/\s*)*(?=#\d+\s*(?:=|\/\*))/)) {
+  // The group in (?=…) keeps each comment as it was found. Tried again in every length, each one would double the time.
+  const split = textOf(bytes).split(/;\s*(?:(?=(\/\*[^]*?\*\/\s*))\1)*(?=#\d+\s*(?:=|\/\*))/);
+  for (const written of split.filter((_, i) => i % 2 === 0)) { // split() puts the group between the entities
     const entity = written.replace(/'[^']*'/g, "");
     if (!entity.match(/#\d+/g)?.some((ref) => missing.has(+ref.slice(1)))) continue;
     if (entity.toUpperCase().match(/[A-Z]\w*(?=\s*\()/g)?.some((type) => SHAPE.test(type) && !OTHER.test(type))) return true;

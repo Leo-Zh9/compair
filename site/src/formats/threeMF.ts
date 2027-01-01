@@ -51,7 +51,7 @@ const core = new Set(["model", "metadata", "metadatagroup", "resources", "basema
 // Skip leading XML declaration, processing instructions and comments before stripping a known parsed
 // unit attribute at real attribute boundaries on the root <model> opening tag (never inside quoted values).
 // The group in (?=…) keeps each comment as it was found. Tried again in every length, each one would double the time.
-const rootModel = /^((?:\s|(?=(<!--[\s\S]*?-->|<\?[\s\S]*?\?>))\2)*)(<model(?=\s|>)(?:"[^"]*"|'[^']*'|[^>"'])*>)/;
+const rootModel = /^(\s*(?:(?=(<!--[\s\S]*?-->|<\?[\s\S]*?\?>))\2\s*)*)(<model(?=\s|>)(?:"[^"]*"|'[^']*'|[^>"'])*>)/;
 const modelAttr = /\s+([\w:.-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
 const stripModelUnit = (source: string) =>
   source.replace(rootModel, (_, prefix: string, _comment: string | undefined, tag: string) =>
