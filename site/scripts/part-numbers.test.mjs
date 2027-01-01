@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import occt from "occt-import-js";
 import { compare } from "../src/formats/compare.ts";
-import { changedNumbers } from "../src/formats/partNumbers.ts";
+import { changedNumbers } from "../src/formats/step/partNumbers.ts";
 import { delta, facts, partName } from "../src/lib/review.ts";
 import { changeRows } from "../src/lib/rows.ts";
 

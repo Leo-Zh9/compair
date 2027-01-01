@@ -4,7 +4,7 @@ import type { Parsed } from "./approx/diff.ts";
 import { resolveOcctParams, type PrecisionTier, type TessellationParams } from "./approx/flatten.ts";
 import { adaptivePrecision, budget, counted, MB, reserveCadBudget } from "./formats/budget.ts";
 import { buffersOf, createWatchdog, sizeError, together } from "./formats/limits.ts";
-import { damagedStep } from "./formats/damagedStep.ts";
+import { damagedStep } from "./formats/step/damagedStep.ts";
 import { defaults, type Settings, type Unit } from "./formats/settings.ts";
 import {
   decidePairSplitMode,
@@ -13,8 +13,8 @@ import {
   runLptWorkerPool,
   runTwoPhaseSplitCompare,
   type SplittablePlan,
-} from "./formats/stepPool.ts";
-import type { DefMeshResult } from "./formats/stepSplit.ts";
+} from "./formats/step/stepPool.ts";
+import type { DefMeshResult } from "./formats/step/stepSplit.ts";
 import { unpack } from "./lib/packed.ts";
 import { asset, VENDOR } from "./lib/paths.ts";
 import type { Report, Scene, Side } from "./types.ts";

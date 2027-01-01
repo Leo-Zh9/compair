@@ -1,6 +1,6 @@
 # Geometry
 
-This guide describes the exact STEP engine of the `compair` command and the GitHub Action. The browser and the other formats in the Action use a separate sampled engine, described in the [format guide](formats.md). Its STEP splitting (`site/src/formats/stepSplit.ts`, `site/src/formats/stepPool.ts`) is based on the `be21b8c` benchmark, which also gave the memory estimate of `29 MiB` plus `30 MiB` for each additional worker. The exact engine never splits files.
+This guide describes the exact STEP engine of the `compair` command and the GitHub Action. The browser and the other formats in the Action use a separate sampled engine, described in the [format guide](formats.md). Its STEP splitting (`site/src/formats/step/stepSplit.ts`, `site/src/formats/step/stepPool.ts`) is based on the `be21b8c` benchmark, which also gave the memory estimate of `29 MiB` plus `30 MiB` for each additional worker. The exact engine never splits files.
 
 Kernel: Open CASCADE 8.0 through OCP (`cadquery-ocp-novtk==8.0.1.2.0`). FreeCAD 26.3 generates the fixtures and runs the independent interference check.
 

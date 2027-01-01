@@ -16,8 +16,8 @@ import {
   runLptWorkerPool,
   runTwoPhaseSplitCompare,
   selectRefinementDefs,
-} from "../src/formats/stepPool.ts";
-import { stitchSplitResults } from "../src/formats/stepSplit.ts";
+} from "../src/formats/step/stepPool.ts";
+import { stitchSplitResults } from "../src/formats/step/stepSplit.ts";
 import { Damaged } from "../src/formats/unsupported.ts";
 
 const require = createRequire(import.meta.url);
