@@ -1570,7 +1570,7 @@ test("a DXF entity that was mirrored to the back of the sheet is where one sees 
 
 test("a stack of equal DXF lines takes about as long as separate ones", async () => {
   const time = async (at) => {
-    const rows = (up) => Array.from({ length: 2000 }, (_, i) => line(at(i), up ? 0 : 10, at(i) + 10, up ? 10 : 0));
+    const rows = (up) => Array.from({ length: 2000 }, (_, i) => line(at(i), up ? 0 : 9, at(i) + 10, up ? 10 : 0)); // no mirror image
     const start = performance.now();
     assert.equal((await drawn(rows(true), rows(false))).length, 4000);
     return performance.now() - start;

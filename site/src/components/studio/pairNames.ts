@@ -1,4 +1,4 @@
-const EXTENSION = /\.(step|stp|iges|igs|brep|brp|fcstd|stl|obj|3mf|3dm|glb|gltf|urdf|xacro|sdf|xml|dxf|svg|lbrn2?|kicad_pcb|kicad_sch|dwg|ply)$/i;
+const EXTENSION = /\.(step|stp|iges|igs|brep|brp|fcstd|stl|obj|3mf|3dm|glb|gltf|urdf|xacro|sdf|xml|dxf|svg|lbrn2?|kicad_pcb|kicad_sch|dwg|gbr|ger|g[tb][lsop]|gko|gm1|g[1-4]|drl|xln|ply)$/i;
 
 /** What the files are called until someone names them. */
 export const BEFORE = "Before";

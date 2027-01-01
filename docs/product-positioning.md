@@ -27,7 +27,7 @@ Sources reviewed: [Onshape compare](https://cad.onshape.com/help/Content/Documen
 
 ## Format coverage
 
-The browser and Action support neutral CAD, manufacturing meshes, static scene formats, Rhino 3DM (Beta), URDF, expanded Xacro, Gazebo SDF, basic DXF, SVG, LightBurn and DWG (Beta), KiCad boards and KiCad schematics. Exact STEP comparison remains available in the CLI and Action. The [format guide](formats.md) defines the boundaries.
+The browser and Action support neutral CAD, manufacturing meshes, static scene formats, Rhino 3DM (Beta), URDF, expanded Xacro, Gazebo SDF, basic DXF, SVG, LightBurn and DWG (Beta), KiCad boards, KiCad schematics, Gerber and Excellon drill files. Exact STEP comparison remains available in the CLI and Action. The [format guide](formats.md) defines the boundaries.
 
 | Workflow | Current support | Next evidence to collect |
 | --- | --- | --- |

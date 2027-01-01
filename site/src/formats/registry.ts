@@ -31,6 +31,8 @@ export const browserFormats: readonly BrowserFormat[] = [
   { name: "AutoCAD DWG", extensions: ["dwg"], family: "drawing", group: "structured", beta: true },
   { name: "SVG", extensions: ["svg"], family: "drawing", group: "structured" },
   { name: "LightBurn", extensions: ["lbrn2", "lbrn"], family: "drawing", group: "structured", beta: true },
+  { name: "Gerber", extensions: ["gbr", "ger", "gtl", "gbl", "gts", "gbs", "gto", "gbo", "gtp", "gbp", "gko", "gm1", "g1", "g2", "g3", "g4"], family: "drawing", group: "structured" },
+  { name: "Excellon drill", extensions: ["drl", "xln"], family: "drawing", group: "structured" },
   { name: "KiCad board", extensions: ["kicad_pcb"], family: "board", group: "structured" },
   { name: "KiCad schematic", extensions: ["kicad_sch"], family: "schematic", group: "structured" },
 ];

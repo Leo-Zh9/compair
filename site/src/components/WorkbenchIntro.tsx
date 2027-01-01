@@ -8,7 +8,7 @@ export function WorkbenchIntro() {
     <div className="grid gap-1">
       <h1 className="text-lg font-semibold">CAD revision workbench</h1>
       <p>
-        Compare a base CAD or mesh model with up to four revisions in 3D, or two robot descriptions, drawings (DXF, SVG, LightBurn, DWG), KiCad boards or KiCad schematics.
+        Compare a base CAD or mesh model with up to four revisions in 3D, or two robot descriptions, drawings (DXF, SVG, LightBurn, DWG, Gerber), KiCad boards or KiCad schematics.
         Review shape, placement and quantity changes.
       </p>
       <p>Supported formats: {browserFormats.map(formatLabel).join(", ")}. {betaLine}</p>

@@ -1,6 +1,7 @@
 // Pair the entities of two drawings. Many programs number a drawing from scratch at each export,
 // so a handle or a place in the file is a hint, never proof.
 import type { RecordItem } from "./records.ts";
+import type { Piece } from "./apertures.ts";
 import type { Placement } from "./placements.ts";
 import type { Cut, Digits } from "./fewer.ts";
 import type { Pieces } from "./remarks.ts";
@@ -23,6 +24,7 @@ export type Shape = {
   start?: number; // degrees, from 0 to 360
   span?: number;
   thickness?: number; // DXF group code 39, in mm
+  tool?: { field: string; text: string; size: number }; // what a Gerber or drill file draws it with, and how far it can move
 };
 export type Entity = RecordItem & {
   handle: string;
@@ -32,6 +34,8 @@ export type Entity = RecordItem & {
   local?: string; // and its handle in the definition
   exact?: Entity; // as its file has it, when this one was rounded for the comparison
   cuts?: Cut[]; // the numbers of it that were rounded
+  named?: boolean; // the handle is the name of a pin, which stays with it
+  pieces?: Piece[]; // what a Gerber or drill file draws it with
   drawn?: Stroke; // the lines and curves of a cut file that it was read from
   course: () => Point[]; // points of it that show how far the rounding took it, as many in both readings of a file
 };
@@ -48,6 +52,7 @@ export type Drawing = {
   perInch?: number; // how many units of an SVG were taken for an inch, when it does not say
   settings?: string; // the cut settings of a LightBurn project, as written
   origin?: string; // and the corner of the machine that it counts from
+  board?: { about?: string; step: number; toolStep: number }; // a Gerber or drill file: the layer that it names, and the last digit of places and of sizes, in mm
 };
 
 // Old entities with the new ones that they became.
@@ -85,9 +90,13 @@ export const samePoint = (a: Point, b: Point) => equal(a[0], b[0]) && equal(a[1]
 const tidy = (v: number) => String(+v.toPrecision(12));
 
 export function describe(layer: string, shape: Shape) {
-  const { kind, points, rounds, bends, loop, closed, radius, start = 0, span, thickness } = shape;
+  const { kind, points, rounds, bends, loop, closed, radius, start = 0, span, thickness, tool } = shape;
   const fields = new Map([["layer", layer]]);
-  const withThickness = (map: Map<string, string>) => (thickness !== undefined ? map.set("thickness (mm)", String(thickness)) : map);
+  const withThickness = (map: Map<string, string>) => {
+    if (tool) map.set(tool.field, tool.text);
+    return thickness !== undefined ? map.set("thickness (mm)", String(thickness)) : map;
+  };
+  if (kind === "PAD") return withThickness(fields.set("center (mm)", points[0].join(", ")));
   if (shape.curve) return withThickness(fields.set("curve", describeCurve(shape)));
   if (shape.axes) return withThickness(new Map([...fields, ["center (mm)", points[0].join(", ")], ...describeEllipse(shape)]));
   if (radius === undefined) {
@@ -280,7 +289,7 @@ function place(entity: Entity): Placed {
     entity,
     marks: at,
     x: at.reduce((sum, p) => sum + p[0], 0) / at.length,
-    size: entity.shape.kind === "CIRCLE" ? 2 * entity.shape.radius! : Math.hypot(high[0] - low[0], high[1] - low[1]),
+    size: entity.shape.kind === "PAD" ? entity.shape.tool!.size : entity.shape.kind === "CIRCLE" ? 2 * entity.shape.radius! : Math.hypot(high[0] - low[0], high[1] - low[1]),
   };
 }
 
@@ -436,8 +445,10 @@ export function pairRest(old: Entity[], now: Entity[], pairs: Pairs, apart = new
   const open = () => pool(now.filter((b) => !pairs.old(b) && !apart.has(b)));
   const added = open();
   const edits: [Entity, Entity][] = [];
+  const free = (a: Entity, b?: Entity) => a.named && b?.named && !pairs.get(a) && !pairs.old(b);
   old.forEach((a, i) => {
     const b = byHandle.get(a.handle);
+    if (free(a, b)) return void edits.push([a, b!]);
     if (pairs.get(a) || !b || pairs.old(b) || apart.has(a) || apart.has(b) || a.shape.kind !== b.shape.kind) return;
     if (before[i] === false || after[i] === false) return;
     // Nothing after it kept its handle, and entities were added or removed there. The numbers may have shifted.

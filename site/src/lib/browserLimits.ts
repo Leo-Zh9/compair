@@ -1,8 +1,9 @@
+import { formatForExtension } from "../formats/registry.ts";
 import { extensions, kind } from "../formats/settings.ts";
 
 const any = (format: RegExp) => (formats: string[]) => formats.some((x) => format.test(x));
 // One format can have two extensions.
-const same = (ext: string) => ({ stp: "step", igs: "iges", gltf: "glb", xacro: "urdf", lbrn: "lbrn2" })[ext] ?? ext;
+const same = (ext: string) => formatForExtension(ext === "xacro" ? "urdf" : ext)?.name ?? ext;
 
 const LIMITS: [(formats: string[]) => boolean, string][] = [
   [any(/^(ste?p|ige?s|brep|fcstd)$/),
@@ -37,6 +38,8 @@ const LIMITS: [(formats: string[]) => boolean, string][] = [
     "DWG files of AutoCAD 2000 to 2018 formats are turned into DXF first and compared like one. 3D solids are refused. Texts, dimensions, leaders and filled areas are left out and counted. Files go up to 20 MB."],
   [any(/^kicad_sch$/),
     "KiCad schematics from version 6 or later are compared one sheet at a time: symbols, fields, labels, wires, texts and the pins that are connected on the sheet. Other sheets are not opened."],
+  [(formats) => formats.some((x) => /^(Gerber|Excellon)/.test(formatForExtension(x)?.name ?? "")),
+    "Gerber and drill files compare one layer with the same layer: pads, tracks, areas, holes and slots. What another shape covers is listed too. Names of nets and parts, and the plating of holes, are not compared."],
 ];
 
 // The limits that concern these formats, which are the file extensions of a comparison.

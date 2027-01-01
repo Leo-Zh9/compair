@@ -30,7 +30,7 @@ const middle = (values: number[]) => values.sort((a, b) => a - b)[values.length 
 
 const simplest: Sheet[] = [false, true].flatMap((mirrored) => ([0, 90, 180, 270] as const).map((turn) => ({ turn, mirrored, move: none })));
 const fewest = 10; // entities. In a smaller drawing they speak for themselves.
-const most = 200_000; // votes, for a drawing with thousands of equal circles
+const most = 200_000; // votes. Of thousands of equal circles, some from all over the drawing vote for the others.
 
 // Each pair of entities that look alike votes for the move between them. The best moves of all are tried.
 function candidates(old: Entity[], now: Entity[]) {
@@ -43,22 +43,23 @@ function candidates(old: Entity[], now: Entity[]) {
   for (const sheet of simplest) {
     const looks = old.map((a) => look(a, sheetPlace(sheet))).filter(([key]) => alike.has(key));
     const cells = new Map<string, { who: Set<number>; moves: Point[] }>();
-    let left = most;
-    const order = looks.map((_, i) => i).sort((i, k) => alike.get(looks[i][0])!.length - alike.get(looks[k][0])!.length); // the rare ones first
+    let [left, voted] = [most, 0];
+    const equal = (i: number) => alike.get(looks[i][0])!.length, mixed = (i: number) => (i * 7919) % looks.length;
+    const order = looks.map((_, i) => i).sort((i, k) => equal(i) - equal(k) || mixed(i) - mixed(k)); // the rare ones first
     for (const i of order) {
       const [key, low] = looks[i];
+      if ((left -= equal(i)) < 0) break;
+      voted++;
       for (const to of alike.get(key)!) {
-        if (!left--) break;
         const move: Point = [to[0] - low[0], to[1] - low[1]],
           id = move.map((v) => cell(v, 0.01)).join();
         if (!cells.has(id)) cells.set(id, { who: new Set(), moves: [] });
         cells.get(id)!.who.add(i);
         cells.get(id)!.moves.push(move);
       }
-      if (left <= 0) break;
     }
     const best = [...cells.values()].reduce((a, b) => (b.who.size > (a?.who.size ?? 0) ? b : a), undefined as { who: Set<number>; moves: Point[] } | undefined);
-    if (best) found.push({ sheet: { ...sheet, move: [0, 1].map((k) => middle(best.moves.map((m) => m[k]))) as Point }, votes: best.who.size });
+    if (best) found.push({ sheet: { ...sheet, move: [0, 1].map((k) => middle(best.moves.map((m) => m[k]))) as Point }, votes: (best.who.size * looks.length) / voted });
   }
   return found;
 }
@@ -99,7 +100,8 @@ function onSheet(old: Drawing, now: Drawing, read: (sheet: Sheet) => Drawing) {
   };
   const [before, laid, after] = [split(old, agree.old), split(drawing, agree.old), split(now, agree.now)];
   const edge = extent(after.all);
-  if (![laid.all, laid.found, after.found].every((part) => closeTo(extent(part), edge))) return undefined;
+  // In a layer of a board a few parts at its edge can move as well, when nearly all the others agree.
+  if (!(now.board && agree.old.size >= 0.9 * total) && ![laid.all, laid.found, after.found].every((part) => closeTo(extent(part), edge))) return undefined;
   const [was, moved] = [spots(before.rest), spots(laid.rest)];
   if ([...spots(after.rest)].some((spot) => was.has(spot) && !moved.has(spot))) return undefined;
   return { sheet: chosen.sheet, drawing, agree: agree.old.size };

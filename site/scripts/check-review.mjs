@@ -1,4 +1,5 @@
 import { checkCompactSplit } from "./check-compact-split.mjs";
+import { checkBoardFiles } from "./check-board-files.mjs";
 import { checkCutFiles } from "./check-cut-files.mjs";
 import { checkDialog } from "./check-dialog.mjs";
 import { checkPageData, checkWithoutScript } from "./check-discovery.mjs";
@@ -1328,7 +1329,7 @@ async function studioReview() {
     assert.equal(p.url(), root + "studio/?files=1");
     await filesDialog.getByText("Files stay on this device.", { exact: true }).waitFor();
     await filesDialog.getByText("Comparison limits", { exact: true }).click();
-    await filesDialog.getByText(/^STEP, IGES, .*MuJoCo XML.*DXF.*Up to/).waitFor();
+    await filesDialog.getByText(/^STEP, IGES, .*MuJoCo MJCF.*Gerber.*Up to/).waitFor();
     assert.equal(await p.getByRole("button", { name: "Share link", exact: true }).isDisabled(), true);
     await filesDialog.getByRole("button", { name: "Close modal" }).click();
     await p.getByText("Choose files to compare", { exact: true }).waitFor();
@@ -5029,7 +5030,7 @@ const groups = [
   [
     checkDocs, checkDialog, homeFormats, homeWipe, homeFormatRow, touchFiles, previewNames, countedUse, endlessBrep, refusedWebGL,
     withoutWebGL, drawings, memoryBudget, reviewAppearance, studioDepthPrecision, studioSharedFaces, checkFlicker,
-    checkCompactSplit, studioWholeFitResize, studioComparisonSettings, studioPartSize, checkCutFiles,
+    checkCompactSplit, studioWholeFitResize, studioComparisonSettings, studioPartSize, checkCutFiles, checkBoardFiles,
   ],
   [
     studioHoverCoalescing, studioNativeIntake, studioSampleAbort, studioClippedPicking, studioInnerPicking, studioTwoColors,

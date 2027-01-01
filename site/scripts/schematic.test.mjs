@@ -115,7 +115,7 @@ test("old, damaged and other files are refused with the reason", async () => {
   await refused(sheet(row(), { version: 20200310 }), /before KiCad 6/);
   await refused(file("(kicad_sch (paper A4))"), /does not say which KiCad version/);
   await refused(file(new TextDecoder().decode(good.bytes).slice(0, -40)), /damaged or cut off/);
-  await refused(file("(kicad_pcb (version 20221018))"), /Expected a KiCad schematic/);
+  await refused(file("(kicad_pcb (version 20221018))"), /This is not a KiCad schematic/);
   await refused(file("(kicad_pcb (version 20221018))", "a.kicad_pcb"), /two KiCad boards or two KiCad schematics/);
   await refused(sheet([symbol("Device:C", "C1", "1u", 0, 0)]), /missing in its library section/);
 });

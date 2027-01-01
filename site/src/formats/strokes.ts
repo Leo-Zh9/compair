@@ -110,8 +110,8 @@ const most = 10_000; // corners or control points of one outline
 const tooLong = "An outline in the drawing has too many points (at most 10,000). Simplify it and export it again.";
 
 // What a tidy stroke draws, in the words of a DXF: equal geometry gives an equal shape, however it is written.
-export function shapeOf({ from, segments, closed }: Stroke): Drawn {
-  if (segments.length > most) throw new Error(tooLong);
+export function shapeOf({ from, segments, closed }: Stroke, limit = most): Drawn {
+  if (segments.length > limit) throw new Error(tooLong);
   const [{ arc }] = segments,
     arcs = segments.flatMap((segment) => segment.arc ?? []);
   if (arc && arcs.length === segments.length) {
@@ -153,7 +153,7 @@ export function shapeOf({ from, segments, closed }: Stroke): Drawn {
     weights.push(...part.weights);
     last = segment.to;
   }
-  if (points.length > most) throw new Error(tooLong);
+  if (points.length > limit) throw new Error(tooLong);
   const spans = (points.length - 1) / 3;
   const knots = [0, ...Array.from({ length: spans + 1 }, (_, i) => [i, i, i]).flat(), spans];
   const shape = spline(points, 3, knots, weights);

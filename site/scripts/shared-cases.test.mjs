@@ -6,7 +6,7 @@ import { strToU8, zipSync } from "fflate";
 import occt from "occt-import-js";
 import rhino3dm from "rhino3dm";
 import { compare } from "../src/formats/compare.ts";
-import { extensions } from "../src/formats/registry.ts";
+import { extensions, formatForExtension } from "../src/formats/registry.ts";
 import { Damaged, Unsupported } from "../src/formats/unsupported.ts";
 import { turnedStepPart } from "./accuracy/turned.mjs";
 import { dwgReader } from "./dwg-reader.mjs";
@@ -144,6 +144,9 @@ const robot = (parts) => `<robot name="r">${parts.map(({ name, at, size }) =>
 const sdf = (parts) => `<sdf version="1.9"><model name="m">${parts.map(({ name, at, size }) => `<link name="${name}"><pose>${at.map((x) => x / 1000).join(" ")} 0 0 0</pose>`
   + `<visual name="look"><geometry><box><size>${size.map((x) => x / 1000).join(" ")}</size></box></geometry></visual></link>`).join("")}</model></sdf>`;
 
+const mjcf = (parts) => `<mujoco model="m"><worldbody>${parts.map(({ name, at, size }) =>
+  `<body name="${name}" pos="${at.map((x) => x / 1000).join(" ")}"><geom type="box" size="${size.map((x) => x / 2000).join(" ")}"/></body>`).join("")}</worldbody></mujoco>`;
+
 // The plate from above, with a circle for each part on it
 const dxf = (parts) => [0, "SECTION", 2, "ENTITIES", ...parts.flatMap(({ name, at: [x, y], size: [w, d] }) => name === "plate"
   ? [0, "LWPOLYLINE", 8, name, 90, 4, 70, 1, 10, x, 20, y, 10, x + w, 20, y, 10, x + w, 20, y + d, 10, x, 20, y + d]
@@ -160,6 +163,15 @@ const lightburn = (parts) => `<LightBurnProject AppVersion="1.7.08" FormatVersio
 const board = (parts) => `(kicad_pcb (version 20221018) (generator pcbnew) (general (thickness 1.6)) (layers (0 "F.Cu" signal) (31 "B.Cu" signal) (44 "Edge.Cuts" user)) (net 0 "")
   ${parts.map(({ name, at: [x, y], size: [w, d] }) => name === "plate" ? `(gr_rect (start ${x} ${y}) (end ${x + w} ${y + d}) (stroke (width 0.05) (type solid)) (layer "Edge.Cuts"))`
     : `(footprint "lib:${name}" (layer "F.Cu") (at ${x} ${y}) (property "Reference" "${name}" (at 0 0) (layer "F.SilkS")) (pad "1" smd rect (at 0 0) (size ${w} ${d}) (layers "F.Cu")))`).join("\n")})`;
+
+// A resistor for each part, with its two pins
+const sheet = (parts) => `(kicad_sch (version 20230121) (generator eeschema) (uuid 0) (paper "A4") (lib_symbols (symbol "lib:R" (property "Reference" "R" (at 0 0 0)) (property "Value" "R" (at 0 0 0))
+  (symbol "R_1_1" ${[1, 2].map((n) => `(pin passive line (at 0 ${n === 1 ? 5 : -5} 0) (length 1) (name "~") (number "${n}"))`).join(" ")}))) ${parts.map(({ name, at: [x, y], size: [w] }) =>
+  `(symbol (lib_id "lib:R") (at ${x} ${y} 0) (unit 1) (uuid ${name}) (property "Reference" "${name}" (at ${x} ${y} 0)) (property "Value" "${w}k" (at ${x} ${y} 0)))`).join("\n")})`;
+
+// Each part is a pad or a hole, and the order of the parts numbers them.
+const gerber = (parts) => `%FSLAX46Y46*%\n%MOMM*%\n${parts.map(({ size: [w] }, i) => `%ADD${i + 10}C,${w}*%\n`).join("")}${parts.map(({ at: [x, y] }, i) => `D${i + 10}*\nX${x * 1e6}Y${y * 1e6}D03*\n`).join("")}M02*\n`;
+const drill = (parts) => `M48\nMETRIC\n${parts.map(({ size: [w] }, i) => `T${i + 1}C${w}.0\n`).join("")}%\n${parts.map(({ at: [x, y] }, i) => `T${i + 1}\nX${x}.0Y${y}.0\n`).join("")}M30\n`;
 
 const ply = (parts, again) => {
   const all = parts.map((part) => box(part, again)), points = all.flatMap((one) => one.points), triangles = all.flatMap((one, n) => one.triangles.map((t) => t.map((i) => i + 8 * n)));
@@ -203,6 +215,13 @@ const poses = {
 const footprints = {
   moved: model().moved, reshaped: [["property_changed", "pin pad 1", "size (mm)", "3, 3", "4, 3"]], removed: [["removed", "stop · lib:stop"]], added: [["added", "stop · lib:stop"]],
 };
+const resistors = {
+  moved: model().moved, reshaped: [["property_changed", "pin", "value", "3k", "4k"]], removed: [["removed", "stop · 6k · lib:R"]], added: [["added", "stop · 6k · lib:R"]],
+};
+const pads = (noun, field, before, after) => ({
+  moved: [["property_changed", noun + " 2", "center (mm)", "5, 5", "7, 5"]], reshaped: [["property_changed", noun + " 2", field, before, after]],
+  removed: [["removed", noun + " 3"]], added: [["added", noun + " 3"]],
+});
 const shapes = (pinName, stopName, y = "5") => ({
   moved: [["property_changed", pinName, "center (mm)", "5, " + y, "7, " + y]], reshaped: [["property_changed", pinName, "radius (mm)", "1.5", "2"]],
   removed: [["removed", stopName]], added: [["added", stopName]],
@@ -215,7 +234,10 @@ const types = {
   urdf: [robot, links, /URDF|robot description/], xacro: [robot, links, /XACRO|robot description/], dxf: [dxf, shapes("CIRCLE #2", "CIRCLE #3"), /DXF/],
   ply: [ply, oneMesh, /PLY/], fcstd: [fcstd, model(), /FreeCAD/], "3dm": [rhino, model(), /Rhino/], sdf: [sdf, poses, /SDF|robot description/], kicad_pcb: [board, footprints, /KiCad/],
   svg: [svg, shapes("circle pin", "circle stop", "25"), /SVG/], lbrn: [lightburn, shapes("ellipse #2", "ellipse #3"), /LightBurn|LBRN/], lbrn2: [lightburn, shapes("ellipse #2", "ellipse #3"), /LightBurn|LBRN2/],
-  dwg: [dwg, {}, /DWG/],
+  dwg: [dwg, {}, /DWG/], kicad_sch: [sheet, resistors, /KiCad/],
+  xml: [mjcf, { ...poses, reshaped: [["property_changed", "pin", "geom geometry box half-size (m)", "0.0015 0.0015 0.005", "0.002 0.0015 0.005"]] }, /MuJoCo|XML/],
+  ...Object.fromEntries(formatForExtension("gbr").extensions.map((type) => [type, [gerber, pads("pad", "shape", "round 3 mm", "round 4 mm"), /Gerber/]])),
+  ...Object.fromEntries(formatForExtension("drl").extensions.map((type) => [type, [drill, pads("hole", "diameter (mm)", "3", "4"), /drill/]])),
 };
 
 const kernel = await occt(), reader = Object.assign(async () => kernel, { dwg: dwgReader, rhino: async () => r });
