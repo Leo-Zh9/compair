@@ -22,6 +22,7 @@ export const browserFormats: readonly BrowserFormat[] = [
   { name: "3MF", extensions: ["3mf"], family: "model", group: "mesh" },
   { name: "glTF 2.0", extensions: ["glb", "gltf"], family: "model", group: "mesh" },
   { name: "COLLADA", extensions: ["dae"], family: "model", group: "mesh" },
+  { name: "Rhino", extensions: ["3dm"], family: "model", group: "mesh", beta: true },
   { name: "URDF", extensions: ["urdf"], family: "robot", group: "structured" },
   { name: "Expanded Xacro", extensions: ["xacro"], family: "robot", group: "structured" },
   { name: "Gazebo SDF", extensions: ["sdf"], family: "robot", group: "structured" },

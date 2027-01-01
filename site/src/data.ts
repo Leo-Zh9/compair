@@ -90,6 +90,7 @@ export function prepareReader(names: string[]) {
     })().catch((error) => void console.warn(error));
   }
   if (names.some((name) => /\.dwg$/i.test(name))) files.push("dwgdxf.js", "dwgdxf_bg.wasm");
+  if (names.some((name) => /\.3dm$/i.test(name))) files.push("rhino3dm.min.js", "rhino3dm.wasm");
   for (const file of files)
     if (!asked.has(file)) asked.set(file, fetch(VENDOR + file).then((r) => r.arrayBuffer()).then(() => {}).catch(console.warn));
   return Promise.all([...files.map((file) => asked.get(file)), kernel]);

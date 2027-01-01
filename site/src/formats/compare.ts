@@ -27,7 +27,7 @@ import { defaults, ext, finest, kind, onlySdf, scaleBracket, validate, type Sett
 import { changedNumbers } from "./partNumbers.ts";
 import { sameSplit } from "./sameSplit.ts";
 import { nativeSphere, sameNativeSphere } from "./nativeSphere.ts";
-import { besideFreecad, model, zUpDae, type Input, type Reader } from "./model.ts";
+import { besideFreecad, model, rhinoModels, zUpDae, type Input, type Reader } from "./model.ts";
 import { compareLooks } from "./look.ts";
 import { join } from "./parts.ts";
 import { flatGapDetails, remeshed, SLACK } from "./remeshed.ts";
@@ -193,7 +193,7 @@ export async function compare(...[base, head, reader, settings = defaults, progr
   }
   if (!doubted.size) return first;
   progress("Looking closely at the changed parts…");
-  const { limit } = reader, again: Reader = Object.assign(() => reader(), limit && { limit: { bytes: limit.bytes, over: () => "The finer reading needs too much memory." } });
+  const { limit, rhino } = reader, again: Reader = Object.assign(() => reader(), { rhino }, limit && { limit: { bytes: limit.bytes, over: () => "The finer reading needs too much memory." } });
   try {
     const result = await compareOnce(base, head, again, { ...settings, precision: tier }, () => {}, undefined, { ...options, precisionTier: tier, doubted });
     result.timing.readMs += first.timing.readMs + first.timing.diffMs;
@@ -311,11 +311,15 @@ async function compareOnce(
     : { tier: mode, params: resolveOcctParams(mode), reason: `Explicit ${mode} precision requested.` };
   let a: Parsed & { linearDeflection?: number };
   let b: Parsed & { linearDeflection?: number };
-  if (options?.preParsed) {
-    a = options.preParsed.base;
+  const rhino = [base, head].every((f) => ext(f.name) === "3dm");
+  if (rhino) reading("old", base);
+  const both = rhino ? await readable(base, () => rhinoModels([base, head], reader)) : undefined; // equal objects get the same mesh
+  const ready = both ? { base: both[0], head: both[1] } : options?.preParsed;
+  if (ready) {
+    a = ready.base;
     check(a, base.name);
     a.parts.forEach(dropUnused);
-    b = options.preParsed.head;
+    b = ready.head;
     check(b, head.name);
     b.parts.forEach(dropUnused);
   } else {
@@ -323,7 +327,7 @@ async function compareOnce(
     // A Z-up DAE beside a file that is Z-up as written keeps its own coordinates. Beside any other it stands
     // upright, as such files do.
     const asWritten = (file: Input, other: Input) => ext(file.name) === "dae" &&
-      (ext(other.name) === "dae" ? zUpDae(other.bytes) : /^(stl|3mf|ste?p|ige?s|brep|fcstd)$/.test(ext(other.name)));
+      (ext(other.name) === "dae" ? zUpDae(other.bytes) : /^(stl|3mf|3dm|ste?p|ige?s|brep|fcstd)$/.test(ext(other.name)));
     const both = besideFreecad(base, head);
     const readOld = () => model(base, settings.base, reader, precision.params, asWritten(base, head), both?.[0]);
     const old = second && (await beside(readOld)), spent = performance.now() - start;
@@ -507,6 +511,12 @@ async function compareOnce(
     const parts = pairs > 1 && gaps.some((gap) => gap.name) && { parts: byName(gaps) };
     remark(result.report, { kind: cadUnverified ? "cad_threshold_unverified" : "below_threshold", text, differs: true, ...parts });
   }
+  const listed = new Set(result.report.changes.filter(isShape).flatMap((c) => c.occ.head));
+  const data = result.scene.pairs.filter(([i, j]) => a.parts[i].data !== undefined && b.parts[j].data !== undefined && a.parts[i].data !== b.parts[j].data && !listed.has(j)).length;
+  if (data && !result.report.registration) {
+    const text = `The surface data of ${count(data, "object")} ${data === 1 ? "differs" : "differ"}, but the saved meshes show no change above the threshold.`;
+    remark(result.report, { kind: "not_compared", text, differs: true });
+  }
   // An edit does this, but so can other rounding in an export, so it is not a change of shape.
   if (opened && !exact) {
     const text = `${count(opened, "part")} ${opened === 1 ? "is no longer a closed mesh" : "are no longer closed meshes"}: faces are missing, turned inside out or do not meet.`;
@@ -551,6 +561,11 @@ async function compareOnce(
   if (helpers) remark(result.report, helpers);
   const unmeasured = compareUnmeasured(a.unmeasured, b.unmeasured);
   if (unmeasured) remark(result.report, unmeasured);
+  const half = Math.max(a.hidden ?? 0, b.hidden ?? 0);
+  if (half) {
+    const text = `${count(half, "object")} ${half === 1 ? "is" : "are"} hidden in one of the files and ${half === 1 ? "was" : "were"} compared as well.`;
+    remark(result.report, { kind: "left_out", text, differs: false });
+  }
   for (const text of new Set([a.warning, b.warning])) if (text) remark(result.report, { kind: "left_out", text, differs: false });
   if (a.gltfScenes || b.gltfScenes) {
     const selections = [a, b].flatMap((p, i) => p.gltfScenes ?

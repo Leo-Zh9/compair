@@ -90,6 +90,7 @@ To compare files instead, ask it to compare them and give it the same link. [AGE
 | --- | --- |
 | STEP | Shape, placement, assembly and quantities |
 | IGES, BREP, FreeCAD, STL, OBJ, PLY, 3MF, GLB, glTF, DAE | Shape and placement of parts or meshes |
+| Rhino 3DM (Beta, still being tested) | Shape and placement of objects by the meshes saved in the file |
 | URDF, expanded Xacro, Gazebo SDF | Link and joint properties, not the meshes they refer to |
 | Basic ASCII DXF | Lines, circles, arcs, ellipses, splines, polylines and blocks |
 | SVG, LightBurn (Beta, still being tested) | Outlines for laser cutting by layer and color, not cut settings. The Action reviews SVG only when `paths` names it |
@@ -106,4 +107,4 @@ Install the [`compair` command](docs/integrations/step-cli.md) for exact STEP co
 
 ## License
 
-The code is [MIT licensed](LICENSE). Sample CAD data keeps the license of its design, with source and attribution beside each sample. The browser loads occt-import-js and Open CASCADE (LGPL-2.1) as separate, unmodified files, and for a DWG also dwgdxf (MIT) with acadrust (MPL-2.0).
+The code is [MIT licensed](LICENSE). Sample CAD data keeps the license of its design, with source and attribution beside each sample. The browser loads occt-import-js and Open CASCADE (LGPL-2.1) as separate, unmodified files, for a DWG also dwgdxf (MIT) with acadrust (MPL-2.0), and for Rhino files rhino3dm (MIT).

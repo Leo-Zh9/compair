@@ -15,6 +15,8 @@ const LIMITS: [(formats: string[]) => boolean, string][] = [
     "Check both units and coordinate frames before comparing different formats."],
   [any(/^(glb|gltf|dae)$/),
     "Use static GLB, glTF or DAE files. A DAE must be untextured. External resources stay unopened."],
+  [any(/^3dm$/),
+    "Rhino files are compared by the meshes saved in them. Surfaces without one are counted, or the file is refused. Curves, points and annotations are counted. Materials are excluded."],
   [(formats) => formats.some((x) => kind("." + x) === "model"),
     "Surface samples can miss small changes. Tessellation, rotations and ambiguous part matches can cause false positives. Volume estimates require closed solids. Use exact STEP checks for critical geometry."],
   [any(/^(urdf|xacro)$/),

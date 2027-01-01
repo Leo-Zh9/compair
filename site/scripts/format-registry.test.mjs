@@ -4,7 +4,7 @@ import { betaLine, browserFormats, extensions, formatLabel } from "../src/format
 import { defaults, kind } from "../src/formats/settings.ts";
 import { pairError } from "../src/lib/filePair.ts";
 
-const models = ["step", "stp", "iges", "igs", "brep", "fcstd", "stl", "obj", "ply", "3mf", "glb", "gltf", "dae"];
+const models = ["step", "stp", "iges", "igs", "brep", "fcstd", "stl", "obj", "ply", "3mf", "glb", "gltf", "dae", "3dm"];
 const robots = ["urdf", "xacro", "sdf"];
 const drawings = ["dxf", "dwg", "svg", "lbrn2", "lbrn"], boards = ["kicad_pcb"];
 const all = [...models, ...robots, ...drawings, ...boards];
@@ -20,7 +20,8 @@ test("format registry names all accepted suffixes once, preserving picker order"
   assert.match(labels, /AutoCAD DWG Beta \(\.dwg\)/);
   assert.equal(new Set(extensions).size, all.length);
   assert.match(labels, /SVG \(\.svg\) LightBurn Beta \(/);
-  assert.equal(betaLine, "Beta, still being tested: AutoCAD DWG, LightBurn.");
+  assert.match(labels, /Rhino Beta \(\.3dm\)/);
+  assert.equal(betaLine, "Beta, still being tested: Rhino, AutoCAD DWG, LightBurn.");
 });
 
 test("the workbench's model family and two-file pairing agree with the registry", () => {

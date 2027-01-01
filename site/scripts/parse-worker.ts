@@ -25,7 +25,7 @@ type LimitCfg = { bytes: number; said: [string, string] };
 let cachedSplitLoader: { key: string; vendor: string; kernel: WebAssembly.Module | undefined; load: Reader } | undefined;
 
 function createKernelLoader(vendor: string, kernel?: WebAssembly.Module): Reader {
-  const load = freshWhenFull(() => {
+  const load: Reader = freshWhenFull(() => {
     if (!self.occtimportjs) importScripts(vendor + "occt-import-js.js");
     return new Promise((resolve, reject) => {
       // The page has the kernel already, unless its download failed.
@@ -38,6 +38,10 @@ function createKernelLoader(vendor: string, kernel?: WebAssembly.Module): Reader
     const library = await import(vendor + "dwgdxf.js");
     await library.default({ module_or_path: vendor + "dwgdxf_bg.wasm" });
     return library.convertDwgToDxfFailsafe;
+  };
+  load.rhino = () => {
+    if (!self.rhino3dm) importScripts(vendor + "rhino3dm.min.js");
+    return self.rhino3dm({ locateFile: (file: string) => vendor + file });
   };
   return load;
 }
