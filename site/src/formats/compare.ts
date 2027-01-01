@@ -8,13 +8,14 @@ import { doubt, fittingUnit } from "./doubts.ts";
 import { records } from "./records.ts";
 import { belowThreshold, byName, comparePieces, count, notCompared, perPart, remark, type Gap } from "./remarks.ts";
 import { matchJoints, matchShapes, robot } from "./robot.ts";
+import { matchSdf, sdf } from "./sdf.ts";
 import { drawing, refuseBinary } from "./drawing.ts";
 import { matchDrawings } from "./placements.ts";
 import { tolerance } from "./entities.ts";
 import { resolveOcctParams, type PrecisionTier } from "../approx/flatten.ts";
 import { approximateDiff, type Parsed, type ParsedPart, type SecondLook } from "../approx/diff.ts";
 import { adaptivePrecision, counted, MB } from "./budget.ts";
-import { defaults, ext, finest, kind, scaleBracket, validate, type Settings } from "./settings.ts";
+import { defaults, ext, finest, kind, onlySdf, scaleBracket, validate, type Settings } from "./settings.ts";
 import { changedNumbers } from "./partNumbers.ts";
 import { sameSplit } from "./sameSplit.ts";
 import { nativeSphere, sameNativeSphere } from "./nativeSphere.ts";
@@ -175,6 +176,7 @@ export async function compare(
   validate(settings);
   const family = kind(base.name);
   if (family !== kind(head.name)) throw new Error("Select two models, two robot descriptions or two drawings.");
+  if (onlySdf(base.name, head.name)) throw new Unsupported(onlySdf(base.name, head.name));
   for (const file of [base, head]) {
     if (!file.bytes.length) throw new Error("Choose non-empty files.");
     const error = sizeError({ name: file.name, size: file.bytes.length });
@@ -191,8 +193,9 @@ export async function compare(
       setCoverage(result.report, family);
       return { ...result, timing: { readMs: parsed - start, diffMs: performance.now() - parsed } };
     };
-    if (family === "robot") return run((bytes) => robot(xmlText(bytes)), (a, b) => {
-      const result = records(a, matchShapes(a, matchJoints(a, b))), other = compareUnmeasured(a.unmeasured, b.unmeasured);
+    const gazebo = ext(base.name) === "sdf";
+    if (family === "robot") return run((bytes) => (gazebo ? sdf : robot)(xmlText(bytes)), (a, b) => {
+      const result = records(a, gazebo ? matchSdf(a, b) : matchShapes(a, matchJoints(a, b))), other = compareUnmeasured(a.unmeasured, b.unmeasured);
       if (other) remark(result.report, other);
       return result;
     });

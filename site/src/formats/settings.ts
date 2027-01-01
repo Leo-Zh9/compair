@@ -69,3 +69,6 @@ export function validate(options: Settings) {
   if (options.precision !== undefined && !PRECISION_MODES.includes(options.precision))
     throw new Error("Choose a valid precision mode (auto, ultra, high, standard, or coarse).");
 }
+// URDF and SDF name and place the same robot by other rules, so every pose would seem to differ.
+export const onlySdf = (base: string, head: string) =>
+  kind(base) === "robot" && (ext(base) === "sdf") !== (ext(head) === "sdf") ? "An SDF file can only be compared with another SDF file." : "";
