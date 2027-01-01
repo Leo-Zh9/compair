@@ -1,4 +1,4 @@
-import { maxParts, maxTriangles } from "../formats/limits.ts";
+import { maxParts, maxShapes, maxTriangles } from "../formats/limits.ts";
 import { PRECISION_TIERS, type PrecisionTier } from "../approx/flatten.ts";
 import { PRECISION_MODES, units, type ErrorBounds, type ScaleBracketName, type Unit } from "../formats/settings.ts";
 import { PRIORITY } from "../types.ts";
@@ -22,7 +22,7 @@ let loose = 0; // the values without a fixed form in this report
 // Characters that do not show, that turn the direction of reading, or that are half a character.
 const UNSEEN = /[\0-\x1f\x7f\u202a-\u202e\u2066-\u2069\ufffd]|\p{Surrogate}/gu;
 const FAR = 1e9; // mm. No place of a model is farther from its origin
-const MESHES = 10_000, PAIRS = 10_000, CHANGES = 20_000, LINES = 10_000, LOOSE = 200_000;
+const MESHES = 2 * maxShapes, PAIRS = maxShapes, CHANGES = 2 * maxShapes, LINES = 10_000, LOOSE = 200_000;
 
 // A text loses those characters and what is beyond `most`. Cutting can leave half a character behind.
 const text = (most: number): Check<string> => (value) => {
@@ -93,14 +93,14 @@ const KINDS: Record<Remark["kind"], true> = {
 const lines = list(record<BOMLine>({ name, kind: name, base_qty: amount, head_qty: amount, delta: amount }), LINES);
 const occurrences = list(record<Occurrence>({
   def: maybe(name), defId: maybe(name), id: name, name, unnamed: maybe(flag), partOf: maybe(count), path: words, m: list(place, 12, 12), g: whole(undefined, -1), s: maybe(category), undrawn: maybe(count),
-}), maxParts);
+}), maxShapes);
 const mesh = record<PackedMesh>({
   v: count, i: count, po: count, io: count, u16: flag, marks: maybe(record({ fo: count, co: count, c: count, exact: maybe(only(true)) })),
 });
 const change = record<Change>({
   category, level: text(32), base: maybe(name), head: maybe(name), name: words, field: maybe(text(100)),
   before: maybe(free), after: maybe(free), evidence: maybe(free) as Check<Change["evidence"]>,
-  occ: record({ base: list(count, maxParts), head: list(count, maxParts) }),
+  occ: record({ base: list(count, maxShapes), head: list(count, maxShapes) }),
   numbers: maybe(list(record({ name, count, before: name, after: name }), 200)),
 });
 type Stored = Omit<Head, "v" | "kind" | "geometry">;

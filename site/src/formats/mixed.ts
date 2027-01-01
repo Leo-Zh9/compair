@@ -1,6 +1,6 @@
 // Compare drawings of two file types, which sort and join the same lines in their own way.
 import { describe, pairEqual, Pairs, tolerance, type Drawing, type Entity, type Shape } from "./entities.ts";
-import { maxParts } from "./limits.ts";
+import { maxShapes } from "./limits.ts";
 import { arcFrom } from "./outline.ts";
 import type { Remark } from "../types.ts";
 import { entityOf } from "./strokeDrawing.ts";
@@ -48,7 +48,7 @@ export function sameJoins(a: Drawing, b: Drawing): [Drawing, Drawing] {
   pairEqual([...a.items.values()], [...b.items.values()], whole);
   const sides = [a, b].map(({ items }, side) => [...items.values()].filter((e) => !(side ? whole.old(e) : whole.get(e))));
   const count = ([a, b] as const).map(({ items }, side) => items.size + sides[side].reduce((sum, { drawn }) => sum + (drawn?.segments.length ?? 0), 0));
-  if (Math.max(...count) > maxParts) return [a, b];
+  if (Math.max(...count) > maxShapes) return [a, b];
   const [old, now] = sides.map((list) => new Map(list.map((item) => [item, piecesOf(item)])));
   pairEqual([...old.values()].flat(), [...now.values()].flat(), same);
   const split = (drawing: Drawing, pieces: Map<Entity, Entity[]>, found: (e: Entity) => unknown) => {
