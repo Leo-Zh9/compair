@@ -876,19 +876,12 @@ function StudioEngine({
       pane.meshes.forEach((mesh, idx) => {
         const meta = mesh.userData.pick as PickMeta;
         const occ = pane.occs[meta.occIndex];
-        const isHidden = hiddenKeys.has(meta.partKey);
-        if (isHidden) {
-          mesh.visible = false;
-          pane.edges[idx].visible = false;
-          return;
-        }
-
         const isSel = selectedMatches.some((match) =>
           match.variantId === pane.variantId ? match[pane.side].has(meta.occIndex) : match.keys.has(meta.partKey));
 
-        // A part goes with the groups of its colors, and shows while it is selected.
+        // A part goes when it is hidden or with the groups of its colors, and shows while it is selected.
         const shownChanges = paintedChanges(meta.changes, isSel ? undefined : hiddenCats);
-        if (!isSel && ((isolated && hasSelection) || (!shownChanges.length && paintedChanges(meta.changes).length > 0))) {
+        if (!isSel && (hiddenKeys.has(meta.partKey) || (isolated && hasSelection) || (!shownChanges.length && paintedChanges(meta.changes).length > 0))) {
           mesh.visible = false;
           pane.edges[idx].visible = false;
           return;
@@ -1698,9 +1691,9 @@ function StudioEngine({
     // Several parts are framed again as each one comes or goes. A single part keeps the distance from before.
     const several = selection.length > 1 || framedCount.current > 1;
     framedCount.current = selection.length;
-    // A tall view shows little across, so a distance kept from before must still fit the whole selection.
+    // A distance kept from before must still fit the whole selection, also in a tall view, which shows little across.
     const dist = guidedFit ?? (spot ? Math.max(boxRadius * 8 * narrowness(aspect), axisPlan.radius * 0.2, 1) : !several && (userZoomedRef.current || hadSelectionRef.current)
-      ? Math.max(currentDist, aspect < 1 ? autoDist : radius * 1.4) : autoDist);
+      ? Math.max(currentDist, aspect < 1 ? autoDist : boxRadius * 3.6) : autoDist);
     wholeFitRef.current = null; // a selected-part view is not a whole-assembly fit
     hadSelectionRef.current = true;
     const pos = target.clone().addScaledVector(dir, dist);
