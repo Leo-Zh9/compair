@@ -4975,7 +4975,7 @@ async function studioRowDrag() {
 // CI runs each group in a job of its own, as SHARD=1/3 to 3/3. Each check prints its seconds: keep the groups about as long.
 const groups = [
   [
-    checkPageData, checkWithoutScript, homeReview, studioReview, ownFiles, cadReaders, lostDrawingView, pageViews,
+    checkPageData, checkWithoutScript, homeReview, studioReview, ownFiles, publicPull, cadReaders, lostDrawingView, pageViews,
     checkResponsive, checkLocalReviewVault, checkPortableReview, checkReviewEntry,
   ],
   [
@@ -4988,7 +4988,7 @@ const groups = [
     studioSelectSeveral, studioChangeGroups, studioRowDrag, checkGuidedReview, studioVariantExport, studioLazyPrPairs, studioMixedPrPairs,
     robotPrPairs, studioDecisionPersistence, studioBatchMemoryReservation, studioOccurrenceIdentity,
     studioUnitRefit, studioLocalHistory, studioSampleMenu, studioRecent, studioPanelResize, studioTooltips,
-    studioMenusFit, studioLeaves, earlierSaves, checkThemeFoundation, publicPull,
+    studioMenusFit, studioLeaves, earlierSaves, checkThemeFoundation,
   ],
 ];
 const { ONLY, SHARD } = process.env, all = groups.flat();
