@@ -767,6 +767,7 @@ html[data-studio-theme="dark"] .home,
 }
 
 .format-suffixes {
+  position: relative; /* above the light, also when nothing moves */
   --format-gap: clamp(16px, 3vw, calc(32 * var(--u)));
   overflow-x: auto;
   padding: calc(12 * var(--u)) calc(4 * var(--u));
