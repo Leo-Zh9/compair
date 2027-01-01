@@ -233,10 +233,15 @@ test("a block that is set on a plate is marked, and the plate below it stays gra
   const merge = (a, b) => ({ ...a, positions: Float32Array.from([...a.positions, ...b.positions]), index: Uint32Array.from([...a.index, ...b.index.map((i) => i + a.positions.length / 3)]) });
   const before = plate(), after = merge(plate(), part(new BoxGeometry(6, 6, 6).translate(30, 30, 11)));
   assert.ok(surfaces(0.15, 1)(before, after, [0, 0, 0], false, false));
-  const [old, now] = geometriesOf({ meshes: [before, after] }).map(({ mesh, marked }) => ({ marked, gray: mesh.groups[0].count / 3, orange: mesh.groups[1].count / 3 }));
+  const pair = (...meshes) => geometriesOf({ meshes, pairs: [[0, 0]], base: [{ g: 0 }], head: [{ g: 1 }] });
+  const [old, now] = pair(before, after).map(({ mesh, marked }) => ({ marked, gray: mesh.groups[0].count / 3, orange: mesh.groups[1].count / 3 }));
   assert.deepEqual(old, { marked: true, gray: before.index.length / 3, orange: 0 });
   assert.deepEqual([now.marked, now.orange], [true, 10]); // all sides of the block but the one that lies on the plate
-  assert.equal(geometriesOf({ meshes: [plate()] })[0].marked, false); // nothing was marked here, so all of it is colored
+  // Only the corners of this cube are beyond the threshold, so no face is marked in either version: all of it is colored.
+  const cubes = [20, 20.2].map((size) => part(new BoxGeometry(size, size, size)));
+  assert.ok(surfaces(0.15, 1)(...cubes, [0, 0, 0], false, false));
+  for (const cube of cubes) cube.changedFaces = cube.changedFaces.map(() => 0);
+  assert.deepEqual(pair(...cubes).map(({ marked }) => marked), [false, false]);
 });
 
 test("exact marks are only computed when somebody asks, and once for both revisions", () => {
