@@ -187,16 +187,18 @@ export class Step {
 
 // Points on a B-spline, sixteen for each piece between two knots. A pole is [x, y, z, 1] times its weight.
 export function spline(degree: number, knots: number[], poles: number[][]): Point[] {
-  const points: Point[] = [];
+  const points: Point[] = [], d = new Float64Array(4 * (degree + 1)); // one list for all, as a file can have many thousands
   for (let k = degree; k < poles.length; k++) {
     if (!(knots[k + 1] > knots[k])) continue;
     for (let i = points.length ? 1 : 0; i <= 16; i++) {
-      const u = knots[k] + ((knots[k + 1] - knots[k]) * i) / 16, d = poles.slice(k - degree, k + 1);
+      const u = knots[k] + ((knots[k + 1] - knots[k]) * i) / 16;
+      for (let j = 0; j <= degree; j++) for (let c = 0; c < 4; c++) d[4 * j + c] = poles[k - degree + j][c];
       for (let r = 1; r <= degree; r++) for (let j = degree; j >= r; j--) {
         const from = knots[j + k - degree], t = (u - from) / (knots[j + 1 + k - r] - from);
-        d[j] = d[j].map((v, c) => (1 - t) * d[j - 1][c] + t * v);
+        for (let c = 4 * j; c < 4 * j + 4; c++) d[c] = (1 - t) * d[c - 4] + t * d[c];
       }
-      points.push(d[degree].slice(0, 3).map((v) => v / d[degree][3]));
+      const w = d[4 * degree + 3];
+      points.push([d[4 * degree] / w, d[4 * degree + 1] / w, d[4 * degree + 2] / w]);
     }
   }
   return points;
@@ -263,13 +265,25 @@ export class Nodes {
   // again can land in the same cell or two further: a hair below zero it always does.
   near(p: Point, limit = NODE) {
     const [i, j, k] = this.cell(p);
-    for (const x of [-1, 0, 1]) for (const y of [-1, 0, 1]) for (const z of [-1, 0, 1]) {
+    // Only the cells that reach this near to the point, with some room for rounding. Most often that is its own.
+    const [xs, ys, zs] = [i, j, k].map((n, axis) => [-1, 0, 1].filter((side) => side * (n + (side + 1) / 2 - p[axis] / NODE) * NODE <= limit + 1e-6));
+    for (const x of xs) for (const y of ys) for (const z of zs) {
       const found = this.cells.get([i + x, j + y, k + z].join());
       if (found && far(found.at, p) <= limit) return found;
     }
   }
   get corners() { return [...this.cells.values()].filter(({ times }) => times > 2).map(({ at }) => at); }
   holds = (solid: Solid, pose: Pose) => solid.corners.every((p) => this.near(put(pose, p)));
+}
+
+// The same part in the same place is looked up for its faces and again for its holes.
+const nodesAt = new WeakMap<ParsedPart["positions"], { key: string; nodes: Nodes }>();
+export function nodesOf(part: ParsedPart, shift: number[]) {
+  const key = shift.join(), known = nodesAt.get(part.positions);
+  if (known?.key === key) return known.nodes;
+  const nodes = new Nodes(part, shift);
+  nodesAt.set(part.positions, { key, nodes });
+  return nodes;
 }
 
 const frame = (a: Point, b: Point, c: Point) => {
@@ -314,7 +328,7 @@ export const fits = (file: Step, part: ParsedPart, nodes: Nodes) => file.solids.
 export function exactFaces(files: ReturnType<typeof solidsOf>) {
   return (a: ParsedPart, b: ParsedPart, shift: number[]): "here" | number | undefined => {
     const [old, now] = files();
-    const [before, after] = [new Nodes(a, shift), new Nodes(b, [0, 0, 0])], [ones, others] = [fits(old, a, before), fits(now, b, after)];
+    const [before, after] = [nodesOf(a, shift), nodesOf(b, [0, 0, 0])], [ones, others] = [fits(old, a, before), fits(now, b, after)];
     if (!ones.length || !others.length) return;
     const [{ solid, pose }] = ones, [{ solid: other }] = others;
     // A file can write a solid from another point, so two of them are also compared where the part lies.
@@ -342,7 +356,7 @@ export function untouched(files: ReturnType<typeof solidsOf>) {
   return (a: ParsedPart, b: ParsedPart, shift: number[]) => {
     const [old, now] = files();
     if (!(old.scale === now.scale)) return false;
-    const [before, after] = [new Nodes(a, shift), new Nodes(b, [0, 0, 0])], [ones, others] = [fits(old, a, before), fits(now, b, after)];
+    const [before, after] = [nodesOf(a, shift), nodesOf(b, [0, 0, 0])], [ones, others] = [fits(old, a, before), fits(now, b, after)];
     if (!ones.length || !others.length) return false;
     const [{ solid, pose }] = ones, points = [...solid.corners, ...solid.faces.flatMap((face) => face.surface.filter((t): t is Point => Array.isArray(t)))];
     // A number that is no point can be a length in the unit of the file, or a direction that turns a face about a
