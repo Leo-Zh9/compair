@@ -26,6 +26,8 @@ function look({ shape }: Entity, place: Place): [string, Point] {
   const both = cell(mean(([x, y]) => x * y), 1e-3 * (1 + width + height));
   return [[kind, points.length, ...[width, height, radius, span, mean((p) => p[0]), mean((p) => p[1])].map((v) => cell(v, 1e-3)), both].join(), low];
 }
+// One number for two cells, and a text only where they are too far away for that
+const cellId = (x: number, y: number) => (Math.abs(x) < 2 ** 25 && Math.abs(y) < 2 ** 25 ? x * 2 ** 26 + y : x + "," + y);
 const middle = (values: number[]) => values.sort((a, b) => a - b)[values.length >> 1];
 
 const simplest: Sheet[] = [false, true].flatMap((mirrored) => ([0, 90, 180, 270] as const).map((turn) => ({ turn, mirrored, move: none })));
@@ -33,7 +35,8 @@ const fewest = 10; // entities. In a smaller drawing they speak for themselves.
 const most = 200_000; // votes. Of thousands of equal circles, some from all over the drawing vote for the others.
 
 // Each pair of entities that look alike votes for the move between them. The best moves of all are tried.
-function candidates(old: Entity[], now: Entity[]) {
+// A turn that cannot win is not counted: with too few alike, or no more than an earlier turn has votes.
+function candidates(old: Entity[], now: Entity[], least: number) {
   const found: { sheet: Sheet; votes: number }[] = [];
   const alike = new Map<string, Point[]>();
   for (const b of now) {
@@ -42,24 +45,35 @@ function candidates(old: Entity[], now: Entity[]) {
   }
   for (const sheet of simplest) {
     const looks = old.map((a) => look(a, sheetPlace(sheet))).filter(([key]) => alike.has(key));
-    const cells = new Map<string, { who: Set<number>; moves: Point[] }>();
-    let [left, voted] = [most, 0];
+    if (looks.length < least || looks.length <= Math.max(0, ...found.map(({ votes }) => votes))) continue;
     const equal = (i: number) => alike.get(looks[i][0])!.length, mixed = (i: number) => (i * 7919) % looks.length;
     const order = looks.map((_, i) => i).sort((i, k) => equal(i) - equal(k) || mixed(i) - mixed(k)); // the rare ones first
-    for (const i of order) {
-      const [key, low] = looks[i];
-      if ((left -= equal(i)) < 0) break;
-      voted++;
-      for (const to of alike.get(key)!) {
-        const move: Point = [to[0] - low[0], to[1] - low[1]],
-          id = move.map((v) => cell(v, 0.01)).join();
-        if (!cells.has(id)) cells.set(id, { who: new Set(), moves: [] });
-        cells.get(id)!.who.add(i);
-        cells.get(id)!.moves.push(move);
+    let [left, voted] = [most, 0];
+    while (voted < order.length && (left -= equal(order[voted])) >= 0) voted++;
+    const each = (vote: (id: number | string, x: number, y: number, i: number) => void) => {
+      for (const i of order.slice(0, voted)) {
+        const [key, low] = looks[i];
+        for (const to of alike.get(key)!) {
+          const [x, y] = [to[0] - low[0], to[1] - low[1]];
+          vote(cellId(cell(x, 0.01), cell(y, 0.01)), x, y, i);
+        }
       }
-    }
-    const best = [...cells.values()].reduce((a, b) => (b.who.size > (a?.who.size ?? 0) ? b : a), undefined as { who: Set<number>; moves: Point[] } | undefined);
-    if (best) found.push({ sheet: { ...sheet, move: [0, 1].map((k) => middle(best.moves.map((m) => m[k]))) as Point }, votes: (best.who.size * looks.length) / voted });
+    };
+    // An entity votes once for a cell, and its votes come one after the other.
+    const cells = new Map<number | string, { id: number | string; votes: number; last: number }>();
+    each((id, x, y, i) => {
+      const at = cells.get(id);
+      if (!at) cells.set(id, { id, votes: 1, last: i });
+      else if (at.last !== i) [at.votes, at.last] = [at.votes + 1, i];
+    });
+    let best: { id: number | string; votes: number } | undefined;
+    for (const at of cells.values()) if (at.votes > (best?.votes ?? 0)) best = at;
+    if (!best) continue;
+    const { id: winner, votes } = best, across: number[] = [], up: number[] = [];
+    each((id, x, y) => {
+      if (id === winner) across.push(x), up.push(y);
+    });
+    found.push({ sheet: { ...sheet, move: [middle(across), middle(up)] }, votes: (votes * looks.length) / voted });
   }
   return found;
 }
@@ -85,7 +99,7 @@ function onSheet(old: Drawing, now: Drawing, read: (sheet: Sheet) => Drawing) {
   const total = Math.max(old.items.size, now.items.size),
     stayed = equals(old, now).old;
   if (total < fewest || stayed.size >= 0.8 * total) return undefined;
-  const list = candidates([...old.items.values()], [...now.items.values()]);
+  const list = candidates([...old.items.values()], [...now.items.values()], total / 2);
   const top = Math.max(0, ...list.map(({ votes }) => votes));
   const chosen = list.find(({ votes }) => votes >= (top === total ? top : 0.95 * top));
   if (!chosen || chosen.votes * 2 < total) return undefined;

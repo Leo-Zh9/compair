@@ -1085,6 +1085,7 @@ test("a drawing moved as a whole only when enough of it says so, and in the simp
   // A pattern looks the same when it is turned or mirrored. That is only said when it explains all, or clearly more.
   const pattern = [10, 30, 50, 70, 90].flatMap((x) => [10, 20, 30, 40, 50].map((y) => [x, y, 2]));
   assert.deepEqual(await run(lay(same, pattern), lay(far, pattern)), ["moved", 0]);
+  assert.deepEqual(await run(lay(same, pattern), lay(([x, y]) => [x + 4e5, y - 7e5], pattern)), ["moved", 0]);
   const [left, right, extra] = [[15, 25, 1], [85, 25, 1], [44, 26, 3]];
   assert.equal((await run(lay(same, [...pattern, left]), lay(far, [...pattern, right, extra])))[0], "moved");
   assert.equal((await run(lay(same, [...pattern, left]), lay(far, [...pattern, right])))[0].split(" and ")[0], "left to right");
