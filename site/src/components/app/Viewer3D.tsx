@@ -166,8 +166,8 @@ function buildModel(scene: Scene): Model {
     // face colors instead of expanding the entire revision a second time.
     const sequential = m.positions.length === m.index.length * 3 && m.index.every((v, i) => v === i);
     if (!sequential) g.setIndex(new BufferAttribute(m.index, 1));
-    g.computeVertexNormals();
-    if (flat) centerLine(g);
+    if (flat) centerLine(g); // in one plain color, which needs no normals
+    else g.computeVertexNormals();
     if (m.changedFaces) {
       const { geometry: flat, hot: mask } = markedGeometry(g, m);
       const region = new Box3(),

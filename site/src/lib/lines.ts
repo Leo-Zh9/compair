@@ -9,45 +9,53 @@ const RING = 7;
 // One geometry can have several lines. A new one starts where no triangle goes back to the point before.
 export function centerLine(geometry: BufferGeometry) {
   const { array, count } = geometry.getAttribute("position");
-  const points = Array.from({ length: count / RING }, (_, i) => {
-    const [a, b] = [0, 3].map((k) => new Vector2().fromArray(array, 3 * (RING * i + k)));
-    return a.add(b).divideScalar(2);
-  });
-  const center = new Float32Array(count * 4), index = geometry.index, starts = new Uint8Array(points.length).fill(index ? 1 : 0);
-  for (let t = 0; t < (index?.count ?? 0); t += 3) {
-    const rings = [0, 1, 2].map((k) => Math.floor(index!.getX(t + k) / RING)), last = Math.max(...rings);
-    if (Math.min(...rings) < last) starts[last] = 0;
+  const rings = count / RING, center = new Float32Array(count * 4), lines = new Float64Array(2 * rings);
+  const index = geometry.index?.array ?? [], starts = new Uint8Array(rings).fill(geometry.index ? 1 : 0), points = new Float64Array(2 * rings);
+  for (let i = 0; i < rings; i++) for (const k of [0, 1]) points[2 * i + k] = (array[3 * RING * i + k] + array[3 * (RING * i + 3) + k]) / 2;
+  for (let t = 0; t < index.length; t += 3) {
+    const a = Math.floor(index[t] / RING), b = Math.floor(index[t + 1] / RING), c = Math.floor(index[t + 2] / RING), last = Math.max(a, b, c);
+    if (Math.min(a, b, c) < last) starts[last] = 0;
   }
   starts[0] = 1;
-  for (let from = 0, to; from < points.length; from = to) {
+  for (let from = 0, to; from < rings; from = to) {
     to = from + 1;
-    while (to < points.length && !starts[to]) to++;
-    if (to > from + 1) center.set(edges(points.slice(from, to)), 4 * RING * from);
+    while (to < rings && !starts[to]) to++;
+    if (to > from + 1) edges(points, lines, from, to - 1, center);
   }
   geometry.userData.starts = starts;
   geometry.setAttribute("center", new BufferAttribute(center, 4));
 }
 
-function edges(points: Vector2[]) {
-  const lines = points.slice(1).map((p, i) => p.clone().sub(points[i]).normalize()),
-    last = lines.length - 1;
+// A layout can have a million points, so there is no object for each. All arrays have x and y in turn.
+const sides = Array.from({ length: RING }, (_, k) => Math.cos((2 * Math.PI * k) / (RING - 1)));
+function edges(points: Float64Array, lines: Float64Array, first: number, end: number, center: Float32Array) {
+  let known = -1; // a line with a direction
+  for (let i = end - 1; i >= first; i--) {
+    const x = points[2 * i + 2] - points[2 * i], y = points[2 * i + 3] - points[2 * i + 1], size = 1 / (Math.sqrt(x * x + y * y) || 1);
+    lines[2 * i] = x * size;
+    lines[2 * i + 1] = y * size;
+    if (x || y) known = i;
+  }
   // Far from the origin two points can fall together. They have the direction of the line before them.
-  lines.forEach((line, i) => line.lengthSq() || line.copy(lines[i - 1] ?? lines.find((l) => l.lengthSq()) ?? line.set(1, 0)));
-  const [start, end] = [points[0], points[last + 1]];
-  const closed = start.distanceTo(end) <= 1e-6 * Math.max(1, start.length());
-  const center = new Float32Array(points.length * RING * 4);
-  points.forEach((p, i) => {
-    const into = lines[i - 1] ?? lines[closed ? last : 0],
-      out = lines[i] ?? lines[closed ? 0 : last];
-    const along = into.clone().add(out).normalize();
-    if (!along.lengthSq()) along.copy(out); // a line that turns back on itself
-    const reach = 1 / Math.max(along.dot(out), 0.3); // a corner is wider than the lines that meet in it
-    for (let k = 0; k < RING; k++) {
-      const side = reach * Math.cos((2 * Math.PI * k) / (RING - 1));
-      center.set([p.x, p.y, -along.y * side, along.x * side], 4 * (RING * i + k));
+  for (let i = first; i < end; i++) {
+    if (lines[2 * i] || lines[2 * i + 1]) known = i;
+    else [lines[2 * i], lines[2 * i + 1]] = known < 0 ? [1, 0] : [lines[2 * known], lines[2 * known + 1]];
+  }
+  const closed = Math.hypot(points[2 * first] - points[2 * end], points[2 * first + 1] - points[2 * end + 1]) <= 1e-6 * Math.max(1, Math.hypot(points[2 * first], points[2 * first + 1]));
+  for (let i = first; i <= end; i++) {
+    const into = 2 * (i > first ? i - 1 : closed ? end - 1 : first), out = 2 * (i < end ? i : closed ? first : end - 1);
+    let x = lines[into] + lines[out], y = lines[into + 1] + lines[out + 1];
+    const size = 1 / (Math.sqrt(x * x + y * y) || 1);
+    [x, y] = x || y ? [x * size, y * size] : [lines[out], lines[out + 1]]; // a line that turns back on itself
+    const reach = 1 / Math.max(x * lines[out] + y * lines[out + 1], 0.3); // a corner is wider than the lines that meet in it
+    for (let k = 0, at = 4 * RING * i; k < RING; k++, at += 4) {
+      const side = reach * sides[k];
+      center[at] = points[2 * i];
+      center[at + 1] = points[2 * i + 1];
+      center[at + 2] = -y * side;
+      center[at + 3] = x * side;
     }
-  });
-  return center;
+  }
 }
 
 export const viewHeight = { value: 1 }; // of the canvas, in CSS pixels
