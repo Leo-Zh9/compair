@@ -69,7 +69,7 @@ export async function checkPageData() {
       assert.equal(data.isAccessibleForFree, true);
       assert.equal(data.license, SOURCE_URL + "/blob/main/LICENSE");
       assert.equal(data.description, description);
-      assert.match(document.body.textContent, /Compare 3D models, drawings and circuit boards in your browser/);
+      assert.match(document.body.textContent, /Compare 3D models, drawings and boards in your browser/);
       assert.match(document.body.textContent, /Free and open source/);
       const reviewLinks = [...document.querySelectorAll("a[href*='studio/'], a[href*='compare/']")].map(a => a.getAttribute("href"));
       assert.ok(reviewLinks.some(href => /studio\/\?files=1$/.test(href)), "homepage must link to the file picker");
