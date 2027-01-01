@@ -1,8 +1,8 @@
 // Which pins a sheet joins, by the rules of KiCad: wires meet at their ends, labels also lie on the middle of a wire, and
 // the same name is the same net. Places are compared in steps of 0.0001 mm, as in KiCad.
 import type { Point } from "./entities.ts";
-import type { Item } from "./kicad.ts";
-import type { Pin, Schematic } from "./schematic.ts";
+import type { Item } from "./kicad/kicad.ts";
+import type { Pin, Schematic } from "./kicad/schematic.ts";
 
 export type Net = { pins: Pin[]; names: { text: string; of: Item | Pin | string }[] }; // a name is of a label, of a power symbol or of the net itself
 export type Nets = { of: Map<Pin, Net>; at: (line: Item) => Net | undefined };

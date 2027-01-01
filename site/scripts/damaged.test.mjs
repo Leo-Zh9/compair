@@ -181,7 +181,7 @@ test("many comments in a row and very long ones do not hold a file up", () => {
   const run = spawnSync(process.execPath, ["--no-warnings", "--input-type=module", "-e", `
     import { strToU8, zipSync } from "fflate";
     import { compare } from ${at("../src/formats/compare.ts")};
-    import { damagedStep } from ${at("../src/formats/damagedStep.ts")};
+    import { damagedStep } from ${at("../src/formats/step/damagedStep.ts")};
     const step = (start, before) => damagedStep(strToU8("ISO-10303-21;" + start + "HEADER;ENDSEC;DATA;" + before + "#1=COLOUR_RGB(#77);ENDSEC;END-ISO-10303-21;"));
     const comment = "/* made by hand */ ", long = "/*" + "* made by hand ".repeat(700_000) + "*/";
     for (const many of [comment.repeat(60), comment.repeat(500_000), long]) console.log(step(many, "") === step("", many) && step(many, ""));

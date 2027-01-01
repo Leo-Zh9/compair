@@ -9,7 +9,7 @@ import {
   planStepSplit,
   stitchSplitResults,
   transformPositions,
-} from "../src/formats/stepSplit.ts";
+} from "../src/formats/step/stepSplit.ts";
 
 const require = createRequire(import.meta.url);
 let kernel;

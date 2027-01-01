@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import occt from "occt-import-js";
 import { compare } from "../src/formats/compare.ts";
-import { damagedStep } from "../src/formats/damagedStep.ts";
+import { damagedStep } from "../src/formats/step/damagedStep.ts";
 
 const sound = readFileSync(new URL("../../fixtures/controlled/c16_hole_shift/base.step", import.meta.url), "latin1");
 const bytes = (text) => new Uint8Array(Buffer.from(text, "latin1"));

@@ -39,6 +39,21 @@ class Guard(unittest.TestCase):
         self.blocked("Tests shrink", f("site/scripts/old.mjs", status="renamed", deletions=5,
                                        previous_filename="site/scripts/formats.test.mjs"))
 
+    def test_weakening_tests_in_the_folder_of_a_file_type(self):
+        folder = "site/src/formats/eagle/"
+        for name in (folder + "eagle.test.mjs", folder + "cases.mjs", folder + "check.mjs",
+                     "site/scripts/shared-cases.mjs", "site/scripts/known-types.mjs"):
+            self.ok(f(name, "-old wording\n+new wording", deletions=1))
+            self.blocked("deletes a test", f(name, status="removed", deletions=5))
+            self.blocked("renames a test file", f(folder + "old.mjs", status="renamed", previous_filename=name))
+            self.blocked("skips or narrows", f(name, "+test.skip('mirror', () => {})"))
+            self.blocked("fewer assertions", f(name, "-  assert.equal(a, 1);\n+  // checked elsewhere", deletions=1))
+            self.blocked("fewer test cases", f(name, "-test('mirror', () => {\n+run('mirror', () => {", deletions=1))
+            self.blocked("Tests shrink", f(name, "+ok()", deletions=9))
+        # The reader beside them is product code.
+        self.blocked("mentions test data", f(folder + "eagle.ts", "+if (name === 'motor_mount') return []"))
+        self.blocked("outside tests", f(folder + "eagle.ts", "+x", additions=601))
+
     def test_hiding_failures(self):
         self.blocked("silences an error", f("scripts/smoke.sh", "+make test || true"))
         self.blocked("silences an error", f("site/src/a.ts", "+  // @ts-ignore"))
