@@ -982,7 +982,7 @@ const onPage = (check) => inBrowser(SOFTWARE_3D, async (browser) => {
   });
   p.setDefaultTimeout(18000);
   await check(p, browser);
-  assert.deepEqual(errors, []);
+  assert.deepEqual(errors, [], "browser errors and requests to unknown sites");
 });
 const revisions = (folder) => ["base", "head"].map((side) => fileURLToPath(new URL(`../../fixtures/${folder}/${side}.step`, import.meta.url)));
 const readExport = async (p, name) => {
