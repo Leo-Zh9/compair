@@ -178,15 +178,15 @@ export type CompareOptions = {
   doubted?: Map<number, number>; // new parts by number, and how far a coarser reading put them from the old ones, in mm
 };
 
-const PATIENCE = 20_000; // ms that the first look may have taken for a second one
+const LOOKS = 30e6; // bytes of both files for a second look. Not a time: every computer has to give the same answer
 const finer: Partial<Record<PrecisionTier, PrecisionTier>> = { coarse: "high", standard: "high", high: "ultra" };
 
 // A curve is read only to within a certain distance, so a difference of that size can come from the reading. Before it
 // is reported, both files are read again more finely: then such a difference shrinks, and an edit keeps its size.
 export async function compare(...[base, head, reader, settings = defaults, progress = () => {}, second, options]: Parameters<typeof compareOnce>) {
-  const start = performance.now(), first = await compareOnce(base, head, reader, settings, progress, second, options);
+  const first = await compareOnce(base, head, reader, settings, progress, second, options);
   const { tessellationDeflectionMm: reach, precisionTier } = first.report.error_bounds ?? {}, tier = precisionTier && finer[precisionTier];
-  if (!reach || !tier || options?.preParsed || performance.now() - start > PATIENCE) return first;
+  if (!reach || !tier || options?.preParsed || base.bytes.length + head.bytes.length > LOOKS) return first;
   const doubted = new Map<number, number>();
   for (const { category, evidence, occ } of first.report.changes) {
     const mm = Number(evidence?.max_sample_mm);
