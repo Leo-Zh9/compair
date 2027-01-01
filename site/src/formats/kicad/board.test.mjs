@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { compare } from "../src/formats/compare.ts";
-import { changeRows } from "../src/lib/rows.ts";
-import { delta, modelShift, partName } from "../src/lib/review.ts";
+import { compare } from "../compare.ts";
+import { changeRows } from "../../lib/rows.ts";
+import { delta, modelShift, partName } from "../../lib/review.ts";
 
 const file = (text, name = "a.kicad_pcb") => ({ name, bytes: new TextEncoder().encode(text) });
 const nets = ["", "GND", "VCC", "Net-(R1-Pad2)"];

@@ -1,14 +1,14 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { compare } from "../src/formats/compare.ts";
-import { contents } from "../src/formats/contents.ts";
-import { Unsupported } from "../src/formats/unsupported.ts";
-import { dwgReader } from "./dwg-reader.mjs";
+import { compare } from "../compare.ts";
+import { contents } from "../contents.ts";
+import { Unsupported } from "../unsupported.ts";
+import { dwgReader } from "../../../scripts/dwg-reader.mjs";
 
 const noCad = async () => assert.fail("no CAD kernel needed for a drawing");
 const real = Object.assign(noCad.bind(), { dwg: dwgReader });
-const saved = (year) => ({ name: "title.dwg", bytes: new Uint8Array(readFileSync(new URL(`../../fixtures/dwg/attrib-${year}.dwg`, import.meta.url))) });
+const saved = (year) => ({ name: "title.dwg", bytes: new Uint8Array(readFileSync(new URL(`../../../../fixtures/dwg/attrib-${year}.dwg`, import.meta.url))) });
 const dxf = (...rows) => ["  0", "SECTION", "  2", "HEADER", "  9", "$INSUNITS", " 70", "     4", "  0", "ENDSEC", ...rows, "  0", "EOF", ""].join("\r\n");
 const section = (name, ...entities) => ["  0", "SECTION", "  2", name, ...entities.flat(), "  0", "ENDSEC"];
 // An entity as the library writes it: each code in three letters.

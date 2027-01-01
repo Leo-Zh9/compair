@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { inBrowser, root, SOFTWARE_3D } from "./browser.mjs";
+import { inBrowser, root, SOFTWARE_3D } from "../../../scripts/browser.mjs";
 
 const svg = (x) => `<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="60mm" viewBox="0 0 100 60"><g fill="none" stroke="red">
   <rect id="plate" x="5" y="5" width="90" height="50" rx="6"/><circle id="hole" cx="${x}" cy="30" r="8"/></g></svg>`;

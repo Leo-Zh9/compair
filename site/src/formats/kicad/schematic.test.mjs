@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { compare } from "../src/formats/compare.ts";
-import { changeRows } from "../src/lib/rows.ts";
-import { delta, partName } from "../src/lib/review.ts";
+import { compare } from "../compare.ts";
+import { changeRows } from "../../lib/rows.ts";
+import { delta, partName } from "../../lib/review.ts";
 
 const file = (text, name = "a.kicad_sch") => ({ name, bytes: new TextEncoder().encode(text) });
 let ids = 0;

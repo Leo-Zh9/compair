@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { IfcAPI } from "web-ifc";
-import { compare } from "../src/formats/compare.ts";
-import { model } from "../src/formats/model.ts";
+import { compare } from "../compare.ts";
+import { model } from "../model.ts";
 
 const reader = Object.assign(async () => assert.fail("no CAD kernel"), { ifc: async () => ({ api: new IfcAPI() }) });
 const id = (n) => String(n).padStart(22, "0");

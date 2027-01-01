@@ -1,9 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { BufferAttribute, BufferGeometry, Mesh, PerspectiveCamera, Raycaster, Vector2 } from "three";
-import { compare } from "../src/formats/compare.ts";
-import { Unsupported } from "../src/formats/unsupported.ts";
-import { centerLine, pickLine, viewHeight } from "../src/lib/lines.ts";
+import { compare } from "../compare.ts";
+import { Unsupported } from "../unsupported.ts";
+import { centerLine, pickLine, viewHeight } from "../../lib/lines.ts";
 
 const noCad = () => {
   throw new Error("Unexpected CAD reader");

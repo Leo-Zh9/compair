@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { compare } from "../src/formats/compare.ts";
-import { Unsupported } from "../src/formats/unsupported.ts";
+import { compare } from "../compare.ts";
+import { Unsupported } from "../unsupported.ts";
 
 const file = (text, name = "arm.xml") => ({ name, bytes: new TextEncoder().encode(text) });
 const noCad = () => assert.fail("MJCF needs no CAD kernel");

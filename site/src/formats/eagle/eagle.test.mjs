@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { compare } from "../src/formats/compare.ts";
-import { changeRows } from "../src/lib/rows.ts";
-import { delta, partName } from "../src/lib/review.ts";
+import { compare } from "../compare.ts";
+import { changeRows } from "../../lib/rows.ts";
+import { delta, partName } from "../../lib/review.ts";
 
 const bytes = (text) => (typeof text === "string" ? new TextEncoder().encode(text) : Uint8Array.from(text));
 async function found(type, a, b) {
@@ -28,6 +28,11 @@ const two = [part("R1", 10, 10), part("R2", 30, 10)], gnd = signal("GND", ["R1.1
 test("a board that was saved again has no changes", async () => {
   const again = board([...two].reverse(), [signal("N$1", ["R2.2", "R1.2"], wire(30, 12, 10, 12)), gnd]);
   assert.deepEqual(await rows("brd", board(two, [gnd, out]), again), []);
+});
+
+test("the names of the layers do not stay for the next comparison", async () => {
+  const pair = (name) => [board(two, [gnd, out], { named: [[1, name], ...layers.slice(1)] }), board(two, [signal("GND", ["R1.1", "R2.1"], wire(9, 10, 29, 10, { width: 0.4 }) + '<via x="20" y="10" extent="1-16" drill="0.3"/>'), out], { named: [[1, name], ...layers.slice(1)] })];
+  for (const name of ["Top", "Front"]) assert.deepEqual(await rows("brd", ...pair(name)), [`1 track on ${name}, GND · width (mm) | Property changed | 0.20 → 0.40`]);
 });
 
 test("each edit of a board is one change", async () => {

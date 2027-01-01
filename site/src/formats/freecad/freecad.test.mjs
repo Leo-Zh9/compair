@@ -2,9 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { strToU8 } from "fflate";
-import { compare } from "../src/formats/compare.ts";
-import { model } from "../src/formats/model.ts";
-import { at, file, fixture, links, shape } from "./freecad-file.mjs";
+import { compare } from "../compare.ts";
+import { model } from "../model.ts";
+import { at, file, fixture, links, shape } from "../../../scripts/freecad-file.mjs";
 
 const reader = createRequire(import.meta.url)("occt-import-js");
 const read = async (bytes) => model({ name: "a.FCStd", bytes }, "mm", reader);

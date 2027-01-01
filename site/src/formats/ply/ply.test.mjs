@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { compare } from "../src/formats/compare.ts";
+import { compare } from "../compare.ts";
 
 // A 20 x 10 x 5 mm block with an inward corner, as its polygons: the top is one face with six corners.
 const outline = [[0, 0], [20, 0], [20, 5], [10, 5], [10, 10], [0, 10]];

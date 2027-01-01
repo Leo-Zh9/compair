@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { compare } from "../src/formats/compare.ts";
-import { pairError } from "../src/lib/filePair.ts";
-import { delta, partName } from "../src/lib/review.ts";
-import { changeRows } from "../src/lib/rows.ts";
+import { compare } from "../compare.ts";
+import { pairError } from "../../lib/filePair.ts";
+import { delta, partName } from "../../lib/review.ts";
+import { changeRows } from "../../lib/rows.ts";
 
 // A layout from cells, each a name with its elements. Lengths are in nanometers, as they are in most files.
 const record = (type, format, data = Buffer.alloc(0)) => Buffer.concat([Buffer.from([(data.length + 4) >> 8, (data.length + 4) & 255, type, format]), data]);

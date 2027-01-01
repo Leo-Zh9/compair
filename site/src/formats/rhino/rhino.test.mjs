@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import rhino3dm from "rhino3dm";
-import { compare } from "../src/formats/compare.ts";
-import { model } from "../src/formats/model.ts";
+import { compare } from "../compare.ts";
+import { model } from "../model.ts";
 
 const r = await rhino3dm(), reader = Object.assign(async () => assert.fail("no CAD kernel"), { rhino: () => rhino3dm() });
 const v = (X, Y = 0, Z = 0) => ({ X, Y, Z }), shift = (x) => r.Transform.translation(v(x));
