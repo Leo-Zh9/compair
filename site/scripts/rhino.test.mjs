@@ -95,7 +95,7 @@ test("a solid that is broken inside is not called unchanged", async () => {
   const sum = first(whole).dataCRC(0), view = new DataView(whole.buffer, whole.byteOffset);
   let at = 32, broken;
   while (view.getUint32(at, true) !== 0x10000013) at += 12 + Number(view.getBigInt64(at + 4, true));
-  for (at += 60; !broken; at++) {
+  for (at += 60; !broken && at < whole.length; at++) {
     const bytes = whole.slice();
     bytes[at] ^= 1;
     const brep = first(bytes);
