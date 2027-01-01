@@ -44,8 +44,8 @@ Choose extensions around recurring review tasks. Preserve one comparison report 
 
 ## Adoption
 
-1. Try a precomputed public sample, then compare two supported revisions in the browser. No account is needed. Precomputed samples use the full geometry pipeline; local browser comparisons use an approximate mesh diff and can miss small edits or mirror changes.
-2. For a team already using GitHub, add one workflow file with full history and Git LFS enabled. The Action reads LFS objects from both revisions, runs on the GitHub Actions runner, posts a report on same-repository pull requests and attaches a structured JSON report to the run. CAD files are not uploaded to a server of the project. Start in report-only mode; an administrator can add a merge rule later.
+1. Try a precomputed public sample, then compare two supported revisions in the browser. No account is needed. Samples and your own files are compared in the same way: surfaces are sampled, which can miss small edits.
+2. For a team already using GitHub, add one workflow file with full history and Git LFS enabled. The Action reads LFS objects from both revisions, runs on the GitHub Actions runner, posts a report on same-repository pull requests and attaches a structured JSON report to the run. CAD files are not uploaded to a server of the project. Do not make it a required check.
 3. For other automation, use the Node command for Markdown reports, the Action JSON artifact, or the Go CLI for exact STEP checks and JSON/CSV reports. Exact CLI installation requires Go and Python geometry dependencies.
 
 The GitHub Action installs the exact STEP dependencies and builds the CLI on a runner. Non-STEP files also use the Node comparison engine. Measure repeated clean runs before advertising setup or execution times. A cold run still has dependency setup time; cache or prebuilt binaries can reduce it after usage data shows this matters.
@@ -56,4 +56,4 @@ The public sample view link preserves selection, visibility and view settings. I
 
 ## Release state
 
-The site is deployed at https://compair-cad.vercel.app/. The earlier v0.4.0 release covers STEP review, Git LFS and JSON artifacts. Main contains the multi-format implementation and the README pins a tested commit. A multi-format release and its Marketplace listing require separate publication. The v0.4.0 clean-run evidence remains at https://github.com/Leo-Zh9/compair/actions/runs/49982393396.
+The site is deployed at https://compair3d.vercel.app/. The earlier v0.4.0 release covers STEP review, Git LFS and JSON artifacts. Main contains the multi-format implementation and the README pins a tested commit. A multi-format release and its Marketplace listing require separate publication. The v0.4.0 clean-run evidence remains at https://github.com/Leo-Zh9/compair/actions/runs/49982393396.

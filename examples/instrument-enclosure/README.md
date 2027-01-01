@@ -10,7 +10,8 @@ housing dimensions and three front ventilation slots remain unchanged.
 
 These are the dimensions used in the generator. Browser comparisons estimate
 surface differences from mesh samples; they do not measure the connector
-opening width exactly. The exact STEP report is separate.
+opening width exactly. The `compair`
+command and the GitHub Action check the STEP files exactly.
 
 Regenerate the revision from this directory using Python 3.12 and CadQuery 2.7.0:
 

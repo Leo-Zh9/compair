@@ -1,20 +1,24 @@
 # Compair
 
-Compair shows what changed between two versions of a CAD file, in the browser or on a GitHub pull request.
+Compare two versions of a 3D model, drawing or circuit board in the browser, and review CAD changes on GitHub pull requests.
 
-[Open Studio](https://compair-cad.vercel.app/studio/?files=1) · [See a review on a pull request](https://github.com/Leo-Zh9/compair/pull/440#issuecomment-8148359895) · [Documentation](docs/README.md)
+[Open Studio](https://compair3d.vercel.app/studio/?files=1) · [See a review on a pull request](https://github.com/Leo-Zh9/compair/pull/440#issuecomment-8148359895) · [Documentation](docs/README.md)
 
-![two versions of a bionic hand in Compair: added parts are green, removed ones red and reshaped ones orange](docs/screenshots/review.png)
+![Two versions of a bionic hand in Compair. Added parts are green, removed ones red and reshaped ones orange](docs/screenshots/review.png)
 
 ## In the browser
 
-[Studio](https://compair-cad.vercel.app/studio/?files=1) compares a base model with up to four revisions, two URDF, Xacro, SDF, DXF, SVG, LightBurn, DWG, MuJoCo, KiCad, Eagle, Gerber or GDSII files, or the files of a public pull request. Check the units for STL, OBJ, PLY and BREP. To look around first, open a sample: Satellite Circuit, RC Race Car, Blade Server or Bionic Hand.
+[Studio](https://compair3d.vercel.app/studio/?files=1) compares a 3D model with up to four later versions, or two drawings, robots, boards or chip layouts. It also opens the files of a public pull request. STL, OBJ, PLY and BREP files do not say their unit, so choose it yourself. To look around first, open a sample: Satellite Circuit, RC Race Car, Blade Server or Bionic Hand.
 
-Files you open are not uploaded. A copied link never holds a file, but it can hold view settings, file fingerprints, version names you typed, a public pull request's repository and paths, and any issue or pull request you linked.
+Files you open are not uploaded. A copied link never holds a file. [What a link holds](https://compair3d.vercel.app/docs/#sharing)
+
+A file can have up to 100 MB, 5,000 parts and four million triangles. [More on limits](docs/formats.md#limits)
 
 ## On pull requests
 
-Add this workflow as `.github/workflows/cad-review.yml` in a pull request (no draft, those are skipped). The first comment says how many of your files can be reviewed. After that, a pull request that changes a CAD file gets one comment that lists what changed. Do not make it a required check.
+The check reviews STEP, IGES, BREP, STL, OBJ, 3MF, GLB, glTF, DAE, URDF, expanded Xacro and ASCII DXF files.
+
+Add this workflow as `.github/workflows/cad-review.yml` in a pull request that is not a draft. The first comment says how many of your files can be reviewed. After that, each pull request that changes one of them gets a comment that lists what changed. Do not make it a required check.
 
 <details>
 <summary>Show workflow</summary>
@@ -72,7 +76,12 @@ Add optional settings to the same `with:` block:
           stl-dir: prints
 ```
 
-STL and OBJ files are read as millimetres, unless you set `unit` to `cm`, `m` or `in`. With `stl-dir`, the job summary lists candidate prints by volume and surface area. Compare their surfaces to verify changes such as a moved hole. Pull requests from forks get only the job summary. In a private repository, runs use your Actions minutes. Lower `timeout-minutes` and `time-limit` to cap them. The [review guide](docs/github-review.md) has every setting.
+- **Units.** STL, OBJ, BREP and DXF files without a unit are read as millimetres, unless you set `unit` to `cm`, `m` or `in`.
+- **Prints.** With `stl-dir`, the job summary also lists the STL files in that folder that may belong to a changed STEP part.
+- **Forks.** Pull requests from forks get only the job summary.
+- **Cost.** In a private repository, runs use your Actions minutes. Lower `timeout-minutes` and `time-limit` to cap them.
+
+The [review guide](docs/github-review.md) has every setting.
 
 ## With a coding agent
 
@@ -86,30 +95,42 @@ To compare files instead, ask it to compare them and give it the same link. [AGE
 
 ## Formats
 
-| Files | What is compared |
-| --- | --- |
-| STEP | Shape, placement, assembly and quantities |
-| IGES, BREP, FreeCAD, STL, OBJ, PLY, 3MF, GLB, glTF, DAE | Shape and placement of parts or meshes |
-| Rhino 3DM (Beta) | Shape and placement of objects by the meshes saved in the file |
-| IFC (Beta) | Shape, placement, storey and properties of building objects |
-| URDF, expanded Xacro, Gazebo SDF, MuJoCo MJCF | Link and joint properties, not the meshes they refer to |
-| Basic ASCII DXF | Lines, circles, arcs, ellipses, splines, polylines and blocks |
-| AutoCAD DWG (Beta) | The same as DXF, in the formats of AutoCAD 2000 to 2018 |
-| SVG, LightBurn (Beta) | Outlines for laser cutting by layer and color, not cut settings. The Action reviews SVG only when `paths` names it |
-| Gerber, Excellon drill | Pads, tracks, areas, holes and slots of one layer of a circuit board. The Action reviews them only when `paths` names them |
-| KiCad boards (`.kicad_pcb`) | Footprints, pads, tracks, vias, zones, graphics, texts and the board outline |
-| KiCad schematics (`.kicad_sch`) | Symbols and their fields, labels, wires, and which pins are connected on the sheet |
-| Eagle boards (`.brd`) and schematics (`.sch`) | Parts, pads, tracks, vias, polygons, graphics and texts; symbols, labels, wires and the pins on each net, on all sheets |
-| GDSII chip layouts (`.gds`) | Shapes, paths, texts and placed cells, for each cell and layer |
+Studio reads all of these. The last column marks the ones that the workflow above reviews.
 
-**Beta** types are still being tested. Export SolidWorks, Fusion and Onshape designs as STEP. The [format guide](docs/formats.md) lists the limits.
+| Files | What is compared | On pull requests |
+| --- | --- | --- |
+| STEP | Shape, placement, assembly and quantities | Yes |
+| IGES, BREP, STL, OBJ, 3MF, GLB, glTF, DAE | Shape and placement of parts or meshes | Yes |
+| FreeCAD, PLY | Shape and placement of parts or meshes | |
+| Rhino 3DM (Beta) | Shape and placement of objects by the meshes saved in the file | |
+| IFC (Beta) | Shape, placement, storey and properties of building objects | |
+| URDF, expanded Xacro | Link and joint properties, not the meshes they refer to | Yes |
+| Gazebo SDF, MuJoCo MJCF | Link and joint properties, not the meshes they refer to | |
+| ASCII DXF | Lines, circles, arcs, ellipses, splines, polylines and blocks | Yes |
+| AutoCAD DWG (Beta) | The same as DXF, in the formats of AutoCAD 2000 to 2018 | |
+| SVG, LightBurn (Beta) | Outlines for laser cutting by layer and color, not cut settings | |
+| Gerber, Excellon drill | Pads, tracks, areas, holes and slots of one layer of a circuit board | |
+| KiCad boards (`.kicad_pcb`) | Footprints, pads, tracks, vias, zones, graphics, texts and the board outline | |
+| KiCad schematics (`.kicad_sch`) | Symbols and their fields, labels, wires, and which pins are connected on the sheet | |
+| Eagle boards (`.brd`) and schematics (`.sch`) | Parts, pads, tracks, vias, polygons, graphics and texts; symbols, labels, wires and the pins on each net, on all sheets | |
+| GDSII chip layouts (`.gds`) | Shapes, paths, texts and placed cells, for each cell and layer | |
 
-The Action compares STEP pairs with exact geometry checks. Other shapes, and all shapes in the browser, are sampled, which can miss small edits. A result can be inconclusive.
+**Beta** types are still being tested, so also check important results yourself. Export SolidWorks, Fusion and Onshape designs as STEP. The [format guide](docs/formats.md) lists the limits.
+
+The Action compares STEP pairs with exact geometry checks. Other shapes, and all shapes in the browser, are sampled, which can miss small edits. A result can be inconclusive. There are [reports on real files](results/real/README.md).
 
 ## Run locally
 
-Install the [`compair` command](docs/integrations/step-cli.md) for exact STEP comparisons in a terminal. To work on Compair, see the [development guide](docs/development.md). There are also [reports on real revisions](results/real/README.md) and [benchmarks](docs/benchmarks.md).
+Install the [`compair` command](docs/integrations/step-cli.md) for exact STEP comparisons in a terminal. It is tested on Linux x86-64 only.
+
+## Report a problem
+
+Something missed or wrong? See [how to report a comparison problem](docs/contributing.md#report-a-comparison-problem). To work on Compair, see the [development guide](docs/development.md).
+
+## What is counted
+
+The site counts page views and finished comparisons, without file names or contents. The Action and the command line tools send one word for each finished run. `DO_NOT_TRACK=1` turns that off for both.
 
 ## License
 
-The code is [MIT licensed](LICENSE). Sample CAD data keeps the license of its design, with source and attribution beside each sample. The browser loads occt-import-js and Open CASCADE (LGPL-2.1) as separate, unmodified files, for a DWG also dwgdxf (MIT) with acadrust (MPL-2.0), for Rhino files rhino3dm (MIT), and for IFC files web-ifc (MPL-2.0).
+The code is [MIT licensed](LICENSE). Sample CAD data keeps the license of its design, with source and attribution beside each sample. The hand in the picture is [OpenHand](https://github.com/AleksaHeler/OpenHand) by AleksaHeler (MIT). The browser loads these as separate files: occt-import-js and Open CASCADE (LGPL-2.1, unmodified), dwgdxf (MIT) with acadrust (MPL-2.0) for DWG, rhino3dm (MIT) for Rhino, and web-ifc (MPL-2.0) for IFC.

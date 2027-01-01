@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { count, POST, redis } from "../api/used.ts";
 import { SITE_URL } from "../src/lib/site.ts";
 
+const site = SITE_URL.slice(0, -1);
 const noon = Date.UTC(2026, 9, 5, 12);
 const MINUTE = 60_000;
 const chrome = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36";
@@ -11,7 +12,7 @@ let visitors = 0;
 // A header set to null is left out. Every request has an address of its own, unless it is given.
 function request(body = "sample", changed = {}) {
   const headers = {
-    origin: SITE_URL.slice(0, -1),
+    origin: site,
     "user-agent": chrome,
     "x-real-ip": `2001:db8::${(++visitors).toString(16)}`,
     "content-length": String(Buffer.byteLength(body)),
@@ -63,7 +64,7 @@ test("the Action and the command line count without a browser, and only they do"
   for (const kind of ["action", "command-line"]) {
     assert.deepEqual(await written(request(kind, tool)), [`2026-10-05 ${kind}`]);
     assert.deepEqual(await written(request(kind, { ...tool, "user-agent": "curl/8.7.1" })), [`2026-10-05 ${kind}`]);
-    for (const origin of [SITE_URL.slice(0, -1), "https://example.com", "null"])
+    for (const origin of [site, "https://example.com", "null"])
       assert.deepEqual(await written(request(kind, { origin })), [], "a web page is no tool");
   }
   let rows = 0;
@@ -91,10 +92,10 @@ test("a large body is not read, and a missing length is no reason to lose a coun
   }
 });
 
-test("only the site itself counts", async () => {
-  assert.equal((await written(request("sample", { origin: "https://leo-zh9.github.io" }))).length, 1, "the copy on GitHub Pages");
-  for (const origin of [null, "null", "", SITE_URL, "http://compair-cad.vercel.app", "https://compair-git-main-leo.vercel.app",
-    "https://compair-cad.vercel.app.evil.com", "https://compair-cad.vercel.app:8443", "http://localhost:3000"])
+test("only the site itself counts, at its present address and the one before", async () => {
+  for (const origin of [site, "https://compair-cad.vercel.app"]) assert.equal((await written(request("sample", { origin }))).length, 1);
+  for (const origin of [null, "null", "", SITE_URL, site.replace("https", "http"), "https://compair-git-main-leo.vercel.app",
+    "https://leo-zh9.github.io", site + ".evil.com", site + ":8443", "http://localhost:3000"])
     assert.deepEqual(await written(request("sample", { origin })), [], String(origin));
 });
 

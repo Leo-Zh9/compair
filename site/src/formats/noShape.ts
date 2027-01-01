@@ -1,4 +1,4 @@
-import { noShapes } from "./stepShapes.ts";
+import { noShapes } from "./step/stepShapes.ts";
 
 const nothing = (type: string, lines: boolean) =>
   `This ${type} file ${lines ? "holds only lines or points. Export the solid or surface body." : "has no shape. Export the part again."}`;

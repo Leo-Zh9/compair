@@ -19,6 +19,8 @@ PROTECTED = re.compile(
     r"|(.*/)?(package\.json|package-lock\.json|pnpm-lock\.yaml|\.npmrc|go\.mod|go\.sum|pyproject\.toml|requirements\.lock"
     r"|conftest\.py|pytest\.ini)$)")
 TEST = re.compile(r"^(site/scripts/([^/]+\.test|check-review)\.mjs|site/scripts/eval-fixtures\.ts|workers/geometry/tests/.+"
+                  # The tests of one file type are in its folder. What they share is in site/scripts.
+                  r"|site/src/formats/[^/]+/([^/]+\.test|cases|check)\.mjs|site/scripts/(shared-cases|known-types)\.mjs"
                   r"|services/api/.+_test\.go|\.github/actions/revision-report/test_[^/]+\.py)$")
 CODE = re.compile(r"\.(py|go|ts|tsx|js|jsx|mjs|cjs|sh|css|sql|ya?ml)$")
 SKIP = re.compile(r"\b(t|test|it|describe)\.(skip|only|todo)\b|\bt\.Skip|skipTest|\bpytest\.(mark\.)?(skip|xfail)|expectedFailure"

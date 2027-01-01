@@ -440,47 +440,57 @@ export function pairEqual(old: Entity[], now: Entity[], pairs: Pairs) {
 
 // Pair what is left by handle, and then by place. The entities apart are not to be paired.
 export function pairRest(old: Entity[], now: Entity[], pairs: Pairs, apart = new Set<Entity>()) {
-  // A handle explains an edit only where the unchanged entities around it kept theirs.
+  // A handle explains an edit only where the unchanged entities around it kept theirs, in both files.
   const byHandle = new Map(now.map((b) => [b.handle, b])),
     handles = new Set(old.map((a) => a.handle));
   const anyKept = [...pairs].some(([a, b]) => a.handle === b.handle);
-  const kept = old.map((a) => {
-    const b = pairs.get(a);
-    if (!b) return undefined;
-    if (a.handle === b.handle) return true;
-    // A new handle on an entity that was drawn again says nothing about the others.
-    return anyKept && !byHandle.has(a.handle) && !handles.has(b.handle) ? undefined : false;
-  });
-  const carry = (list: (boolean | undefined)[]) => {
-    let last: boolean | undefined;
-    return list.map((k) => (last = k ?? last));
+  const around = (list: Entity[], mate: (e: Entity) => Entity | undefined, gone: (e: Entity, other: Entity) => boolean) => {
+    const kept = list.map((e) => {
+      const other = mate(e);
+      if (!other) return undefined;
+      if (e.handle === other.handle) return true;
+      // A new handle on an entity that was drawn again says nothing about the others.
+      return anyKept && gone(e, other) ? undefined : false;
+    });
+    const carry = (one: (boolean | undefined)[]) => {
+      let last: boolean | undefined;
+      return one.map((k) => (last = k ?? last));
+    };
+    const before = carry(kept), after = carry([...kept].reverse()).reverse();
+    return new Map(list.map((e, i) => [e, { before: before[i], after: after[i] }]));
   };
-  const before = carry(kept),
-    after = carry([...kept].reverse()).reverse();
+  const [inOld, inNew] = [
+    around(old, (a) => pairs.get(a), (a, b) => !byHandle.has(a.handle) && !handles.has(b.handle)),
+    around(now, (b) => pairs.old(b), (b, a) => !byHandle.has(a.handle) && !handles.has(b.handle)),
+  ];
   const tail = (list: Entity[], done: (e: Entity) => boolean) => [...list].reverse().findIndex(done);
   const sameTail = tail(old, (a) => !!pairs.get(a)) === tail(now, (b) => !!pairs.old(b)) &&
     (pairs.size > 0 || old.length === now.length);
-  const open = () => pool(now.filter((b) => !pairs.old(b) && !apart.has(b)));
-  const added = open();
+  const open = () => pool(now.filter((b) => !pairs.old(b) && !apart.has(b))),
+    left = () => pool(old.filter((a) => !pairs.get(a) && !apart.has(a)));
+  const added = open(), missing = left();
   const edits: [Entity, Entity][] = [];
   const free = (a: Entity, b?: Entity) => a.named && b?.named && !pairs.get(a) && !pairs.old(b);
-  old.forEach((a, i) => {
+  old.forEach((a) => {
     const b = byHandle.get(a.handle);
     if (free(a, b)) return void edits.push([a, b!]);
     if (pairs.get(a) || !b || pairs.old(b) || apart.has(a) || apart.has(b) || a.shape.kind !== b.shape.kind) return;
-    if (before[i] === false || after[i] === false) return;
+    const sides = [inOld.get(a)!, inNew.get(b)!];
+    if (sides.some(({ before, after }) => before === false || after === false)) return;
     // Nothing after it kept its handle, and entities were added or removed there. The numbers may have shifted.
-    if (after[i] === undefined && !sameTail) {
-      const from = place(a),
-        moved = distance(from, place(b));
-      if (nearest(from, added, moved).best < moved) return;
+    if (sides.some(({ after }) => after === undefined) && !sameTail) {
+      const [from, to] = [place(a), place(b)],
+        moved = distance(from, to);
+      const other = nearest(from, added, moved).best < moved, rival = nearest(to, missing, moved).best < moved;
+      // A short move has a nearer one in one file also when its neighbour was added or removed.
+      if (moved <= Math.min(from.size, to.size) ? other && rival : other || rival) return;
     }
     edits.push([a, b]);
   });
   for (const [a, b] of edits) pairs.add(a, b);
 
   // Pair the rest only when each is clearly the nearest to the other and moved by no more than its size.
-  const removed = pool(old.filter((a) => !pairs.get(a) && !apart.has(a))),
+  const removed = left(),
     rest = open();
   for (const list of removed.values())
     for (const a of list) {

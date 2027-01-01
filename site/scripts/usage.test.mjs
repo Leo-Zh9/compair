@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { SITE_URL } from "../src/lib/site.ts";
 
-const site = "https://compair-cad.vercel.app";
+const site = SITE_URL.slice(0, -1);
 const names = ["window", "location", "navigator", "sessionStorage", "fetch", "Date"];
 const before = names.map((name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)]);
 let fresh = 0;
@@ -56,16 +57,12 @@ test("only the kind is sent", async () => {
 });
 
 test("nothing is counted at another address or for a script", async () => {
-  for (const href of ["http://localhost:3000/", "http://127.0.0.1:3000/", "https://leo-zh8.github.io/compair/",
-    "https://compair-git-main-leo.vercel.app/", "http://compair-cad.vercel.app/", "https://compair-cad.vercel.app.evil.com/",
-    "https://compair-cad.vercel.app:8443/"]) {
+  for (const href of ["http://localhost:3000/", "http://127.0.0.1:3000/", "https://leo-zh9.github.io/compair/",
+    "https://compair-git-main-leo.vercel.app/", site.replace("https", "http") + "/", site + ".evil.com/", site + ":8443/"]) {
     const page = await open({ href });
     page.used("sample", "a");
     assert.deepEqual(page.sent, [], href);
   }
-  const copy = await open({ href: "https://leo-zh9.github.io/compair/studio/" });
-  copy.used("own-files", "a");
-  assert.equal(copy.sent[0][0], site + "/api/used/", "the copy on GitHub Pages counts at the site");
   const page = await open({ webdriver: true, acted: false });
   page.used("sample", "a");
   page.act();

@@ -727,6 +727,20 @@ test("shifted DXF handles do not explain an edit", async () => {
     [center(31, "15, 30", "15, 31"), center(33, "85, 30", "85, 31")]);
 });
 
+test("DXF shapes are paired alike when the files are compared backwards", async () => {
+  const at = (handle, [type, ...codes]) => [type, 5, handle, ...codes];
+  const [first, second, third] = [0, 20, 40].map((y) => line(0, y, 60, y + 5));
+  // In the new file the numbers around the small line have shifted, in the old one they look kept.
+  const old = [at("1", first), at("2", line(80, 0, 99, 0)), at("3", second), at("4", third)];
+  const now = [at("1", first), at("3", second), at("5", third), at("2", line(140, 90, 140.2, 90.2)), at("4", line(200, 0, 200, 50))];
+  assert.deepEqual(await drawn(old, now), [["LINE 2", "removed"], ["LINE 2", "added"], ["LINE 4", "added"]]);
+  assert.deepEqual(await drawn(now, old), [["LINE 2", "removed"], ["LINE 4", "removed"], ["LINE 2", "added"]]);
+  // The last line grew, and the one after it was deleted.
+  const long = [...old, at("5", line(30, 50, 90, 50)), at("6", line(50, 55, 120, 55))], grown = [...old, at("5", line(30, 50, 130, 50))];
+  assert.deepEqual(await drawn(long, grown), [["LINE 5", "point 2 (mm)", "90, 50", "130, 50"], ["LINE 6", "removed"]]);
+  assert.deepEqual(await drawn(grown, long), [["LINE 5", "point 2 (mm)", "130, 50", "90, 50"], ["LINE 6", "added"]]);
+});
+
 test("DXF handles that were kept explain long moves", async () => {
   // Each hole lands close to where the next one was.
   assert.deepEqual(await drawn([plate[0], circle(10, 30), circle(30, 30), circle(50, 30)], [plate[0], circle(28, 30), circle(48, 30), circle(68, 30)]),
@@ -2565,6 +2579,46 @@ test("a DAE with surfaces the loader skips is refused by name", async () => {
   assert.deepEqual([...parts[0].positions], [0, 0, 0, 4, 0, 0, 4, 3, 0, 0, 0, 0, 4, 3, 0, 0, 3, 0]);
 });
 
+test("a DAE part keeps its name next to loose lines", async () => {
+  const dae = (name, lines, frame = "frame") => file("box.dae", `<COLLADA version="1.4.1"><asset><unit meter="0.001"/></asset><library_geometries><geometry id="g"><mesh>
+    <source id="p"><float_array id="a" count="12">0 0 0 9 0 0 0 9 0 9 9 0</float_array><technique_common><accessor source="#a" count="4" stride="3"/></technique_common></source>
+    <vertices id="v"><input semantic="POSITION" source="#p"/></vertices><triangles count="1"><input semantic="VERTEX" source="#v" offset="0"/><p>0 1 2</p></triangles>${lines}</mesh></geometry></library_geometries>
+    <library_visual_scenes><visual_scene id="s" name="Scene"><node id="f" name="${frame}"><node id="n" name="${name}"><instance_geometry url="#g"/></node></node></visual_scene></library_visual_scenes><scene><instance_visual_scene url="#s"/></scene></COLLADA>`);
+  const loose = '<lines count="1"><input semantic="VERTEX" source="#v" offset="0"/><p>1 3</p></lines>';
+  const { parts } = await model(dae("cover", loose), "mm", noCad);
+  assert.deepEqual(parts.map(({ name, node, path, unnamed }) => [name, node, path, unnamed]), [["cover", "cover", ["frame", "cover"], undefined]]);
+  for (const lines of [loose, ""]) {
+    const { changes } = (await compare(dae("cover", loose), dae("lid", lines), noCad)).report;
+    assert.deepEqual(changes.map((c) => [c.category, c.field, c.before, c.after]), [["metadata_changed", "name", "cover", "lid"]]);
+  }
+  // A node without a name does not take the one of its assembly.
+  assert.deepEqual((await compare(dae("", loose), dae("", loose, "chassis"), noCad)).report.changes, []);
+  // A copy of a node from the library has a name of its own.
+  const copy = (name) => file("box.dae", new TextDecoder().decode(dae("wheel", loose).bytes)
+    .replace(/<library_visual_scenes>.*?(<node id="n".*?<\/node>).*?<\/visual_scene>/s, `<library_nodes>$1</library_nodes><library_visual_scenes><visual_scene id="s"><node name="${name}"><instance_node url="#n"/></node></visual_scene>`));
+  assert.deepEqual((await compare(copy("left"), copy("front"), noCad)).report.changes.map((c) => [c.field, c.before, c.after]), [["name", "left", "front"]]);
+});
+
+test("a sheet with one corner lifted is an edit, also when a slight turn nearly explains it", async () => {
+  const obj = (corners, ...faces) => file("sheet.obj", [...corners.map((p) => "v " + p.join(" ")), ...faces.map((f) => "f " + f.join(" "))].join("\n"));
+  const rows = async (a, b) => (await compare(a, b, noCad)).report.changes.map((c) => [c.category, c.evidence.max_sample_mm?.toFixed(2)]);
+  const sheet = [[0, 0, 0], [100, 0, 0], [100, 100, 0], [0, 100, 0]], lifted = sheet.with(1, [100, 0, 5]);
+  for (const faces of [[[1, 2, 3], [1, 3, 4]], [[1, 2, 4], [2, 3, 4]], [[1, 2, 3]]])
+    for (const pair of [[sheet, lifted], [lifted, sheet]])
+      assert.deepEqual(await rows(...pair.map((corners) => obj(faces.length > 1 ? corners : corners.slice(0, 3), ...faces))), [["geometry_modified", "5.00"]]);
+  // A door that turned about its edge did turn.
+  const open = sheet.map(([x, y]) => [x * Math.cos(0.05), y, x * Math.sin(0.05)].map((v) => +v.toFixed(3)));
+  assert.deepEqual(await rows(obj(sheet, [1, 2, 3], [1, 3, 4]), obj(open, [1, 2, 3], [1, 3, 4])), [["position_modified", undefined]]);
+  // So did a round knob, though the corners of its rim land on each other.
+  const n = 72, ring = [0, 10].flatMap((z) => Array.from({ length: n }, (_, i) => [30 * Math.cos(2 * Math.PI * i / n), 30 * Math.sin(2 * Math.PI * i / n), z]));
+  const block = [10, 14].flatMap((z) => [[20, -2, z], [28, -2, z], [28, 2, z], [20, 2, z]]), k = (i) => 2 * n + i;
+  const walls = (from, count) => Array.from({ length: count }, (_, i) => [i, (i + 1) % count, count + (i + 1) % count, count + i].map((j) => from + j + 1));
+  const ends = (from, count) => [Array.from({ length: count }, (_, i) => from + count - i), Array.from({ length: count }, (_, i) => from + count + i + 1)];
+  const knob = (a) => obj([...ring, ...block].map(([x, y, z]) => [x * Math.cos(a) - y * Math.sin(a), x * Math.sin(a) + y * Math.cos(a), z].map((v) => +v.toFixed(2))),
+    ...walls(0, n), ...ends(0, n), ...walls(k(0), 4), ...ends(k(0), 4));
+  assert.deepEqual(await rows(knob(0), knob(Math.PI / 6)), [["position_modified", undefined]]);
+});
+
 test("an OBJ face with an inward corner keeps its shape", async () => {
   const outline = [[0, 0], [60, 0], [60, 10], [10, 10], [10, 40], [0, 40]];
   const area = ({ positions: p, index }) => {
@@ -2600,6 +2654,7 @@ test("an OBJ face with an inward corner keeps its shape", async () => {
   assert.equal(area(await read([[0, 0], [9, 0], [9, 9], [0, 9], [0, 0], [3, 3], [3, 6], [6, 6], [6, 3], [3, 3]])), 72);
   assert.equal(area(await read([[0, 0], [2, 0], [4, 0], [4, 4], [2, 1], [0, 4]])), 10);
   await assert.rejects(compare(file("bad.obj", "v 0 0 0\nv 4 0 0\nv 1 1 0\nv 0 4 0\nf 1 2 3 4 5\n"), triangle(), noCad), /Invalid vertices/);
+  await assert.rejects(compare(triangle(), file("far.obj", "v 0 0 0\nv 4 0 0\nv 0 1.5e32 0\nf 1 2 3\n"), noCad), /Invalid vertices/);
   // A convex face is still a fan from its first corner.
   assert.deepEqual([...(await read([[0, 0], [4, 0], [5, 3], [0, 2]])).positions], [0, 0, 0, 4, 0, 0, 5, 3, 0, 0, 0, 0, 5, 3, 0, 0, 2, 0]);
 });
@@ -2663,6 +2718,14 @@ test("glTF parts keep the names in the file and one node is one part", async () 
     const { parts } = await model(gltf([bracket, bolt(0, "a"), bolt(0.053, "b")], [6, 30], undefined, { scenes, scene }), "mm", noCad);
     assert.deepEqual(parts.map((p) => p.name), expected);
   }
+
+  // A file without a scene, or without nodes too, shows all that it has.
+  const without = { scene: undefined, scenes: undefined };
+  const names = async (nodes, more) => (await model(gltf(nodes, [36], undefined, { ...without, ...more }), "mm", noCad)).parts.map((p) => p.name);
+  assert.deepEqual(await names([{ name: "group", children: [1] }, bolt(0, "a"), bolt(0.053, "b")]), ["a", "b"]);
+  assert.deepEqual(await names([], { nodes: undefined }), ["screw", "bracket"]);
+  await assert.rejects(names([bolt(0, "a"), { name: "b", children: [2] }, { name: "c", children: [1] }]), /places its parts too many times/);
+  await assert.rejects(model(file("old.gltf", JSON.stringify({ asset: { version: "1.0" }, nodes: {}, meshes: {} })), "mm", noCad), /It holds glTF 1\.0/);
 });
 
 test("URDF defaults and the order of shapes are not changes", async () => {
@@ -2929,8 +2992,8 @@ test("the volume finds a sheet that got thicker, and says nothing about a flat o
 });
 
 test("a vertex that no triangle uses does not count", async () => {
-  // A triangle whose corners are the vertices that order names. The other vertices are 300 away.
-  const corners = [[0, 0, 0], [40, 0, 0], [0, 40, 0]], far = [300, 0, 0];
+  // A triangle whose corners are the vertices that order names. The other vertices are farther away than any part can be.
+  const corners = [[0, 0, 0], [40, 0, 0], [0, 40, 0]], far = [1e25, 0, 0];
   const vertices = (count, order) => Array.from({ length: count }, (_, i) => corners[order.indexOf(i)] ?? far);
   const threeMF = (count, order) => file("part.3mf", zipSync({ "3D/3dmodel.model": strToU8(
     `<model unit="millimeter"><resources><object id="1" name="part"><mesh><vertices>${vertices(count, order).map(([x, y, z]) =>

@@ -1,6 +1,6 @@
 # Geometry
 
-This guide describes the exact STEP engine of the `compair` command and the GitHub Action. The browser and the other formats in the Action use a separate sampled engine, described in the [format guide](formats.md). Its STEP splitting (`site/src/formats/stepSplit.ts`, `site/src/formats/stepPool.ts`) is based on the `be21b8c` benchmark, which also gave the memory estimate of `29 MiB` plus `30 MiB` for each additional worker. The exact engine never splits files.
+This guide describes the exact STEP engine of the `compair` command and the GitHub Action. The browser and the other formats in the Action use a separate sampled engine, described in the [format guide](formats.md).
 
 Kernel: Open CASCADE 8.0 through OCP (`cadquery-ocp-novtk==8.0.1.2.0`). FreeCAD 26.3 generates the fixtures and runs the independent interference check.
 
@@ -17,25 +17,25 @@ Read with the XDE reader (`STEPCAFControl_Reader`), names, colours and product m
 | colours | yes (surface, generic, curve, per label or shape) | no: often reassigned on export |
 | declared length unit | yes; geometry is normalised to mm | yes |
 | B-rep geometry, volume, area, centroid, inertia, bounding box, topology counts | yes | geometry yes; exact B-rep bytes only within one exporter and version |
-| native feature history, parametric constraints, materials, stable component ids | no | STEP does not carry them in the files I tested, and I do not assume them |
+| native feature history, parametric constraints, materials, stable component ids | no | STEP files normally do not carry them |
 
 Native SolidWorks, CATIA, Inventor or Fusion files are not read. External references (assemblies split across files) are not followed.
 
-Most damage to a file is found before the kernel reads it, and the file is then refused. The kernel leaves out what it cannot read, or crashes, and a part would then seem to be reshaped or removed. A file counts as damaged when its end is missing, when it holds zero bytes, when a shape or the assembly names an entity that is nowhere in the file, or when a part has lost the line that gives it a shape or a place. Damage that leaves a sound text, such as a changed digit or a whole part that is gone with everything about it, cannot be seen. The pull request comment then says which file it is, and the other files are still compared. When only other data is missing, such as a color, the files are compared and the report says that one is damaged. None of 6,784 sound STEP files was refused. The check takes about 1.5 s for 74 MB.
+Most damage to a file is found before the kernel reads it, and the file is then refused. The pull request comment says which file it is, and the other files are still compared. The kernel leaves out what it cannot read, or crashes, and a part would then seem to be reshaped or removed. A file counts as damaged when its end is missing, when it holds zero bytes, when a shape or the assembly names an entity that is nowhere in the file, or when a part has lost the line that gives it a shape or a place. Damage that leaves a sound text, such as a changed digit or a whole part that is gone with everything about it, cannot be seen. When only other data is missing, such as a color, the files are compared and the report says that one is damaged.
 
 ## Per-part properties
 
-Computed in the definition's own frame: volume, area, centroid, principal moments and axes, axis-aligned box and sorted dimensions, solid/shell/face/edge/vertex counts, a surface-type histogram, and a D2 shape distribution (32 quantiles of distances between 4,096 area-weighted surface samples, fixed seed). Volume and area use the default Gauss rule for analytic faces and adaptive integration (relative accuracy 1e-6) when any face is free-form. I added the adaptive rule because the default one gave a 0.9% volume error on a B-spline cylinder.
+Computed in the definition's own frame: volume, area, centroid, principal moments and axes, axis-aligned box and sorted dimensions, solid/shell/face/edge/vertex counts, a surface-type histogram, and a D2 shape distribution (32 quantiles of distances between 4,096 pairs of area-weighted surface samples, fixed seed). Volume and area use the default Gauss rule for analytic faces and adaptive integration (relative accuracy 1e-6) when any face is free-form. The default rule gives a 0.9% volume error on a B-spline cylinder.
 
 ## Meshes for the 3D view
 
-Each part is drawn with triangles that aim to stay within 0.1 mm of its surfaces. In 7 real revision pairs, 6 of 24,181 faces were further off, at most 0.6 mm. The kernel does not keep to that for some whole cones, such as countersinks. It draws them not at all or only in part, because of a rounding error in the file, or it draws triangles that cut across. Such a cone is drawn as a line that turns about an axis, with the same edges, so the mesh stays closed. This was needed in 8 of 13 real revision pairs.
+Each part is drawn with triangles that aim to stay within 0.1 mm of its surfaces. The kernel does not keep to that for some whole cones, such as countersinks. It draws them not at all or only in part, because of a rounding error in the file, or it draws triangles that cut across. Such a cone is drawn as a line that turns about an axis, with the same edges, so the mesh stays closed.
 
 A face that still covers less than 85% of its exact area, with more than 0.01 mm² missing, is counted as not drawn. The report names the part, the JSON lists it under `undrawn`, and the 3D view says so under the part. It is never listed as a change: the exact comparison uses the surfaces, not the triangles. The browser comparison has only triangles, so when just one revision has such a gap and the shapes differ, the part is inconclusive.
 
 ## Three identities
 
-- File bytes: SHA-256 of the uploaded file. Identical files are one artifact.
+- File bytes: SHA-256 of the file. Identical files are one artifact.
 - Kernel data: SHA-256 of the binary B-rep without triangulation. Equal hashes mean identical geometry; different hashes mean nothing, because two exports of the same part usually differ.
 - Geometric equivalence: decided by the layered check below.
 
@@ -44,7 +44,7 @@ A face that still covers less than 85% of its exact area, with more than 0.01 mm
 Result is `equivalent`, `different` or `inconclusive`, with the evidence.
 
 1. Identical kernel data → equivalent.
-2. Mass-property screen: if volume, area or any principal moment differs by more than 1e-3 relative → different. Equal mass properties are never treated as proof.
+2. Mass-property screen: if volume, area or any principal moment differs by more than 1e-3 relative → different. Equal mass properties are never treated as proof. A part without a closed solid that passes this screen is inconclusive.
 3. Alignment candidates: identity; the principal-axis frame with 4 proper sign flips. When two principal moments are nearly equal (square or round parts), those frames say nothing, and the flat faces say how the part can lie. The planes they lie in are the same however a file cuts them into faces, and a part that only moved takes its planes and its centre of mass along. The plane furthest from the centre of mass and the one furthest beside it are laid on every pair of planes of the other part that lies the same way, to within `plane_tol`. That gives every transform that can fit: 8 for a square plate, 24 for a cube. This list is used only when every face of both parts is a plane, cylinder, cone, sphere or torus, when neither file has rounded numbers (step 8), when two planes lie across each other, which round parts lack, and when at most `plane_turns` transforms fit. Otherwise oriented-bounding-box frames with every ordering of the tied axes are tried, and the list is not complete.
 4. Surface comparison, for each candidate, when face and edge counts agree: up to about 24 points inside every face of each part, measured to the other part. They come from the triangles of the face, or from its surface when the kernel draws none, as on some whole cones. The alignment is refined on the face centres unless it is already exact, and the best one is kept, because booleans on faces that miss each other by a millionth of a millimetre can run for minutes. A point more than `face_tol` away means the parts differ at this alignment, and the boolean is skipped. A point whose distance to the face it came from is not zero does not count. That happens on a face whose outline crosses itself.
 5. Boolean common for the alignments that are left: symmetric difference `V_a + V_b − 2·V_common`. Equivalent when it is below a skin tolerance (`lin_tol × mean area`) and step 4 passed. Inconclusive when step 4 could not run, for example because the counts differ.
@@ -107,7 +107,7 @@ Not named: parts with more than 1,000 faces, holes at the top of a dome, holes s
 | placement equality | 1e-3 mm, 1e-6 rad | same placement in a parent frame |
 | world-space equality | 1e-3 mm, 1e-5 rad | moves after alignment and registration |
 
-Every algorithm has a version in `workers/geometry/compair_geom/limits.py`; versions and tolerances are part of every cache key.
+Every algorithm of the worker has a version, in `limits.py` or `stl_match.py` in `workers/geometry/compair_geom/`. The versions are part of every cache key, so raise the version when a result can change.
 
 With a time limit (`-time-limit`, always set in the GitHub Action) a pair check that hangs is stopped from outside, because a kernel call cannot be interrupted. While others wait, a pair gets a quarter of the time left. Stopped pairs share what is left at the end, if that is more than they had. Pairs that still do not finish are inconclusive with `timed_out` in the evidence. This result is never cached. What changed, such as a new hole or a mirrored part, is looked for after every pair was tried once. Stopped pairs keep half of the time that is left then. Pairs that get their result later are looked at after that. A part without that says only that its shape changed.
 
@@ -121,56 +121,10 @@ Checks against independent answers (Benchmark C):
 - 13 designed cases with analytic volumes (face, edge and point contact, sub-tolerance gaps and overlaps, exact and press fits, containment, coincident solids): 13 correct.
 - The c14 gantry against FreeCAD's own `common` and `distToShape` on shapes built straight from the generator spec: 60 of 60 non-clear pairs agree on state and volume, no extra pairs either side. FreeCAD uses the same kernel, so this checks import, placement and classification, not Open CASCADE.
 
-## Limitations seen so far
+## Limitations
 
-- The first version rounded volumes to 6 significant figures in the worker's output, which failed the 1e-6 comparison it was checked against. Fixed; results now carry full precision.
 - Coincident-face booleans fail silently (see step 6). The same weakness could under-report the overlap of two parts that also share a coincident face.
 - A part turned about its axis of mass symmetry is reported as a spin, not a move. Whether its shape is symmetric about that axis (a hex head is not) is not checked. If it also moved, the turn about that axis is left out of the angle.
 - The smallest turn is searched for among the alignments of step 3. A part with a six-fold or similar symmetry that really turned can show a larger turn that fits as well.
-- Meshes are display artifacts (0.1 mm linear, 0.5 rad angular deflection). No analysis uses them except the D2 descriptor for match scoring.
-- Parsing limits: 200 MB per file, 20,000 definitions, 200,000 placements, 600 s CPU per parse, 4 GB address space on Linux (macOS does not enforce `RLIMIT_AS`).
-
-### Bounded verification of small mesh pairs
-
-The final (non-quick) browser mesh comparison follows its sampled surface check with bounded
-continuous verification when both corresponding parts have at most 256 triangles and the product
-of their triangle counts is at most 8,192. The pass projects near-coplanar target triangles onto
-the source triangle plane, conservatively subtracts their coverage, and subdivides remaining
-regions until a continuous distance bound settles the selected threshold. A point-to-surface
-distance is a lower witness; the distance function is 1-Lipschitz, and distance to one convex
-target triangle is bounded by its distances at the vertices of a source subtriangle. Verification
-runs in both directions. For a witnessed change the refinement goal is a bound interval no wider
-than one quarter of the selected tolerance, with an additional floating-point roundoff guard.
-
-The work cap is 60,000 refinement/coverage operations per part comparison and 240,000 per model
-comparison. Reaching a cap retains a conservative (possibly broad) upper bound, rather than claiming
-that a sampled fit is conclusive. Changes can include `surface_lower_mm`, `surface_upper_mm`,
-and `surface_refinement_complete` (0 or 1); `max_sample_mm` remains the measured witness,
-not a certified maximum. A bounded verification with an interval crossing the comparison
-threshold is reported as unverified. Larger pairs still rely on the existing sampled mesh
-comparison; the new bounds are not a universal guarantee. All such bounds concern the imported
-polygonal geometry and working numerical coordinates—not the accuracy of source tessellation or
-unit assumptions. The tests in `site/scripts/surface-coverage.test.mjs` cover both directions of square
-openings of 0.02, 0.1, 0.5 and 2 mm on a 200 mm sheet at a 0.001 mm threshold, equivalent
-retessellations and an exhausted work allowance.
-
-### Rectilinear planar openings on larger meshes
-
-For non-quick pairs beyond the small-mesh bounded pass, a rectilinear planar pass
-(`site/src/formats/planarRectangles.ts`) checks pairs with at most `planarFaceLimit = 10,000`
-combined triangles against a comparison-wide budget of `planarFaces = 40,000` (deducted for every
-attempted eligible pair, even when the proof declines). Both meshes must lie in the exact same
-axis-aligned plane and cancel to at most 8 disjoint axis-aligned residual rectangles (32 perimeter
-edges) after merging collinear T-junction subdivisions. No snapping or approximate edge welding is
-performed.
-
-Verified changes include `surface_planar: 1` alongside `surface_lower_mm`, `surface_upper_mm`,
-and `surface_refinement_complete`, and localized change cuts receive only the exact residual
-rectangle perimeter edges on the covering side. As with `obj`, `stl`, and `3mf`, `dae`, `gltf`,
-and `glb` pairs skip facet reinterpretation when `surface_planar === 1` and
-`surface_lower_mm > tolerance`. Ambiguous multiplicity (such as doubled versus
-single layers sharing the same footprint) cannot be settled tightly: the proof retains
-`lower = 0`, `upper = radius + pad`, and `surface_refinement_complete = 0`, reporting the region as
-unverified rather than as a fit. Non-coplanar, non-axis-aligned, non-rectilinear, disconnected,
-degenerate, non-finite, or over-budget pairs decline and fall back to the existing sampled
-comparison.
+- Meshes are display artifacts (0.1 mm linear, 0.5 rad angular deflection). The D2 descriptor and the sample points of steps 4 and 6 come from them. Distances are measured to the exact surfaces.
+- Parsing limits: 200 MiB per file, 20,000 definitions and 200,000 placements. There is no limit of time unless you set `-time-limit`, and none of memory. The GitHub Action sets both.

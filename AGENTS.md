@@ -7,7 +7,7 @@ Compair shows what changed between two versions of a CAD file. Pick the entry po
 | Review CAD changes on pull requests ("add Compair to my repo") | [GitHub Action](#add-the-github-action) |
 | Compare two STEP files or commits with exact geometry checks | [`compair` CLI](#compare-step-files-locally) |
 | Compare other formats on this machine | [`review.mjs`](#compare-other-files-locally) |
-| Let a person look at two files | Give them <https://compair-cad.vercel.app/studio/?files=1> (files stay on their device; there is no upload API) |
+| Let a person look at two files | Give them <https://compair3d.vercel.app/studio/?files=1> (files stay on their device; there is no upload API) |
 
 ## Add the GitHub Action
 
