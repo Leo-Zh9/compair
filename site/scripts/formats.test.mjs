@@ -1455,6 +1455,17 @@ test("DXF lines as short as the tolerance are found again in another order, and 
   for (const more of [0, 1e-6]) assert.deepEqual(await drawn([outline(1, ...corners)], [outline(1, corners[0], corners[1], [100 + more, 0], ...corners.slice(2))]), []);
 });
 
+test("a DXF outline with two corners within the tolerance is the same from every first corner", async () => {
+  const place = corners.map(([x, y]) => [x + 113.5, y + 13.7]);
+  for (const [plain, last] of [[corners, [0, 0.00005]], [corners, [0.0001, 0.0001]], [place, [113.4999, 13.7]]]) {
+    const ring = (n) => [outline(1, ...shift([...plain, last], n))];
+    for (let n = 1; n < 5; n++) assert.deepEqual(await drawn(ring(0), ring(n)), []);
+    for (let n = 0; n < 5; n++) assert.deepEqual(await drawn([outline(1, ...plain)], ring(n)), []);
+  }
+  // An arc with its ends that close to each other is nearly a circle, and no corner.
+  assert.equal((await drawn([bent(1, ...corners)], [bent(1, [0, 0, 2e5], [0, 0.00005], ...corners.slice(1))])).length, 1);
+});
+
 test("a DXF number that differs by 0.0001 mm is the same, whatever the computer makes of the difference", async () => {
   for (const x of [0.3, 113.5]) assert.deepEqual(await drawn([...plate, line(x, 5, 50, 5)], [...plate, line(+(x - 0.0001).toFixed(4), 5, 50, 5)]), []);
   for (const x of [0.3, 113.5]) assert.equal((await drawn([...plate, line(x, 5, 50, 5)], [...plate, line(+(x - 0.00011).toFixed(5), 5, 50, 5)])).length, 1);
