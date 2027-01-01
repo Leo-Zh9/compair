@@ -105,6 +105,11 @@ export const collapse = async (p) => { // the inspector covers a phone after the
   await inspector.getByRole("button", { name: "Collapse inspector", exact: true }).click();
   await inspector.waitFor({ state: "detached" });
 };
+/** The inspector is over the view after the window became small. It takes the focus a moment after it is there. */
+export const drawer = (p) => p.waitForFunction(() => {
+  const first = [...document.querySelectorAll('.studio-panel[role="dialog"] button:enabled')].find((button) => button.checkVisibility());
+  return first && first === document.activeElement;
+});
 export const textFile = (name, text) => ({ name, mimeType: "text/plain", buffer: Buffer.from(text) });
 /** Shows only one group of changes. */
 export const onlyGroup = async (p, name) => {

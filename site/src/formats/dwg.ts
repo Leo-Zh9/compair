@@ -3,6 +3,7 @@
 import { refuseBinary } from "./drawing.ts";
 import type { Input, Reader } from "./model.ts";
 import { ext } from "./settings.ts";
+import { checkText } from "./damaged.ts";
 import { drawingText } from "./text.ts";
 import { Damaged, unreadable, Unsupported } from "./unsupported.ts";
 
@@ -75,5 +76,5 @@ export function inDwg(message: string) {
 export async function sourceText({ name, bytes }: Input, reader: Reader) {
   if (ext(name) === "dwg") return dwgText(bytes, reader.dwg);
   refuseBinary(bytes);
-  return drawingText(bytes);
+  return checkText(drawingText(bytes), "DXF");
 }

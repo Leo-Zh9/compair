@@ -123,6 +123,40 @@ test("a glTF with less data than it announces is refused", async () => {
   }
 });
 
+// A cone with its tip at zero, which is there once for each triangle as many programs write it, and the same with one tip
+const ring = (n, k) => [5 * Math.cos(2 * Math.PI * k / n), 5 * Math.sin(2 * Math.PI * k / n), 9];
+const cone = (n, tips = n) => ({
+  corners: [...Array(tips).fill([0, 0, 0]), ...Array.from({ length: n }, (_, k) => ring(n, k)), [0, 0, 9]],
+  faces: Array.from({ length: n }, (_, k) => [[k % tips, tips + (k + 1) % n, tips + k], [tips + n, tips + k, tips + (k + 1) % n]]).flat(),
+});
+const glb = ({ corners, faces }) => {
+  const points = Buffer.from(Float32Array.from(corners.flat()).buffer), order = Buffer.from(Uint32Array.from(faces.flat()).buffer), least = (f) => [0, 1, 2].map((i) => f(...corners.map((c) => c[i])));
+  const json = JSON.stringify({ asset: { version: "2.0" }, scenes: [{ nodes: [0] }], nodes: [{ mesh: 0 }], meshes: [{ primitives: [{ attributes: { POSITION: 0 }, indices: 1 }] }],
+    accessors: [{ bufferView: 0, componentType: 5126, count: corners.length, type: "VEC3", min: least(Math.min).map(Math.fround), max: least(Math.max).map(Math.fround) }, { bufferView: 1, componentType: 5125, count: 3 * faces.length, type: "SCALAR" }],
+    bufferViews: [{ buffer: 0, byteLength: points.length }, { buffer: 0, byteOffset: points.length, byteLength: order.length }], buffers: [{ byteLength: points.length + order.length }] });
+  const text = Buffer.from(json.padEnd(4 * Math.ceil(json.length / 4))), word = (...n) => Buffer.from(Uint32Array.from(n).buffer), body = points.length + order.length;
+  return { bytes: new Uint8Array(Buffer.concat([word(0x46546c67, 2, 28 + text.length + body, text.length, 0x4e4f534a), text, word(body, 0x4e4942), points, order])), start: 28 + text.length, order: 28 + text.length + points.length };
+};
+const ply = ({ corners, faces }) => new Uint8Array(Buffer.concat([
+  Buffer.from(`ply\nformat binary_little_endian 1.0\nelement vertex ${corners.length}\nproperty float x\nproperty float y\nproperty float z\nelement face ${faces.length}\nproperty list uchar int vertex_indices\nend_header\n`),
+  Buffer.from(Float32Array.from(corners.flat()).buffer), ...faces.map((f) => Buffer.concat([Buffer.from([3]), Buffer.from(Int32Array.from(f).buffer)]))]));
+
+test("corners at zero are no damage, and a hole in a GLB or PLY is", async () => {
+  const sound = cone(32), { bytes, start, order } = glb(sound), count = (read) => read.parts[0].index.length / 3;
+  assert.equal(count(await read("cone.glb", bytes)), 64);
+  assert.equal(count(await read("cone.ply", ply(sound))), 64);
+  const blank = (from) => bytes.slice().fill(0, from, from + 128);
+  await assert.rejects(read("cone.glb", blank(start + 12 * 32)), damaged("GLB")); // the corner that reaches farthest
+  await assert.rejects(read("cone.glb", blank(order + 128)), damaged("GLB"));
+  assert.equal(count(await read("cone.glb", glb({ ...sound, faces: [...sound.faces, ...Array(20).fill([0, 0, 0])] }).bytes)), 84); // empty triangles at the end
+  const grid = { corners: [], faces: [] }; // 9 x 9 corners that the faces share
+  for (let i = 0; i < 81; i++) grid.corners.push([1 + i % 9, 1 + Math.floor(i / 9), 5]);
+  for (let i = 0; i < 72; i++) if (i % 9 < 8) grid.faces.push([i, i + 1, i + 10], [i, i + 10, i + 9]);
+  assert.equal(count(await read("grid.ply", ply(grid))), 128);
+  grid.corners.fill([0, 0, 0], 28, 35);
+  await assert.rejects(read("grid.ply", ply(grid)), { message: "This PLY file is cut off or damaged. Download or export it again." });
+});
+
 test("a zero byte in a 3MF or a URDF is refused", async () => {
   const xml = '<model unit="millimeter"><resources><object id="1" name="tip"><mesh><vertices><vertex x="0" y="0" z="0"/><vertex x="1" y="0" z="0"/><vertex x="0" y="1" z="0"/></vertices><triangles><triangle v1="0" v2="1" v3="2"/></triangles></mesh></object></resources><build><item objectid="1"/></build></model>';
   const print = (text) => file("tip.3mf", zipSync({ "3D/3dmodel.model": strToU8(text) }, { level: 0 }));

@@ -80,10 +80,10 @@ export function ply(bytes: Uint8Array, scale: number): Parsed {
   if (of("tristrips")?.count) throw new Unsupported("Export the PLY with triangles. Its strips cannot be read.");
   if (!of("face")?.count || !list) throw new Unsupported("This PLY file holds only points. Export the surface as a mesh.");
   if (!["x", "y", "z"].every((axis) => of("vertex")?.properties.some(({ name, count }) => name === axis && !count))) throw damaged();
-  let corners = new Float64Array(), colored = false;
+  let corners = new Float64Array(), uses = new Uint32Array(), colored = false;
   const positions: number[] = [];
   for (const { name, count, properties } of elements) {
-    if (name === "vertex") corners = new Float64Array(3 * Math.min(count, bytes.length));
+    if (name === "vertex") corners = new Float64Array(3 * Math.min(count, bytes.length)), uses = new Uint32Array(corners.length / 3);
     colored ||= properties.some((p) => /^(?:red|green|blue|diffuse_red|texcoord|texture_[uv]|[uvst])$/.test(p.name));
     for (let i = 0; i < count; i++, row()) for (const p of properties) {
       const length = p.count ? next(p.count) : 1, axis = name === "vertex" && !p.count ? "xyz".indexOf(p.name) : -1;
@@ -98,6 +98,7 @@ export function ply(bytes: Uint8Array, scale: number): Parsed {
       }
       if (face.length < 3) continue;
       if (!face.every((v) => Number.isInteger(v) && v >= 0 && 3 * v < corners.length)) throw damaged();
+      for (const v of face) uses[v]++;
       const fan = new Float64Array(9 * (face.length - 2));
       for (let k = 0; k + 2 < face.length; k++)
         [face[0], face[k + 1], face[k + 2]].forEach((v, c) => fan.set(corners.subarray(3 * v, 3 * v + 3), 9 * k + 3 * c));
@@ -107,6 +108,11 @@ export function ply(bytes: Uint8Array, scale: number): Parsed {
     }
   }
   if (!done()) throw damaged();
+  // The middle of a round face can be there once for each of its triangles. Corners at zero that more faces share were lost.
+  for (let i = 0, run = 0, shared = 0; i < uses.length; i++) {
+    if (corners[3 * i] || corners[3 * i + 1] || corners[3 * i + 2]) run = shared = 0;
+    else if (run++, (shared += uses[i]) > 3 * run && run >= 6) throw damaged();
+  }
   const index = Uint32Array.from({ length: positions.length / 3 }, (_, i) => i);
   return {
     parts: [{ name: "Mesh", node: "Mesh", unnamed: true, path: ["Mesh"], positions: compact(Float64Array.from(positions)), index }],
