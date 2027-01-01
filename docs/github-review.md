@@ -6,7 +6,7 @@ The [CAD review run](https://github.com/Leo-Zh9/compair/actions/runs/52282904886
 
 ## Preview a pull request
 
-Open [New comparison](https://compair-cad.vercel.app/studio/?files=1), choose **Pull request**, and paste a public GitHub PR link. Studio lists supported modified or renamed pairs from the first 300 changed files. Additions and deletions stay in GitHub’s **Files changed** tab. Studio downloads only the selected pair and reads STL, OBJ, PLY and BREP in millimetres.
+Open [New comparison](https://compair3d.vercel.app/studio/?files=1), choose **Pull request**, and paste a public GitHub PR link. Studio lists supported modified or renamed pairs from the first 300 changed files. Additions and deletions stay in GitHub’s **Files changed** tab. Studio downloads only the selected pair and reads STL, OBJ, PLY and BREP in millimetres.
 
 A shared preview pins the files and commits. For lists longer than three pairs, the link includes only the selected pair. Open the PR again to retrieve the current list. Links posted by the Action open the pairs included in the link.
 
@@ -26,7 +26,7 @@ Private repositories use **Compare local files** instead. In the comment, open t
 
 ## Choose what appears on the pull request
 
-On the [homepage](https://compair-cad.vercel.app/), open **GitHub setup** and choose a comment style. Add the downloaded file as `.github/workflows/cad-review.yml` in a pull request. The first comment [appears there](#the-first-comment). You can also edit the Action’s `with` section directly.
+On the [homepage](https://compair3d.vercel.app/), open **GitHub setup** and choose a comment style. Add the downloaded file as `.github/workflows/cad-review.yml` in a pull request. The first comment [appears there](#the-first-comment). You can also edit the Action’s `with` section directly.
 
 | Style | Input | Pull request |
 | --- | --- | --- |
@@ -135,7 +135,7 @@ env:
 
 By default GitHub posts as `github-actions[bot]`. To use a distinct name and logo, install a GitHub App you own. Existing comments keep their original author. After switching identities the new app posts its own comment and updates it on later pushes.
 
-1. [Register a private GitHub App](https://github.com/settings/apps/new?name=Compair%20CAD%20Review&description=Review%20CAD%20changes%20on%20pull%20requests.&url=https%3A%2F%2Fcompair-cad.vercel.app%2F&public=false&webhook_active=false&pull_requests=write). Choose an available name. Leave webhooks off. Grant **Pull requests** read and write access. GitHub includes read-only metadata access.
+1. [Register a private GitHub App](https://github.com/settings/apps/new?name=Compair%20CAD%20Review&description=Review%20CAD%20changes%20on%20pull%20requests.&url=https%3A%2F%2Fcompair3d.vercel.app%2F&public=false&webhook_active=false&pull_requests=write). Choose an available name. Leave webhooks off. Grant **Pull requests** read and write access. GitHub includes read-only metadata access.
 2. Upload a square logo in the app settings. Install the app on the target repository only.
 3. Under repository **Settings → Secrets and variables → Actions**, store the PEM private key as the secret `COMPAIR_APP_PRIVATE_KEY`. Save the app's Client ID as the variable `COMPAIR_APP_CLIENT_ID` after the key is in place. Never commit the key.
 4. Copy the **Authenticate the review app** step and the `app-slug` and `github-token` inputs from [the workflow of this repository](../.github/workflows/cad-report.yml). The official GitHub action creates a short-lived installation token scoped to the current repository and revokes it at job completion.

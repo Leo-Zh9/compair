@@ -8,7 +8,7 @@ import subprocess
 import tempfile
 import unittest
 
-from render_comment import NAME, code, describe, preview_links, render, render_setup
+from render_comment import NAME, SITE, code, describe, preview_links, render, render_setup
 import result_file
 
 
@@ -78,7 +78,7 @@ class CommentTest(unittest.TestCase):
         # The page asks for both numbers. A push has no pull request.
         for numbers in (dict(run="1"), dict(pr="6"), dict(pr="0", run="1")):
             body = render(data, "standard", None, **numbers, **args)
-            self.assertNotIn("compair-cad.vercel.app/compare", body)
+            self.assertNotIn(SITE + "compare", body)
             self.assertIn(f"[`arm.step`](https://github.com/owner/repo/blob/{'b' * 40}/arm.step)", body)
         # One name that the page refuses must not take the link from the other files.
         data["files"][0].update(basePath="\ufffd.step", headPath="\ufffd.step")
@@ -265,7 +265,7 @@ class CommentTest(unittest.TestCase):
         data.update(baseCommit="a" * 40, headCommit="b" * 40)
         args = dict(repo="https://github.com/owner/repo", public=True, pr="6", run="1")
         body = render(data, "standard", "url", **args)
-        links = re.findall(r"https://compair-cad\.vercel\.app/studio/[^ )]+", body)
+        links = re.findall(re.escape(SITE) + r"studio/[^ )]+", body)
         self.assertEqual(len(links), 7)
         self.assertEqual(parse_qs(urlparse(links[0]).fragment)["new"], ["0.stp", "1.stp", "2.stp"])
         for i, link in enumerate(links[1:]):
@@ -290,7 +290,7 @@ class CommentTest(unittest.TestCase):
         # One more character in each path, until the third and then the second file no longer fits.
         for length in range(200, 420):
             long = [dict(item, basePath="x" * length, headPath="x" * length) for item in data["files"]]
-            for link in re.findall(r"https://compair-cad\.vercel\.app/studio/[^ )]+", render({**data, "files": long}, "brief", "url", **args)):
+            for link in re.findall(re.escape(SITE) + r"studio/[^ )]+", render({**data, "files": long}, "brief", "url", **args)):
                 self.assertIn("&total=6", link)
                 self.assertLessEqual(len(link + "&index=2"), 1800)
         brief = render(data, "brief", "url", **args)

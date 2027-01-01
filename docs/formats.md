@@ -1,6 +1,6 @@
 # Compare engineering files
 
-Open [Compare files](https://compair-cad.vercel.app/studio/?files=1) and choose the old and new revisions. Check the units on each side. Select a change to frame it, then wipe between revisions. The browser reads files locally. Export the report as Markdown or JSON. **Share** also gives a view link for teammates who have the same files. That link holds no file names and no geometry, only a fingerprint of each file (SHA-256), the units, the surface threshold, the CAD precision, the view and an issue that you linked. Whoever has it can check whether a file they already own is the same one.
+Open [Compare files](https://compair3d.vercel.app/studio/?files=1) and choose the old and new revisions. Check the units on each side. Select a change to frame it, then wipe between revisions. The browser reads files locally. Export the report as Markdown or JSON. **Share** also gives a view link for teammates who have the same files. That link holds no file names and no geometry, only a fingerprint of each file (SHA-256), the units, the surface threshold, the CAD precision, the view and an issue that you linked. Whoever has it can check whether a file they already own is the same one.
 
 This guide describes `main`. The [workflow in the README](../README.md) pins an older commit, which reads STEP, IGES, BREP, STL, OBJ, 3MF, GLB, glTF, DAE, URDF, Xacro and DXF.
 
@@ -207,7 +207,7 @@ A layout can have 4 million elements and cells nested 200 deep. A file that defi
 
 ## Robotics
 
-Open [Compare files](https://compair-cad.vercel.app/studio/?files=1) and choose two robot descriptions, such as [arm-v1.urdf](../site/public/examples/arm-v1.urdf) and [arm-v2.urdf](../site/public/examples/arm-v2.urdf). Select a mass or a joint limit to inspect its old and new values. The preview shows zero joint angles. It draws primitives, markers and connectors. External geometry appears schematically. Simulation plugins and materials are excluded. Plugins, transmissions, sensors and other elements that are not compared are counted, and the report says when they differ between the files.
+Open [Compare files](https://compair3d.vercel.app/studio/?files=1) and choose two robot descriptions, such as [arm-v1.urdf](../site/public/examples/arm-v1.urdf) and [arm-v2.urdf](../site/public/examples/arm-v2.urdf). Select a mass or a joint limit to inspect its old and new values. The preview shows zero joint angles. It draws primitives, markers and connectors. External geometry appears schematically. Simulation plugins and materials are excluded. Plugins, transmissions, sensors and other elements that are not compared are counted, and the report says when they differ between the files.
 
 Expand macros in a trusted ROS workspace before review. Xacro, includes and expressions from a pull request are never executed. Do the same with the includes of an SDF or a MuJoCo model. The `compile` tool comes with MuJoCo.
 

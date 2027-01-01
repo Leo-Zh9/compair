@@ -31,5 +31,5 @@ VERSION = "1"
 # "on" lets anybody store pieces within the limits. Reading and deleting work either way.
 UPLOADS = "off"
 SIGNIN = "off"
-ORIGINS = "https://compair-cad.vercel.app"
+ORIGINS = "https://compair3d.vercel.app"
 GITHUB_CLIENT_ID = ""
