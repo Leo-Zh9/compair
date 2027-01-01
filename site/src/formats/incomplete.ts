@@ -25,16 +25,58 @@ function wrongLines(text: string) {
   return false;
 }
 
-// A word in a BREP file that is no number, name of a list, kind of shape or continuity (3CN), and a corner without
-// its tolerance and three coordinates. The kernel can run on without end from there.
-const stray = /(?<!\S)(?!(?:[-+ie]?\d+|-?\d+(?:\.\d*)?(?:[eE][-+]?\d+)?|\*(?=[ \t\r]*\n)|Locations|Curve2ds|Curves|Polygon3D|PolygonOnTriangulations|Surfaces|Triangulations|TShapes|Ve|Ed|Wi|Fa|Sh|So|CS|Co|(?:\d+|(?<=^4[ \t]+))(?:C[0-3N]|G[12]))(?!\S))\S/m;
-const corner = /^Ve\s*\n(?![ \t]*\S+[ \t\r]*\n[ \t]*\S+[ \t]+\S+[ \t]+\S+[ \t\r]*$)/m;
+// A word in the lists of a BREP file that is no number, name of a list or start of a line for an edge of a stored mesh
+// (p 0.1 1). The kernel can run on without end from there.
+const largest = String.raw`1\.7976931348623(?:2|15[0-7]?)[eE]\+?308`; // stands for a curve without an end
+// A longer number without a point has lost it. The kernel would count the turns of a circle up to it.
+const number = String.raw`-?(?:(?:\d+\.\d*|\d{1,13})(?:[eE](?:-\d{1,3}|\+?[0-2]?\d{1,2}))?|${largest})(?!\S)`;
+const stray = new RegExp(String.raw`(?<!\S)(?!(?:${number}|Locations|Curve2ds|Curves|Polygon3D|PolygonOnTriangulations|Surfaces|Triangulations|(?<=^[ \t]*)p(?=[ \t]+\S+[ \t]+[01](?!\S)))(?!\S))\S`, "m");
 
-// A BREP file ends with its shapes, after their number. The last line names the shape that holds the others.
+// The shapes stand after the lists, each with all its numbers up to a star. The kernel can also run on without end
+// where one is missing, too many or too large. n is any number, i a whole one, and c how smoothly two faces meet.
+const part = (source: string) => new RegExp(source.replace(/ n/g, "\\s+" + number).replace(/ i/g, "\\s+\\d{1,9}(?!\\S)").replace(/ c/g, "\\s*(?:C[0-3N]|G[12])(?!\\S)").replace(/ /g, "\\s+"), "y");
+const edge = (corners: string) => part(`(?: 1 i i n n| 2 i i i n n${corners}| 3 i \\d{1,9} c i i n n${corners}| 4 c i i i i| 5 i i| 6 i i i| 7 i i i i){1,99}`);
+const edges = edge(""), edges2 = edge(" n n n n"); // version 2 adds where an edge begins and ends on its face
+const kinds: [RegExp, (two: boolean) => RegExp, RegExp][] = [ // the first numbers, those for each use of it, and the end
+  [part(" Ve n n n n"), () => places, part(" n 0(?!\\S)")], [part(" Ed n i i i"), (two) => (two ? edges2 : edges), part(" 0(?!\\S)")],
+  [part(" Fa i n i i(?: 2 i)?"), () => never, part("")], [part(" (?:Wi|Sh|So|CS|Co)(?!\\S)"), () => never, part("")],
+];
+// A place is twelve numbers, or a chain of places that were there before, each with its power, up to a 0.
+const matrix = part(" 1 n n n n n n n n n n n n"), chain = part(" 2(?!\\S)"), link = part("(?: [1-9]\\d{0,8} -?\\d{1,9}(?!\\S)){1,99}"), last = part(" 0(?!\\S)");
+const places = part("(?: n 1 i i| n 2 i i i| n 3 n i i){1,99}"), never = /(?!)/y;
+const curves = part(" Curve2ds \\d+(?!\\S)"), flags = part(" [01]{7}(?!\\S)"), parts = part("(?: [-+ie]\\d{1,9} i){1,99}"), star = part(" \\*(?!\\S)"), whole = part(" [-+ie]\\d{1,9} i");
+
+// A BREP file ends with its shapes, after their number. The last line names the shape that holds the others. The edges
+// of a stored mesh are announced too.
 function endOfBrep(text: string) {
-  const [, announced, shapes = ""] = /^TShapes (\d+)\s*$([^]*)/m.exec(text) ?? [];
-  const count = shapes.match(/^(?:Ve|Ed|Wi|Fa|Sh|So|CS|Co)\s*$/gm)?.length;
-  return count === +announced && !corner.test(shapes) && !stray.test(text.slice(text.search(/^Locations\s/m), text.lastIndexOf("*"))) && /\*\s+[-+ie]\d+ \d+[^*]*$/.test(shapes) ? text.lastIndexOf("*") : -1;
+  const start = /^TShapes (\d+)(?=\s)/m.exec(text), placed = /^Locations (\d+)(?=\s)/m.exec(text), two = /^CASCADE Topology V2/m.test(text);
+  const stored = /^PolygonOnTriangulations (\d+)/m.exec(text)?.[1] ?? 0;
+  if (!start || !placed || text.match(/^[ \t]*p\s/gm)?.length !== (+stored || undefined) || stray.test(text.slice(placed.index, start.index))) return -1;
+  let at = placed.index + placed[0].length;
+  const take = (wanted: RegExp) => {
+    wanted.lastIndex = at;
+    const found = wanted.test(text);
+    if (found) at = wanted.lastIndex;
+    return found;
+  };
+  for (let n = +placed[1]; n > 0; n--) {
+    if (take(matrix)) continue;
+    if (!take(chain)) return -1;
+    while (take(link));
+    if (!take(last)) return -1;
+  }
+  if (!take(curves)) return -1;
+  at = start.index + start[0].length;
+  for (let n = +start[1]; n > 0; n--) {
+    const kind = kinds.find(([first]) => take(first));
+    if (!kind) return -1;
+    while (take(kind[1](two)));
+    if (!take(kind[2]) || !take(flags)) return -1;
+    while (take(parts));
+    if (!take(star)) return -1;
+  }
+  const end = at;
+  return +start[1] && take(whole) ? end : -1;
 }
 
 const begins: Record<string, RegExp> = {

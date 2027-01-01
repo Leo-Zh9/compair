@@ -1,5 +1,5 @@
 import { maxTriangles, standardBytes } from "./limits.ts";
-import { LoadingManager, Matrix4, Vector3, type Object3D } from "three";
+import { LoadingManager, Matrix4, Mesh, Vector3, type Object3D } from "three";
 import { SaxesParser } from "saxes";
 import { OBJLoader } from "three/examples/jsm/loaders/OBJLoader.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
@@ -275,6 +275,19 @@ async function ifcModel(file: Input, { ifc: start, limit }: Reader) {
   return result;
 }
 
+// A glTF can leave out the scene, and even the nodes, when it only holds shapes for other files. Then all its nodes are
+// shown, or its meshes.
+function withScene(file: any) {
+  if (file.scenes || !/^2\./.test(file.asset?.version)) return file; // what another version leaves out is not known
+  if (!file.nodes?.length) file.nodes = (file.meshes ?? []).map((_: object, mesh: number) => ({ mesh }));
+  const inside = new Set(file.nodes.flatMap(({ children = [] }: { children?: number[] }) => children));
+  const all: number[] = [...file.nodes.keys()], roots = all.filter((node) => !inside.has(node)), reached = new Set(roots);
+  for (const node of reached) for (const child of file.nodes[node]?.children ?? []) reached.add(child);
+  // Nodes that hold each other have no root. They are damage, which is seen in a scene.
+  file.scenes = [{ nodes: [...roots, ...all.filter((node) => !reached.has(node))] }];
+  return file;
+}
+
 export async function model(
   { name, bytes }: Input,
   unit: Unit,
@@ -373,6 +386,14 @@ export async function model(
       // The loader stands a Z-up model upright, as glTF and OBJ files are written.
       if (asWritten) scene.quaternion.identity();
       const { parts, unmeasured } = fromScene(scene, 1000, undefined, undefined, textured ? undefined : materials);
+      const names: string[] = [];
+      scene.traverse((o) => void (o instanceof Mesh && names.push(o.userData.beside ? o.parent!.name : "")));
+      parts.forEach((p, i) => {
+        if (!names[i]) return;
+        p.name = p.node = names[i];
+        p.path.pop();
+        delete p.unnamed;
+      });
       if (!parts.length) say(noShape(type, bytes, text));
       return { parts, warning, unmeasured };
     }
@@ -385,6 +406,7 @@ export async function model(
       const length = type === "glb" ? new DataView(data).getUint32(12, true) : 0;
       const json = JSON.parse(decoder.decode(type === "glb" ? new Uint8Array(data, 20, length) : data));
       if (/^1\./.test(json.asset?.version)) throw older();
+      withScene(json);
       // A file can also use one without listing it. That is not valid, but it is no reason to skip it.
       const extensions: string[] = [...(json.extensionsUsed ?? []), ...(json.extensionsRequired ?? []),
         ...[json, ...(json.nodes ?? [])].flatMap((o) => Object.keys(o.extensions ?? {}))];
@@ -416,7 +438,7 @@ export async function model(
       const loader = new GLTFLoader(manager);
       // The loader reads every scene, but keeps the nodes of the last one only. Leave it the one to show.
       loader.register(({ json: file }) => {
-        if (file.scenes) file.scenes = [file.scenes[selected]];
+        withScene(file).scenes = [file.scenes[selected]];
         file.scene = 0;
         // Only the shape is needed. Without materials no image is decoded or fetched.
         for (const mesh of file.meshes ?? []) for (const primitive of mesh.primitives) delete primitive.material;
