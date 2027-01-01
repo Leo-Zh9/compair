@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { test } from "node:test";
 import { strToU8, zipSync } from "fflate";
 import { compare } from "../src/formats/compare.ts";
@@ -123,6 +124,40 @@ test("a glTF with less data than it announces is refused", async () => {
   }
 });
 
+// A cone with its tip at zero, which is there once for each triangle as many programs write it, and the same with one tip
+const ring = (n, k) => [5 * Math.cos(2 * Math.PI * k / n), 5 * Math.sin(2 * Math.PI * k / n), 9];
+const cone = (n, tips = n) => ({
+  corners: [...Array(tips).fill([0, 0, 0]), ...Array.from({ length: n }, (_, k) => ring(n, k)), [0, 0, 9]],
+  faces: Array.from({ length: n }, (_, k) => [[k % tips, tips + (k + 1) % n, tips + k], [tips + n, tips + k, tips + (k + 1) % n]]).flat(),
+});
+const glb = ({ corners, faces }) => {
+  const points = Buffer.from(Float32Array.from(corners.flat()).buffer), order = Buffer.from(Uint32Array.from(faces.flat()).buffer), least = (f) => [0, 1, 2].map((i) => f(...corners.map((c) => c[i])));
+  const json = JSON.stringify({ asset: { version: "2.0" }, scenes: [{ nodes: [0] }], nodes: [{ mesh: 0 }], meshes: [{ primitives: [{ attributes: { POSITION: 0 }, indices: 1 }] }],
+    accessors: [{ bufferView: 0, componentType: 5126, count: corners.length, type: "VEC3", min: least(Math.min).map(Math.fround), max: least(Math.max).map(Math.fround) }, { bufferView: 1, componentType: 5125, count: 3 * faces.length, type: "SCALAR" }],
+    bufferViews: [{ buffer: 0, byteLength: points.length }, { buffer: 0, byteOffset: points.length, byteLength: order.length }], buffers: [{ byteLength: points.length + order.length }] });
+  const text = Buffer.from(json.padEnd(4 * Math.ceil(json.length / 4))), word = (...n) => Buffer.from(Uint32Array.from(n).buffer), body = points.length + order.length;
+  return { bytes: new Uint8Array(Buffer.concat([word(0x46546c67, 2, 28 + text.length + body, text.length, 0x4e4f534a), text, word(body, 0x4e4942), points, order])), start: 28 + text.length, order: 28 + text.length + points.length };
+};
+const ply = ({ corners, faces }) => new Uint8Array(Buffer.concat([
+  Buffer.from(`ply\nformat binary_little_endian 1.0\nelement vertex ${corners.length}\nproperty float x\nproperty float y\nproperty float z\nelement face ${faces.length}\nproperty list uchar int vertex_indices\nend_header\n`),
+  Buffer.from(Float32Array.from(corners.flat()).buffer), ...faces.map((f) => Buffer.concat([Buffer.from([3]), Buffer.from(Int32Array.from(f).buffer)]))]));
+
+test("corners at zero are no damage, and a hole in a GLB or PLY is", async () => {
+  const sound = cone(32), { bytes, start, order } = glb(sound), count = (read) => read.parts[0].index.length / 3;
+  assert.equal(count(await read("cone.glb", bytes)), 64);
+  assert.equal(count(await read("cone.ply", ply(sound))), 64);
+  const blank = (from) => bytes.slice().fill(0, from, from + 128);
+  await assert.rejects(read("cone.glb", blank(start + 12 * 32)), damaged("GLB")); // the corner that reaches farthest
+  await assert.rejects(read("cone.glb", blank(order + 128)), damaged("GLB"));
+  assert.equal(count(await read("cone.glb", glb({ ...sound, faces: [...sound.faces, ...Array(20).fill([0, 0, 0])] }).bytes)), 84); // empty triangles at the end
+  const grid = { corners: [], faces: [] }; // 9 x 9 corners that the faces share
+  for (let i = 0; i < 81; i++) grid.corners.push([1 + i % 9, 1 + Math.floor(i / 9), 5]);
+  for (let i = 0; i < 72; i++) if (i % 9 < 8) grid.faces.push([i, i + 1, i + 10], [i, i + 10, i + 9]);
+  assert.equal(count(await read("grid.ply", ply(grid))), 128);
+  grid.corners.fill([0, 0, 0], 28, 35);
+  await assert.rejects(read("grid.ply", ply(grid)), { message: "This PLY file is cut off or damaged. Download or export it again." });
+});
+
 test("a zero byte in a 3MF or a URDF is refused", async () => {
   const xml = '<model unit="millimeter"><resources><object id="1" name="tip"><mesh><vertices><vertex x="0" y="0" z="0"/><vertex x="1" y="0" z="0"/><vertex x="0" y="1" z="0"/></vertices><triangles><triangle v1="0" v2="1" v3="2"/></triangles></mesh></object></resources><build><item objectid="1"/></build></model>';
   const print = (text) => file("tip.3mf", zipSync({ "3D/3dmodel.model": strToU8(text) }, { level: 0 }));
@@ -138,4 +173,34 @@ test("a number of a robot with a letter in it is refused, and not read as a hexa
   const arm = (size) => file("arm.urdf", `<robot name="r"><link name="a"><visual><geometry><box size="${size}"/></geometry></visual></link></robot>`);
   assert.deepEqual((await compare(arm("1 2e-3 .5"), arm("1 0.002 0.5"))).report.changes, []);
   await assert.rejects(compare(arm("1 0.003 0.5"), arm("1 0x003 0.5")), /Missing or invalid numeric value/);
+});
+
+test("many comments in a row and very long ones do not hold a file up", () => {
+  // In a process of its own, as a pattern that hangs cannot be stopped from inside.
+  const at = (path) => JSON.stringify(new URL(path, import.meta.url).href);
+  const run = spawnSync(process.execPath, ["--no-warnings", "--input-type=module", "-e", `
+    import { strToU8, zipSync } from "fflate";
+    import { compare } from ${at("../src/formats/compare.ts")};
+    import { damagedStep } from ${at("../src/formats/step/damagedStep.ts")};
+    const step = (start, before) => damagedStep(strToU8("ISO-10303-21;" + start + "HEADER;ENDSEC;DATA;" + before + "#1=COLOUR_RGB(#77);ENDSEC;END-ISO-10303-21;"));
+    const comment = "/* made by hand */ ", long = "/*" + "* made by hand ".repeat(700_000) + "*/";
+    for (const many of [comment.repeat(60), comment.repeat(500_000), long]) console.log(step(many, "") === step("", many) && step(many, ""));
+    const part = (prefix) => ({ name: "a.3mf", bytes: zipSync({ "3D/3dmodel.model": strToU8("<!-- made by hand -->".repeat(60) + "<" + prefix + 'model unit="millimeter"></' + prefix + "model>") }) });
+    for (const prefix of ["", "m:"]) await compare(part(prefix), part(prefix), () => {}).catch((error) => console.log(error.message));`],
+  { encoding: "utf8", timeout: 5000, cwd: new URL("..", import.meta.url) });
+  assert.equal(run.error, undefined);
+  const said = run.stdout.trim().split("\n");
+  for (const text of said.slice(0, 3)) assert.match(text, /^At least one STEP file is damaged\. Data such as a color or a property is missing/, run.stderr);
+  assert.equal(said.length, 5, run.stdout);
+});
+
+test("a list of points with one that cannot be read does not hold an SVG up", () => {
+  const run = spawnSync(process.execPath, ["--no-warnings", "--input-type=module", "-e", `
+    import { numbersOf } from ${JSON.stringify(new URL("../src/formats/svgPath.ts", import.meta.url).href)};
+    console.log(numbersOf("0.5,0.25 1.5.5-2e1 ", "point").join());
+    for (const end of ["NaN,NaN", "1.5px"]) try { numbersOf("0.5,0.25 ".repeat(5000) + end, "point"); } catch (error) { console.log(error.message); }`],
+  { encoding: "utf8", timeout: 5000 });
+  assert.equal(run.error, undefined);
+  const refused = "Invalid SVG. A point cannot be read. Export the drawing again.";
+  assert.deepEqual(run.stdout.trim().split("\n"), ["0.5,0.25,1.5,0.5,-20", refused, refused], run.stderr);
 });

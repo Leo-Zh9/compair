@@ -36,6 +36,13 @@ function counted(bytes: Uint8Array) {
   if (!text.startsWith("3D Geometry File Format ")) throw damaged();
   const wide = +text.slice(24) >= 50, head = wide ? 12 : 8;
   const size = (at: number) => view.getUint32(at, true) >>> 31 ? 0 : wide ? Number(view.getBigInt64(at + 4, true)) : view.getInt32(at + 4, true);
+  // The parts of a record, and those of the class in it.
+  const inside = (from: number, end: number) => {
+    for (let at = from; at + head <= end; at += head + size(at)) { // a checksum of 4 bytes can follow the last one
+      if (size(at) < 0 || at + head + size(at) > end) throw damaged();
+      if (view.getUint32(at, true) === 0x27ffa) inside(at + head, at + head + size(at));
+    }
+  };
   let objects = 0;
   try {
     for (let at = 32; ;) {
@@ -45,7 +52,9 @@ function counted(bytes: Uint8Array) {
       if (code >>> 16 === 0x1000) // a table
         for (let i = at + head; i < end; i += head + size(i)) {
           if (size(i) < 0 || i + head + size(i) > end) throw damaged(); // openNURBS can take a minute over this
-          if ([0x20008070, 0x20008060].includes(view.getUint32(i, true))) objects++; // objects and lights
+          const record = view.getUint32(i, true);
+          if ([0x20008070, 0x20008060].includes(record)) objects++; // objects and lights
+          if ([0x20008070, 0x20008060, 0x20008050, 0x20008040, 0x20008076].includes(record)) inside(i + head, i + head + size(i)); // and layers, materials and blocks
         }
       at = end;
     }
@@ -91,7 +100,7 @@ function shapeOf(r: RhinoModule, geometry: GeometryBase): Shape {
   // The box of a whole Brep can come from its mesh.
   const boxes = (faces.length ? faces : [geometry]).map((g) => g.getBoundingBox(false));
   const box = [Math.min, Math.max].map((most, i) => ["X", "Y", "Z"].map((k) => most(...boxes.map((b) => b[i ? "Max" : "Min"][k as "X"]))));
-  const shape = (mesh: Shape["mesh"]): Shape => ({ key: [geometry.dataCRC(0), ...box.flat()].join(), box, mesh, exact: true });
+  const shape = (mesh: Shape["mesh"]): Shape => ({ key: [geometry.dataCRC(0), geometry.isValid, ...box.flat()].join(), box, mesh, exact: true }); // the sum can be the same for a solid that is broken inside
   switch (type) {
     case T.Mesh: return { ...shape(() => joined([geometry as Mesh])), exact: undefined };
     case T.SubD: return shape(() => smooth(r, geometry as SubD));

@@ -35,6 +35,7 @@ import { areaOf } from "./spread.ts";
 import { changedHoles } from "./step/holes.ts";
 import { exactFaces, solidsOf, untouched } from "./step/solids.ts";
 import { CLOSE, surfaces, type Closeness } from "./surface.ts";
+import { checkText } from "./damaged.ts";
 import { drawingText, kicadText, xmlText } from "./text.ts";
 import { laidOut, tellSheet, type Sheet } from "./sheet.ts";
 import { sameDecimals, type Fewer } from "./fewer.ts";
@@ -45,6 +46,8 @@ import type { Change } from "../types.ts";
 
 const sameBytes = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((byte, i) => byte === b[i]);
 const reads = (name: string) => ext(name).replace("stp", "step").replace("igs", "iges");
+
+const far = (v: number) => Math.abs(v) > 1e18; // in mm, far beyond the last planet: damaged bytes
 
 export function check(parsed: Parsed, name: string) {
   if (parsed.disabledItems && !parsed.parts.length) return;
@@ -62,7 +65,7 @@ export function check(parsed: Parsed, name: string) {
       positions.length % 3 ||
       index.length % 3 ||
       !positions.every(Number.isFinite) ||
-      index.some((i) => i >= positions.length / 3)
+      index.some((i) => i >= positions.length / 3 || far(positions[3 * i]) || far(positions[3 * i + 1]) || far(positions[3 * i + 2]))
     )
       throw new Error("Invalid vertices or triangles. Export the file again.");
   }
@@ -258,7 +261,7 @@ async function compareOnce(
       async (file, side) => {
         const type = side === "base" ? before : after;
         if (layer) {
-          const again = (type === "Gerber" ? gerberReader : drillReader)(drawingText(file.bytes), toolOf);
+          const again = (type === "Gerber" ? gerberReader : drillReader)(checkText(drawingText(file.bytes), type), toolOf);
           return { drawing: again(), text: "", again };
         }
         if (readers[side]) {

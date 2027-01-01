@@ -1,13 +1,34 @@
 // The readers of these files take what is left of a damaged one for the whole, and a part would seem to be removed.
-// A file is refused only for what no sound one holds: zero bytes in a text, a list that is shorter than it says, or
-// a last line without its numbers.
+// A file is refused only for what no sound one holds: zero bytes in a text, a list that is shorter than it says, a
+// last line without its numbers, or a long run of zero bytes that does not fit the rest of the file.
+
+type Gltf = {
+  meshes?: { primitives: { attributes?: { POSITION?: number }; indices?: number }[] }[];
+  accessors?: { count?: number; bufferView?: number; byteOffset?: number; type?: string; componentType?: number; min?: number[]; max?: number[] }[];
+  bufferViews?: { buffer?: number; byteOffset?: number; byteStride?: number; extensions?: object }[];
+};
 
 export const damaged = (type: string) => new Error(`This ${type} file is damaged, and parts may be missing from it. Download or export it again.`);
 
 // Zeros after the end do no harm. In UTF-16 every other byte is one, from the first letter on.
 function zeros(text: string) {
   const first = text.indexOf("\0");
-  return first > 3 && /[^\0\s]/.test(text.slice(first));
+  return first > 3 && /[^\0\s\x1a]/.test(text.slice(first));
+}
+
+// The text of a drawing, a board or an STL. What a hole of zero bytes has taken away would be listed as an edit.
+export function checkText(text: string, type: string) {
+  if (text.includes("\0".repeat(8)) && zeros(text)) throw damaged(type); // a few can end a name
+  return text;
+}
+
+// Whether that many zero bytes follow each other between two places of a file.
+export function hole(bytes: Uint8Array, from: number, to: number, most = 64) {
+  for (let i = from, start = from; i < to; i++) {
+    if (bytes[i]) start = i + 1;
+    else if (i - start >= most - 1) return true;
+  }
+  return false;
 }
 
 function countNumbers(text: string) {
@@ -60,6 +81,33 @@ export function checkObj(text: string) {
   const known = text.match(/^[ \t]*v\s/gm)!.length - after;
   const inUse = Array.from(text.matchAll(/^[ \t]*[flp]\s(.*)/gm)).some(([, list]) => list.split(/\s+/).some((corner) => parseInt(corner) > known));
   return inUse ? undefined : "At least one OBJ file may be cut off. It ends with corners that no face uses.";
+}
+
+// The corners and indices of a GLB. Many corners can lie at zero, such as the middle of a round face, so a run of them is
+// damage only when they do not reach as far as the file says. Empty triangles are sound at the end of a list.
+export function checkGlb(bytes: Uint8Array, start: number, { meshes = [], accessors = [], bufferViews = [] }: Gltf) {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength), pieces = meshes.flatMap(({ primitives }) => primitives);
+  let left = 4 * bytes.length; // lists can lie on top of each other
+  const list = (at: number | undefined, width: number) => {
+    const { count = 0, bufferView = -1, byteOffset = 0, componentType = 0 } = accessors[at ?? -1] ?? {}, piece = bufferViews[bufferView];
+    const size = { 5120: 1, 5121: 1, 5122: 2, 5123: 2, 5125: 4, 5126: 4 }[componentType];
+    if (!piece || piece.buffer || piece.extensions || !size) return;
+    const row = piece.byteStride ?? width * size, from = start + (piece.byteOffset ?? 0) + byteOffset;
+    let to = from + row * (count - 1) + width * size;
+    if (!(count > 0 && from >= start && row > 0 && to <= bytes.length) || (left -= to - from) < 0) return;
+    const read = ({ 5120: "getInt8", 5121: "getUint8", 5122: "getInt16", 5123: "getUint16", 5125: "getUint32", 5126: "getFloat32" } as const)[componentType as 5126];
+    if (width === 1) while (to > from && !bytes[to - 1]) to--;
+    return hole(bytes, from, to) ? { count, value: (i: number, axis: number) => view[read](from + i * row + axis * size, true) } : undefined;
+  };
+  for (const at of new Set(pieces.map(({ indices }) => indices))) if (list(at, 1)) throw damaged("GLB");
+  for (const at of new Set(pieces.map(({ attributes }) => attributes?.POSITION))) {
+    const corners = list(at, 3), { min, max } = accessors[at ?? -1] ?? {};
+    if (corners && min && max) for (const axis of [0, 1, 2]) {
+      let [low, high] = [Infinity, -Infinity];
+      for (let i = 0; i < corners.count; i++) low = Math.min(low, corners.value(i, axis)), high = Math.max(high, corners.value(i, axis));
+      if (Math.max(Math.abs(low - min[axis]), Math.abs(high - max[axis])) > 1e-3 * (max[axis] - min[axis])) throw damaged("GLB");
+    }
+  }
 }
 
 // A glTF says how many bytes each of its buffers has.
