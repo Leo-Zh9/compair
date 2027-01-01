@@ -4,7 +4,13 @@
 
 import { Damaged } from "./unsupported.ts";
 
-export const damaged = (type: string) => new Error(`This ${type} file is damaged, and parts may be missing from it. Download or export it again.`);
+type Gltf = {
+  meshes?: { primitives: { attributes?: { POSITION?: number }; indices?: number }[] }[];
+  accessors?: { count?: number; bufferView?: number; byteOffset?: number; type?: string; componentType?: number }[];
+  bufferViews?: { buffer?: number; byteOffset?: number; byteStride?: number; extensions?: object }[];
+};
+
+export const damaged = (type: string) => new Damaged(`This ${type} file is damaged, and parts may be missing from it. Download or export it again.`);
 
 // Zeros after the end do no harm. In UTF-16 every other byte is one, from the first letter on.
 function zeros(text: string) {
@@ -14,8 +20,19 @@ function zeros(text: string) {
 
 // The text of a drawing, a board or an STL. What a hole of zero bytes has taken away would be listed as an edit.
 export function checkText(text: string, type: string) {
-  if (zeros(text)) throw new Damaged(damaged(type).message);
+  if (zeros(text)) throw damaged(type);
   return text;
+}
+
+// Whether the corners between two places of a file have a hole. A sound row of numbers can be all zeros, but not two and
+// what is around them: the longest run in 500 real files has 40 bytes.
+export function hole(bytes: Uint8Array, from: number, to: number, row: number) {
+  const most = Math.max(64, 2 * row);
+  for (let i = from, start = from; i < to; i++) {
+    if (bytes[i]) start = i + 1;
+    else if (i - start >= most - 1) return true;
+  }
+  return false;
 }
 
 function countNumbers(text: string) {
@@ -68,6 +85,18 @@ export function checkObj(text: string) {
   const known = text.match(/^[ \t]*v\s/gm)!.length - after;
   const inUse = Array.from(text.matchAll(/^[ \t]*[flp]\s(.*)/gm)).some(([, list]) => list.split(/\s+/).some((corner) => parseInt(corner) > known));
   return inUse ? undefined : "At least one OBJ file may be cut off. It ends with corners that no face uses.";
+}
+
+// The corners and indices of a GLB. Those of a shape without size can all be zero.
+export function checkGlb(bytes: Uint8Array, start: number, { meshes = [], accessors = [], bufferViews = [] }: Gltf) {
+  const used = new Set(meshes.flatMap(({ primitives }) => primitives.flatMap(({ attributes, indices }) => [attributes?.POSITION, indices])));
+  for (const at of used) {
+    const { count = 0, bufferView = -1, byteOffset = 0, type, componentType = 0 } = accessors[at ?? -1] ?? {}, view = bufferViews[bufferView];
+    if (!view || view.buffer || view.extensions) continue;
+    const size = (type === "VEC3" ? 3 : 1) * ({ 5120: 1, 5121: 1, 5122: 2, 5123: 2 }[componentType] ?? 4), row = view.byteStride ?? size;
+    const from = start + (view.byteOffset ?? 0) + byteOffset, part = bytes.subarray(from, from + row * count);
+    if (hole(part, 0, part.length, row) && part.some(Boolean)) throw damaged("GLB");
+  }
 }
 
 // A glTF says how many bytes each of its buffers has.

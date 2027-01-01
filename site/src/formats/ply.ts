@@ -1,5 +1,6 @@
 import { compact } from "../approx/precision.ts";
 import type { Parsed } from "../approx/diff.ts";
+import { hole } from "./damaged.ts";
 import { repair } from "./faces.ts";
 import { maxTriangles } from "./limits.ts";
 import { Damaged, Unsupported } from "./unsupported.ts";
@@ -80,6 +81,8 @@ export function ply(bytes: Uint8Array, scale: number): Parsed {
   if (of("tristrips")?.count) throw new Unsupported("Export the PLY with triangles. Its strips cannot be read.");
   if (!of("face")?.count || !list) throw new Unsupported("This PLY file holds only points. Export the surface as a mesh.");
   if (!["x", "y", "z"].every((axis) => of("vertex")?.properties.some(({ name, count }) => name === axis && !count))) throw damaged();
+  const corner = of("vertex")!.properties.reduce((sum, { type }) => sum + sizes[type], 0);
+  if (format !== "ascii" && hole(bytes, start, bytes.length, corner)) throw damaged();
   let corners = new Float64Array(), colored = false;
   const positions: number[] = [];
   for (const { name, count, properties } of elements) {

@@ -16,7 +16,7 @@ import { addPiece, type Unmeasured } from "./helpers.ts";
 import { freecad, freecadShown } from "./freecad.ts";
 import { repairFaces } from "./faces.ts";
 import { linear, materials } from "./colors.ts";
-import { checkBuffers, checkDae, checkObj, checkText } from "./damaged.ts";
+import { checkBuffers, checkDae, checkGlb, checkObj, checkText, damaged, hole } from "./damaged.ts";
 import { damagedStep } from "./damagedStep.ts";
 import { verifyStepSphericalTrim } from "./stepSphericalTrim.ts";
 import { looks } from "./look.ts";
@@ -324,6 +324,7 @@ export async function model(
       // the comparison buffers without allocating normals or intermediate geometry.
       if (count * 50 + 84 === bytes.length) {
         if (count > maxTriangles) throw new Error("Choose a smaller STL.");
+        if (hole(bytes, 84, bytes.length, 50)) throw damaged("STL");
         const input = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
         const positions = new Float32Array(count * 9);
         const index = new Uint32Array(count * 3);
@@ -412,6 +413,7 @@ export async function model(
       if (!(unpacked <= standardBytes)) throw new Error("The compressed glTF is larger than 100 MB when unpacked.");
       for (const b of json.buffers ?? []) if (b.uri) manager.resolveURL(b.uri);
       checkBuffers(type === "glb" ? "GLB" : "glTF", json.buffers, type === "glb" ? Math.max(0, data.byteLength - 28 - length) : undefined);
+      if (type === "glb") checkGlb(bytes, 28 + length, json);
       if (!globalThis.ProgressEvent) Object.assign(globalThis, { ProgressEvent: class extends Event {} });
       const loader = new GLTFLoader(manager);
       // The loader reads every scene, but keeps the nodes of the last one only. Leave it the one to show.
@@ -447,7 +449,7 @@ export async function model(
       return { parts, unmeasured, images: [...used], warning, ...(json.scenes?.length > 1 && { gltfScenes: { selected, total: json.scenes.length } }) };
     }
     default: {
-      const step = /^ste?p$/.test(type), damaged = step ? damagedStep(bytes) : undefined;
+      const step = /^ste?p$/.test(type), lost = step ? damagedStep(bytes) : undefined;
       const api = await reader();
       const method =
         type === "brep" ? "ReadBrepFile" : type === "igs" || type === "iges" ? "ReadIgesFile" : "ReadStepFile";
@@ -469,7 +471,7 @@ export async function model(
         say(noShape(type, bytes));
         throw new Error(unreadable(type));
       }
-      return finalizeCadRead(r.root, r.meshes, bytes, type, scale, occtParams, damaged, full);
+      return finalizeCadRead(r.root, r.meshes, bytes, type, scale, occtParams, lost, full);
     }
   }
 }
