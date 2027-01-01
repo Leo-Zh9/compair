@@ -26,8 +26,8 @@ const words = sorted(({ llmsPlace }) => llmsPlace).flatMap(({ llms }) => llms ??
 const reviewed = sorted(({ action }) => action?.place).map(({ formats, action }) => ({ named: action?.named, list: action?.extensions ?? formats.flatMap(({ extensions }) => extensions) }));
 
 export const lists = [
-  put("../README.md", table(["Files", "What is compared"]), rows("readme").join("\n") + "\n"),
-  put("../docs/formats.md", table(["Input", "What reviewers see", "Boundaries"]), rows("guide").join("\n") + "\n"),
+  put("../README.md", table(["Files", "What is compared", "On pull requests"]), rows("readme").join("\n") + "\n"),
+  put("../docs/formats.md", table(["Files", "What is compared", "Left out or refused"]), rows("guide").join("\n") + "\n"),
   put("public/llms.txt", "(^- \\[Format guide\\]\\([^)]*\\): ).*(; supported entities)", words.slice(0, -1).join(", ") + " and " + words.at(-1)),
   put("../action.yml", "(^  paths:\\n    description: .*\\n    default: \").*(\")",
     reviewed.filter(({ named }) => !named).flatMap(({ list }) => list).map((extension) => ":(icase)*." + extension).join(" ")),

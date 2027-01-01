@@ -101,12 +101,12 @@ Studio reads all of these. The last column marks the ones that the workflow abov
 | --- | --- | --- |
 | STEP | Shape, placement, assembly and quantities | Yes |
 | IGES, BREP, STL, OBJ, 3MF, GLB, glTF, DAE | Shape and placement of parts or meshes | Yes |
-| URDF, expanded Xacro | Link and joint properties, not the meshes they refer to | Yes |
-| ASCII DXF | Lines, circles, arcs, ellipses, splines, polylines and blocks | Yes |
 | FreeCAD, PLY | Shape and placement of parts or meshes | |
 | Rhino 3DM (Beta) | Shape and placement of objects by the meshes saved in the file | |
 | IFC (Beta) | Shape, placement, storey and properties of building objects | |
+| URDF, expanded Xacro | Link and joint properties, not the meshes they refer to | Yes |
 | Gazebo SDF, MuJoCo MJCF | Link and joint properties, not the meshes they refer to | |
+| ASCII DXF | Lines, circles, arcs, ellipses, splines, polylines and blocks | Yes |
 | AutoCAD DWG (Beta) | The same as DXF, in the formats of AutoCAD 2000 to 2018 | |
 | SVG, LightBurn (Beta) | Outlines for laser cutting by layer and color, not cut settings | |
 | Gerber, Excellon drill | Pads, tracks, areas, holes and slots of one layer of a circuit board | |
