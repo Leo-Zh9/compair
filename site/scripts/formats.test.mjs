@@ -1400,6 +1400,17 @@ test("texts in a DXF block are left out with it, and a move of the block shows",
   assert.deepEqual(await said(at(50), at(50, [["LABEL", [0, 0], [text("M8")]]])), [0, "Left out: 1 text. 1 text differs."]);
 });
 
+test("DXF lines as short as the tolerance are found again in another order, and a corner that is written twice is one", async () => {
+  const short = Array.from({ length: 12 }, (_, i) => line(i * 6e-5, 0, (i + 1) * 6e-5, 0));
+  assert.deepEqual(await drawn([...plate, ...short], [...plate, ...short.toReversed()]), []);
+  for (const more of [0, 1e-6]) assert.deepEqual(await drawn([outline(1, ...corners)], [outline(1, corners[0], corners[1], [100 + more, 0], ...corners.slice(2))]), []);
+});
+
+test("a DXF number that differs by 0.0001 mm is the same, whatever the computer makes of the difference", async () => {
+  for (const x of [0.3, 113.5]) assert.deepEqual(await drawn([...plate, line(x, 5, 50, 5)], [...plate, line(+(x - 0.0001).toFixed(4), 5, 50, 5)]), []);
+  for (const x of [0.3, 113.5]) assert.equal((await drawn([...plate, line(x, 5, 50, 5)], [...plate, line(+(x - 0.00011).toFixed(5), 5, 50, 5)])).length, 1);
+});
+
 test("a DXF block that cannot be placed is refused before it is expanded", async () => {
   const hole = ["HOLE", [0, 0], [circle(0, 0)]];
   const refuses = (blocks, entities, reason) => assert.rejects(drawn(withBlocks(blocks, entities), plate), reason);
