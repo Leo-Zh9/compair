@@ -4,7 +4,7 @@ import { numbers, fromGeometry } from "../parts.ts";
 import { Unsupported } from "../unsupported.ts";
 import { addPiece, type Unmeasured } from "../helpers.ts";
 import type { Document } from "../records.ts";
-import { canonical, child, drawJoint, marker, matchShapes, pair, required, robot, tidy, tree, type Item, type Shape, type Tag } from "../robot.ts";
+import { canonical, child, drawJoint, marker, matchShapes, pair, plain, required, robot, tidy, tree, type Item, type Shape, type Tag } from "../robot.ts";
 import { angles, drawn, flat, numeric, templated } from "../sdf/sdf.ts";
 
 // A body, a joint or a mesh. Most models leave some of them without a name, so `given` is the one that is written, and
@@ -47,8 +47,6 @@ const nouns: Values = {
 };
 const other = "other robot element";
 
-// The same number can be written in several ways. A name such as 01 is none.
-const plain = (text: string) => text.trim().split(/\s+/).map((s) => (/^[-+]?(0|[1-9]\d*|\d*\.\d+|\d+\.)(e[-+]?\d+)?$/i.test(s) ? tidy(Number(s)) : s)).join(" ");
 // An element that is only counted. What is in a body can stand in any order, except that its joints follow each other.
 function settled(tag: Tag): Tag {
   const children = tag.children.map(settled), a = Object.fromEntries(Object.entries(tag.a).map(([k, v]) => [k, plain(v)]));
