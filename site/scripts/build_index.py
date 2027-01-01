@@ -30,7 +30,10 @@ def main(samples_path, manifest_path, out_dir, index_path):
         if not (d / "report.json").exists():
             continue
         # Ship the complete design licence and the corresponding STEP source locations.
-        licence = Path(__file__).resolve().parent.parent / "licenses" / (p["license"] + ".txt")
+        licences = Path(__file__).resolve().parent.parent / "licenses"
+        licence = licences / (s["name"] + ".txt")  # names the owner of the design
+        if not licence.exists():
+            licence = licences / (p["license"] + ".txt")
         shutil.copyfile(licence, d / "LICENSE.txt")
         notice = f"{s['project']}\nLicense: {p['license']} (see LICENSE.txt)\n\n"
         if s.get("source") == "demo":

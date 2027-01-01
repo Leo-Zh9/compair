@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { marked, marksOf } from "./mark-samples.ts";
 import { CUT, packCuts, unpack } from "../src/lib/packed.ts";
 
@@ -63,4 +63,13 @@ test("the pieces of a cut triangle take two bytes for each number", () => {
   assert.equal(packed.BYTES_PER_ELEMENT, 2);
   const [mesh] = unpack([{ v: 0, i: 0, po: 0, io: 0, u16: true, marks: { fo: 0, co: 0, c: CUT } }], packed.buffer);
   mesh.changedCuts.forEach((value, k) => assert.ok(Math.abs(value - cuts[k]) < 0.00013));
+});
+
+test("each sample keeps the license text of its design", () => {
+  const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
+  for (const { name, license, repo } of JSON.parse(read("../src/sample-index.json"))) {
+    const text = read(`../public/samples/${name}/LICENSE.txt`), own = new URL(`../licenses/${name}.txt`, import.meta.url);
+    assert.equal(text, read(`../licenses/${existsSync(own) ? name : license}.txt`), name);
+    if (license === "MIT" && !/^Leo-Zh9\//i.test(repo)) assert.doesNotMatch(text, /Leo Zhang/, name);
+  }
 });
