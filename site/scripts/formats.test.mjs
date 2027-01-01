@@ -586,9 +586,10 @@ test("a DXF spline can have fit points only", async () => {
 test("DXF limits and refusals name their reason", async () => {
   const many = (n) => dxf(Array.from({ length: n }, (_, i) => circle(10 * (i % 100), 10 * Math.floor(i / 100), 3)));
   assert.deepEqual(await drawn(many(5000), many(5000)), []);
-  await assert.rejects(drawn(many(5001), many(1)), /at most 5,000 entities/);
+  const lines = (n) => dxf(Array.from({ length: n }, (_, i) => line(i % 100, Math.floor(i / 100), i % 100 + 0.5, 0)));
+  await assert.rejects(drawn(lines(15_001), many(1)), /at most 15,000 entities/);
   await assert.rejects(drawn([["REGION"]], plate), /Unsupported DXF entity REGION/);
-  await assert.rejects(drawn([[...circle(1, 1), 30, 5]], plate), /The file has a CIRCLE outside it/);
+  await assert.rejects(drawn([...plate, [...circle(1, 1), 30, 5]], plate), /The file has a CIRCLE outside it/);
   await assert.rejects(drawn([[...spline(wave), 30, 5]], plate), /The file has a SPLINE outside it/);
   await assert.rejects(drawn([spline(wave, { knots: [0, 0, 0, 0, 1, 1, 1] })], plate), /Invalid DXF spline/);
 });
@@ -924,7 +925,7 @@ test("DXF texts, dimensions, leaders and filled areas are left out, counted and 
   // A drawing without any shape, a damaged number and any other type are still refused.
   await assert.rejects(run([text("A")], plate), /^Error: The drawing has only texts\.$/);
   await assert.rejects(run([...plate, text("A", 50, "1x")], plate), /invalid numeric value/);
-  for (const type of ["REGION", "MULTILEADER", "TOLERANCE"]) await assert.rejects(run([...plate, [type]], plate), new RegExp("Unsupported DXF entity " + type));
+  for (const type of ["REGION", "PLANESURFACE"]) await assert.rejects(run([...plate, [type]], plate), new RegExp("Unsupported DXF entity " + type));
   await assert.rejects(run([...plate, ["NEWTEXT"]], plate), /Unknown DXF entity/);
 });
 
@@ -1380,11 +1381,52 @@ test("a DXF block that is stretched in one direction has no circles", async () =
   const flat = [line(0, 0, 5, 5), outline(1, [0, 0], [4, 0], [4, 3]), spline([[0, 0], [4, 9], [8, 2], [11, 4]])];
   assert.deepEqual(await drawn(wide(...flat),
     [frame, line(50, 30, 60, 35), outline(1, [50, 30], [58, 30], [58, 33]), spline([[50, 30], [58, 39], [66, 32], [72, 34]])]), []);
-  for (const round of [circle(0, 0), arc(0, 90), bent(1, [0, 0, 1], [4, 0], [4, 3])])
-    await assert.rejects(drawn(wide(round), plate), new RegExp("makes an ellipse of its " + round[0]));
-  // Turned by 45 degrees inside it, both sides grow alike and the right angle between them goes.
+  await assert.rejects(drawn(wide(bent(1, [0, 0, 1], [4, 0], [4, 3])), plate), /makes an ellipse of its LWPOLYLINE/);
+  // Circles and arcs become ellipses, also when both sides grow alike and only the angle between them goes.
+  const ring = (x, y, long, ...ends) => ["ELLIPSE", 8, "0", 10, x, 20, y, 11, long, 21, 0, 40, 0.5, ...ends];
+  assert.deepEqual(await drawn(wide(circle(0, 0)), [frame, ring(50, 30, 8)]), []);
+  assert.deepEqual(await drawn(wide(arc(0, 90)), [frame, ring(150, 60, 12, 41, 0, 42, Math.PI / 2)]), []);
   const askew = withBlocks([["HOLE", [0, 0], [circle(0, 0)]], ["WIDE", [0, 0], [put("HOLE", 0, 0, 50, 45)]]], [frame, put("WIDE", 50, 30, 41, 2)]);
-  await assert.rejects(drawn(askew, plate), /makes an ellipse of its CIRCLE/);
+  assert.deepEqual(await drawn(askew, [frame, ring(50, 30, 8)]), []);
+});
+
+test("a DXF that lies at one height is flat, and another height is said", async () => {
+  const at = (z) => [[...line(0, 0, 9, 0), 30, z, 31, z], [...circle(5, 5), 30, z], [...outline(1, ...corners), 38, z], [...circle(-20, 5), 30, -z, 210, 0, 220, 0, 230, -1],
+    ...oldStyle(1, corners).map((e) => (e[0] === "VERTEX" ? e.with(8, z) : e))];
+  const said = async (a, b) => ((await compare(dxf(a), dxf(b), noCad)).report.remarks ?? []).map((r) => r.text);
+  assert.deepEqual(await said(at(5), at(5)), []);
+  assert.deepEqual(await said(at(5), at(0)), ["The old drawing lies at a height of 5 mm and the new one at 0 mm. They are compared as flat."]);
+  assert.deepEqual(await drawn(at(5), at(5).with(1, [...circle(6, 5), 30, 5])), [["CIRCLE 30", "center (mm)", "5, 5", "6, 5"]]);
+  await assert.rejects(drawn(at(5).with(0, [...line(0, 0, 9, 0), 30, 5, 31, 0]), plate), /has a LINE outside it/);
+});
+
+test("DXF images, masked areas and construction lines are left out, and an edit of one is said", async () => {
+  const image = (x, file = "1F") => ["IMAGE", 8, "0", 10, x, 20, 0, 30, 0, 11, 0.01, 21, 0, 12, 0, 22, 0.01, 13, 640, 23, 480, 340, file];
+  const axis = (turn) => ["XLINE", 8, "0", 10, 0, 20, 0, 11, 1, 21, turn], mask = ["WIPEOUT", 8, "0", 10, 0, 20, 0, 11, 9, 21, 0, 12, 0, 22, 9];
+  const open = (list, name) => file("plate.dxf", new TextDecoder().decode(dxf(list).bytes).replace("0\nEOF", ["0", "SECTION", "2", "OBJECTS", "0", "IMAGEDEF", "5", "1F", "1", name, "0", "ENDSEC", "0", "EOF"].join("\n")));
+  const said = async (b, name = "C:\\new\\logo.png") => (await compare(open([...plate, image(0), axis(0), mask], "logo.png"), open([...plate, ...b], name), noCad)).report.remarks[0].text.replace(/^.*?\. /, "");
+  assert.equal(await said([image(0), axis(0), mask]), "The same in both files.");
+  assert.equal(await said([image(1), axis(1e-5), mask]), "1 construction line differs, 1 image differs.");
+  assert.equal(await said([image(0), axis(0), mask], "other.png"), "1 image differs.");
+  for (const type of ["MULTILEADER", "TOLERANCE", "ARC_DIMENSION", "LARGE_RADIAL_DIMENSION", "RAY"]) assert.match(await said([[type, 8, "0", 10, 1, 20, 2]]), /differ/);
+});
+
+test("DXF lines as short as the tolerance are found again in another order, and a corner that is written twice is one", async () => {
+  const short = Array.from({ length: 12 }, (_, i) => line(i * 6e-5, 0, (i + 1) * 6e-5, 0));
+  assert.deepEqual(await drawn([...plate, ...short], [...plate, ...short.toReversed()]), []);
+  for (const more of [0, 1e-6]) assert.deepEqual(await drawn([outline(1, ...corners)], [outline(1, corners[0], corners[1], [100 + more, 0], ...corners.slice(2))]), []);
+});
+
+test("a DXF number that differs by 0.0001 mm is the same, whatever the computer makes of the difference", async () => {
+  for (const x of [0.3, 113.5]) assert.deepEqual(await drawn([...plate, line(x, 5, 50, 5)], [...plate, line(+(x - 0.0001).toFixed(4), 5, 50, 5)]), []);
+  for (const x of [0.3, 113.5]) assert.equal((await drawn([...plate, line(x, 5, 50, 5)], [...plate, line(+(x - 0.00011).toFixed(5), 5, 50, 5)])).length, 1);
+});
+
+test("hidden DXF shapes, as in the other states of a dynamic block, are left out and counted", async () => {
+  const hidden = (shape) => [...shape, 60, 1], block = (...list) => withBlocks([["DOOR", [0, 0], list]], [...plate, put("DOOR", 20, 20), hidden(put("DOOR", 50, 20))]);
+  const { report } = await compare(block(line(0, 0, 5, 0), hidden(circle(0, 0))), block(line(0, 0, 5, 0)), noCad);
+  assert.deepEqual(report.changes, []);
+  assert.match(report.remarks[0].text, /hidden shape/);
 });
 
 test("texts in a DXF block are left out with it, and a move of the block shows", async () => {
@@ -1405,6 +1447,17 @@ test("texts in a DXF block are left out with it, and a move of the block shows",
   assert.deepEqual(await said(at(50), at(50, [["LABEL", [0, 0], [text("M8")]]])), [0, "Left out: 1 text. 1 text differs."]);
 });
 
+test("DXF lines as short as the tolerance are found again in another order, and a corner that is written twice is one", async () => {
+  const short = Array.from({ length: 12 }, (_, i) => line(i * 6e-5, 0, (i + 1) * 6e-5, 0));
+  assert.deepEqual(await drawn([...plate, ...short], [...plate, ...short.toReversed()]), []);
+  for (const more of [0, 1e-6]) assert.deepEqual(await drawn([outline(1, ...corners)], [outline(1, corners[0], corners[1], [100 + more, 0], ...corners.slice(2))]), []);
+});
+
+test("a DXF number that differs by 0.0001 mm is the same, whatever the computer makes of the difference", async () => {
+  for (const x of [0.3, 113.5]) assert.deepEqual(await drawn([...plate, line(x, 5, 50, 5)], [...plate, line(+(x - 0.0001).toFixed(4), 5, 50, 5)]), []);
+  for (const x of [0.3, 113.5]) assert.equal((await drawn([...plate, line(x, 5, 50, 5)], [...plate, line(+(x - 0.00011).toFixed(5), 5, 50, 5)])).length, 1);
+});
+
 test("a DXF block that cannot be placed is refused before it is expanded", async () => {
   const hole = ["HOLE", [0, 0], [circle(0, 0)]];
   const refuses = (blocks, entities, reason) => assert.rejects(drawn(withBlocks(blocks, entities), plate), reason);
@@ -1418,14 +1471,14 @@ test("a DXF block that cannot be placed is refused before it is expanded", async
   await refuses([["A", [0, 0], []]], [put("A", 0, 0)], /has no shapes/);
   await refuses([[...hole, 30, 5]], [frame, put("HOLE", 0, 0)], /has a block outside it/);
   for (const n of [1.5, -2, "x"]) await refuses([hole], [frame, put("HOLE", 0, 0, 70, n)], /Invalid DXF block|invalid numeric/);
-  // 71 by 71 holes are too many, and 70 by 71 are not. The first is not even read.
-  await refuses([["HOLE", [0, 0], [circle(0, 0, "x")]]], [put("HOLE", 0, 0, 70, 71, 71, 71, 44, 9, 45, 9)], /at most 5,000 entities/);
+  // 123 by 123 holes are too many, and 70 by 71 are not. The first is not even read.
+  await refuses([["HOLE", [0, 0], [circle(0, 0, "x")]]], [put("HOLE", 0, 0, 70, 123, 71, 123, 44, 9, 45, 9)], /at most 15,000 entities/);
   assert.deepEqual(await drawn(...[0, 0].map(() => withBlocks([hole], [put("HOLE", 0, 0, 70, 70, 71, 71, 44, 9, 45, 9)]))), []);
   // Ten in ten in ten and so on, with circles, texts or nothing at the end.
   for (const end of [[circle(0, 0)], [text("A")], []]) {
     const tower = Array.from({ length: 12 }, (_, i) => ["B" + i, [0, 0], i ? Array(10).fill(put("B" + (i - 1), 0, 0)) : end]);
     const start = performance.now();
-    await refuses(tower, [frame, put("B11", 0, 0)], /at most 5,000 entities/);
+    await refuses(tower, [frame, put("B11", 0, 0)], /at most 15,000 entities/);
     assert.ok(performance.now() - start < 2000);
   }
   // Blocks inside each other: 20 are read, and 2,000 do not overflow the stack.
@@ -1444,7 +1497,7 @@ test("a DXF block that cannot be placed is refused before it is expanded", async
   await refuses(many, [frame, put("MANY", 0, 0)], /at most 50,000 entities and 325,000 polyline corners in its blocks/);
   assert.deepEqual(await drawn(withBlocks(many, [frame]), [frame]), []);
   const texts = [["T", [0, 0], Array(500).fill(text("A"))]];
-  await refuses(texts, [frame, ...Array(200).fill(put("T", 0, 0))], /at most 5,000 entities/);
+  await refuses(texts, [frame, ...Array(200).fill(put("T", 0, 0))], /at most 15,000 entities/);
 });
 
 test("a small DXF file cannot cost minutes or all the memory", async () => {
@@ -1454,7 +1507,7 @@ test("a small DXF file cannot cost minutes or all the memory", async () => {
   for (const [made, reason] of [
     [placed(["MESH", ...many(1e5, 10, 0)]), /Unsupported DXF entity MESH/],
     [placed([...line(0, 0, 9, 0), ...many(1e5, 30, 0)])],
-    [placed([...circle(0, 0), ...many(1e5, 50, 0)], 41, 2), /stretched in one direction/],
+    [placed([...circle(0, 0), ...many(1e5, 50, 0)], 41, 2)],
     [placed(["SPLINE", 8, "0", 71, 3, 11, 0, 21, 0, 11, 5, 21, 5, ...many(1e5, 12, 1, 22, 1)])],
     [placed(["SPLINE", 8, "0", 71, 3, ...many(9000, 40, 0), ...many(4, 40, 1),
       ...Array.from({ length: 9000 }, (_, i) => [10, i % 7, 20, i % 5]).flat()]), /too complex/],

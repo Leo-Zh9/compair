@@ -48,6 +48,7 @@ export type Drawing = {
   definitions: Map<string, Entity[]>; // the entities of each block that is placed, where the block has them
   digits: Digits;
   scale: number; // mm for each unit of the file
+  height?: number; // where a DXF has its flat drawing, in mm
   page?: number; // the height of an SVG page in mm, from which its places are counted
   perInch?: number; // how many units of an SVG were taken for an inch, when it does not say
   settings?: string; // the cut settings of a LightBurn project, as written
@@ -85,7 +86,8 @@ export class Pairs {
 
 // Six decimals in inches, centimeters or millimeters round to less than this.
 export const tolerance = 1e-4; // mm
-const equal = (a: number, b: number) => Math.abs(a - b) <= tolerance;
+const within = (gap: number) => gap <= tolerance + 1e-8; // 0.3 - 0.2999 is a bit more
+const equal = (a: number, b: number) => within(Math.abs(a - b));
 export const samePoint = (a: Point, b: Point) => equal(a[0], b[0]) && equal(a[1], b[1]);
 const tidy = (v: number) => String(+v.toPrecision(12));
 
@@ -148,7 +150,7 @@ const alike = (a: Shape, b: Shape) =>
     const [old, now] = [a.bends?.[i], b.bends?.[i]];
     return (
       equal(a.rounds?.[i] ?? 0, b.rounds?.[i] ?? 0) &&
-      arcLength((old?.sweep ?? 0) - (now?.sweep ?? 0), Math.max(old?.radius ?? 0, now?.radius ?? 0)) <= tolerance
+      within(arcLength((old?.sweep ?? 0) - (now?.sweep ?? 0), Math.max(old?.radius ?? 0, now?.radius ?? 0)))
     );
   }).length;
 
@@ -234,7 +236,7 @@ export function fieldsLike(a: Entity, b: Entity) {
     const was = old.bends?.[i];
     if (!was) return bend;
     // The radius of a straight edge is 0, which would hide any angle.
-    const same = arcLength(was.sweep - bend.sweep, Math.max(was.radius, bend.radius)) <= tolerance;
+    const same = within(arcLength(was.sweep - bend.sweep, Math.max(was.radius, bend.radius)));
     const ends = [i, (i + 1) % old.points.length].every((k) => String(shape.points[k]) === String(old.points[k]));
     return {
       sweep: same ? was.sweep : bend.sweep,
@@ -245,8 +247,8 @@ export function fieldsLike(a: Entity, b: Entity) {
     if (equal(old.radius, shape.radius)) shape.radius = old.radius;
     if (old.start !== undefined && shape.start !== undefined) {
       const turn = Math.abs(old.start - shape.start);
-      if (arcLength(Math.min(turn, 360 - turn), old.radius) <= tolerance) shape.start = old.start;
-      if (arcLength(old.span! - shape.span!, old.radius) <= tolerance) shape.span = old.span;
+      if (within(arcLength(Math.min(turn, 360 - turn), old.radius))) shape.start = old.start;
+      if (within(arcLength(old.span! - shape.span!, old.radius))) shape.span = old.span;
     }
   }
   if (equal(old.thickness ?? 0, shape.thickness ?? 0)) shape.thickness = old.thickness;
@@ -339,7 +341,8 @@ function nearest(to: Placed, groups: Map<string, Placed[]>, reach = to.size) {
   return { found, best, clear: best <= reach && second > 2 * best };
 }
 
-// Equal geometry is the same entity. Among equals prefer the same layer, then the same handle.
+// Equal geometry is the same entity. Among equals prefer the same layer, then the same numbers, then the same handle.
+// Lines as short as the tolerance are equal to their neighbors, and only the numbers tell them apart.
 export function pairEqual(old: Entity[], now: Entity[], pairs: Pairs) {
   old = old.filter((a) => !pairs.get(a));
   now = now.filter((b) => !pairs.old(b));
@@ -349,6 +352,7 @@ export function pairEqual(old: Entity[], now: Entity[], pairs: Pairs) {
     string,
     Map<string, { stacks: Map<string, Set<Entity>>; index?: ((shape: Shape) => Set<Entity>[]) | null }>
   >();
+  const written = ({ shape }: Entity) => JSON.stringify(shape.kind === "LINE" ? { ...shape, points: [...shape.points].sort() } : shape); // a line has no direction
   const signature = ({ shape }: Entity) =>
     [...(shape.kind === "LINE" ? bounds(shape.points) : marks(shape)).flat(), shape.radius ?? 0];
   for (const b of now) {
@@ -370,15 +374,16 @@ export function pairEqual(old: Entity[], now: Entity[], pairs: Pairs) {
       group.stacks.get(shape)!.add(b);
       continue;
     }
-    const shape = JSON.stringify(b.shape);
+    const shape = written(b);
     if (!cells.has(key)) cells.set(key, new Map());
     const stacks = cells.get(key)!;
     if (!stacks.has(shape)) stacks.set(shape, new Set());
     stacks.get(shape)!.add(b);
   }
   const equals = new Map<string, Set<Entity>[]>();
-  const places = old.map((a) => {
-    const shape = a.shape.curve ? "SPLINE|" + curveStackKey(a.shape) : JSON.stringify(a.shape);
+  const shapes = old.map((a) => (a.shape.curve ? "SPLINE|" + curveStackKey(a.shape) : written(a)));
+  const places = old.map((a, i) => {
+    const shape = shapes[i];
     if (!equals.has(shape)) {
       if (a.shape.curve) {
         const alike = alikeSplineKey(a.shape);
@@ -408,15 +413,18 @@ export function pairEqual(old: Entity[], now: Entity[], pairs: Pairs) {
     }
     return equals.get(shape)!;
   });
-  for (const likeness of [3, 2, 1, 0])
+  const same = new Map<Set<Entity>, string>([...cells.values()].flatMap((stacks) => [...stacks].map(([shape, set]) => [set, shape] as const)));
+  for (const likeness of [7, 6, 5, 4, 3, 2, 1, 0])
     old.forEach((a, i) => {
       if (pairs.get(a)) return;
-      for (const place of places[i])
-        for (const b of place)
-          if (2 * +(a.layer === b.layer) + +(a.handle === b.handle) === likeness) {
+      for (const place of places[i]) {
+        const exact = a.shape.curve ? 0 : 2 * +(same.get(place) === shapes[i]);
+        if ((likeness & 2) === exact) for (const b of place)
+          if (4 * +(a.layer === b.layer) + exact + +(a.handle === b.handle) === likeness) {
             place.delete(b);
             return pairs.add(a, b);
           }
+      }
     });
 }
 

@@ -58,7 +58,7 @@ test("what the library would leave out or what is not drawn is said", async () =
   await assert.rejects(read(wall(1)), refused(/AutoCAD Architecture/));
   await read(wall(0));
   await assert.rejects(read(drawn(entity("3DSOLID", 5, "30", 8, "0"))), refused(/^This DWG holds 3D solids, .* as STEP\.$/));
-  await assert.rejects(read(drawn(entity("WIPEOUT", 5, "30", 8, "0"))), refused(/^Unsupported DWG entity WIPEOUT/));
+  await assert.rejects(read(drawn(entity("3DFACE", 5, "30", 8, "0"))), refused(/^Unsupported DWG entity 3DFACE/));
   await assert.rejects(read(dxf(...section("ENTITIES"))), /This DWG has no shapes in model space\./);
 });
 
