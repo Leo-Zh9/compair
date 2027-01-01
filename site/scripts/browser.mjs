@@ -7,19 +7,25 @@ export const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$
 export const SOFTWARE_3D = ["--enable-unsafe-swiftshader", "--use-angle=swiftshader"];
 export const NO_3D = ["--disable-gpu", "--disable-software-rasterizer", "--disable-3d-apis"];
 
-/** Runs a check in a browser of its own. An error takes along a picture of each page that is still open. */
+const LIMIT = 4; // minutes, more than twice the longest check
+
+/** Runs a check in a browser of its own, which ends at the limit also when it hangs. An error takes along a picture of each page that is still open. */
 export async function inBrowser(args, check) {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined, args: ["--no-sandbox", ...args] });
   browser.on("context", (context) => context.addInitScript(countDrawings));
+  let limit;
   try {
-    await check(browser);
+    await Promise.race([check(browser), new Promise((_, reject) => {
+      limit = setTimeout(() => reject(new Error(`not done after ${LIMIT} minutes`)), LIMIT * 60_000);
+    })]);
   } catch (error) {
     const pages = browser.contexts().flatMap((context) => context.pages());
     const taken = await Promise.allSettled(pages.map((page) => page.screenshot({ timeout: 5000 })));
     error.pictures = taken.flatMap(({ value }) => value ?? []);
     throw error;
   } finally {
-    await browser.close();
+    clearTimeout(limit);
+    await browser.close(); // kills a browser that does not answer within 30 seconds
   }
 }
 
