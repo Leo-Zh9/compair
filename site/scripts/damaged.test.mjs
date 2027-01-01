@@ -133,3 +133,9 @@ test("a zero byte in a 3MF or a URDF is refused", async () => {
   await compare(file("arm.urdf", robot), file("arm.urdf", robot));
   await assert.rejects(compare(file("arm.urdf", robot), file("arm.urdf", robot.replace('type="fixed"', 'type="f\0xed"'))), /^Error: This URDF file cannot be read\. It may be damaged/);
 });
+
+test("a number of a robot with a letter in it is refused, and not read as a hexadecimal one", async () => {
+  const arm = (size) => file("arm.urdf", `<robot name="r"><link name="a"><visual><geometry><box size="${size}"/></geometry></visual></link></robot>`);
+  assert.deepEqual((await compare(arm("1 2e-3 .5"), arm("1 0.002 0.5"))).report.changes, []);
+  await assert.rejects(compare(arm("1 0.003 0.5"), arm("1 0x003 0.5")), /Missing or invalid numeric value/);
+});
