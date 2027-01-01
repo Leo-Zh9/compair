@@ -121,6 +121,10 @@ test("3MF expands nested build transforms and units", async () => {
   assert.deepEqual(parts[0].path, ["frame", "bracket"]);
   assert.ok(Math.abs(parts[0].positions[0] - 25.4) < 1e-5);
   await assert.rejects(model(make(xml.replace('objectid="1"', 'objectid="2"')), "mm", noCad), /nested/);
+  // An empty list of needed extensions needs none.
+  const listed = (list) => model(make(xml.replace("<model ", `<model requiredextensions="${list}" `)), "mm", noCad);
+  for (const list of ["", " "]) assert.deepEqual((await listed(list)).parts.map((p) => p.positions), parts.map((p) => p.positions));
+  await assert.rejects(listed("b"), /needs an extension/);
   const damaged = { message: "This 3MF file is damaged, and parts may be missing from it. Download or export it again." };
   await assert.rejects(model(file("assembly.3mf", "not a zip"), "mm", noCad), damaged);
   await assert.rejects(model(file("assembly.3mf", make(xml).bytes.slice(0, 200)), "mm", noCad), damaged);
