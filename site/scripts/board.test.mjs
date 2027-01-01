@@ -42,8 +42,9 @@ const rows = async (a, b) => (await found(board(a), board(b))).rows;
 
 test("a board that was saved again has no changes, and another copper fill is a remark", async () => {
   const numbers = ["", "VCC", "Net-(R1-Pad2)", "GND"];
-  const old = [resistor("R1", 5, 5), resistor("R2", 9, 5, { angle: 90 }), track(1, 1, 5, 1), track(5, 1, 5, 4), via(5, 1), zone(), edge()];
-  const again = [edge().reverse(), zone({ fill: 28, numbers }), via(5, 1, "GND", numbers), track(5, 4, 5, 1, "GND", { numbers }), track(1, 1, 5, 1, "GND", { numbers }),
+  const hole = () => `(footprint "" (layer "F.Cu") ${id()} (at 12 5) (pad "" np_thru_hole circle (at 0 0) (size 2 2) (drill 2) (layers "*.Cu") ${id()}))`;
+  const old = [resistor("R1", 5, 5), resistor("R2", 9, 5, { angle: 90 }), hole(), track(1, 1, 5, 1), track(5, 1, 5, 4), via(5, 1), zone(), edge()];
+  const again = [hole(), edge().reverse(), zone({ fill: 28, numbers }), via(5, 1, "GND", numbers), track(5, 4, 5, 1, "GND", { numbers }), track(1, 1, 5, 1, "GND", { numbers }),
     resistor("R2", 9, 5, { angle: 90, numbers }), resistor("R1", 5, 5, { numbers })];
   const { report, rows } = await found(board(old), board(again, { numbers }));
   assert.deepEqual(rows, []);
@@ -89,6 +90,9 @@ test("a whole board elsewhere on the sheet is said once, and edits are apart fro
   const { report, rows } = await found(board(at(0, "10k")), board(at(40, "22k")));
   assert.deepEqual(rows, ["R4 · value | Property changed | 10k → 22k"]);
   assert.match(modelShift(report), /^Whole drawing moved 40 mm/);
+  // Also where the other board has more than twice as much on it, whichever is the old one
+  const more = [...at(40, "10k"), ...Array.from({ length: 20 }, (_, i) => track(i, 30, i, 40))];
+  assert.deepEqual([(await found(board(at(0, "10k")), board(more))).rows, (await found(board(more), board(at(0, "10k")))).rows], [["20 tracks on F.Cu, GND | Added"], ["20 tracks on F.Cu, GND | Removed"]]);
 });
 
 test("between two KiCad versions, what only one of them says is counted and not listed", async () => {

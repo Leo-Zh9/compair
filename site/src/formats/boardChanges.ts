@@ -13,7 +13,8 @@ import { count, notCompared } from "./remarks.ts";
 function pairFootprints(old: Footprint[], now: Footprint[]) {
   const layers = new Map([...old, ...now].map((f) => [f, [...new Set(f.shapes.map(({ layer }) => layer))].sort().join()]));
   return pairKeys(old, now, [(f) => f.id, (f) => f.name && f.name + "\n" + f.library, (f) => f.name, (f) => f.path, (f) => (f.name ? "" : f.library),
-    (f) => (f.id ? "" : [f.library, f.value, ...f.at, f.turn].join("\n"))], // Eagle has no ids, so a new name at the same place
+    // Eagle has no ids, so a new name at the same place. In KiCad a footprint can have neither a name nor a library.
+    (f) => (f.id && (f.name || f.library) ? "" : [f.library, f.value, ...f.at, f.turn].join("\n"))],
     (a, b) => apart(a.at, b.at) + (a.name === b.name ? 0 : 1e6) + (a.back === b.back ? 0 : 1e5) + (turnBetween(a.turn, b.turn) + +(layers.get(a) !== layers.get(b))) / 1e6);
 }
 
@@ -33,7 +34,7 @@ function flipped(f: Footprint): Footprint {
   return { ...f, pads: f.pads.map(flip), shapes: f.shapes.map(flip), labels: new Map([...f.labels].map(([key, item]) => [key, flip(item)])) };
 }
 
-// The whole board at another place of the sheet: at least ten things and half of all are found again there, and none
+// The whole board at another place of the sheet: at least ten things and half of the smaller board are found again there, and none
 // of them stayed. The places of the old one are then given after that move.
 function sheetMove(a: Board, b: Board) {
   const moves = new Map<string, { by: Point; n: number }>();
@@ -47,9 +48,9 @@ function sheetMove(a: Board, b: Board) {
   const spots = ({ footprints, tracks, shapes }: Board, [x, y]: Point) => [
     ...footprints.map((f) => [f.library, f.at] as const), ...[...tracks, ...shapes].map((item) => [item.kind + item.layer, middle(item.points)] as const),
   ].map(([what, at]) => what + [at[0] + x, at[1] + y].map((v) => v.toFixed(3)).join());
-  const after = new Set(spots(b, [0, 0])), all = spots(a, best.by);
+  const next = spots(b, [0, 0]), after = new Set(next), all = spots(a, best.by);
   const found = all.filter((spot) => after.has(spot)).length, stayed = spots(a, [0, 0]).filter((spot) => after.has(spot)).length;
-  if (found < 10 || found < all.length / 2 || stayed > found / 100) return undefined;
+  if (found < 10 || found < Math.min(all.length, next.length) / 2 || stayed > found / 100) return undefined;
   const to = ([x, y]: Point): Point => [x + best.by[0], y + best.by[1]];
   const moved = (item: Item, points = item.points.map(to)) => ({ ...item, points, lines: item.lines.map((line) => line.map(to)) });
   const [tracks, zones, texts, lines] = [a.tracks, a.zones, a.texts, a.shapes].map((list) => list.map((item) => moved(item)));
