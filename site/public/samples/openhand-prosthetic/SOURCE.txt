@@ -1,7 +1,7 @@
 OpenHand
 License: MIT (see LICENSE.txt)
 
-Changed from the public source files below: converted to meshes, compared and packed for this viewer. The result keeps the design licence.
+Changed in December 2026 from the public source files below: converted to meshes, compared and packed for this viewer. The result keeps the design licence.
 
 base: https://github.com/AleksaHeler/OpenHand/blob/539acbbaf80713d79f4b22e0a1a918c76b8655eb/mechanical/OpenHandDesign/OpenHand.step
 head: https://github.com/AleksaHeler/OpenHand/blob/53d8b936832edd910b3f797943b6466b2e426fa6/mechanical/OpenHand/OpenHand.step

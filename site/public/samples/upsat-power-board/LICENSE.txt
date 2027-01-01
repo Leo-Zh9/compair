@@ -1,3 +1,5 @@
+© 2014-2016 Andreas Ampatzoglou and AML-UP.
+
 CERN Open Hardware Licence v1.2 
 
 Preamble

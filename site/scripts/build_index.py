@@ -5,8 +5,10 @@ It is bundled into the page script, so the sample cards and the default sample's
 heading render with the first paint instead of after a fetch."""
 
 import json
+import re
 import sys
 import shutil
+from datetime import date
 from urllib.parse import quote
 from pathlib import Path
 
@@ -42,7 +44,10 @@ def main(samples_path, manifest_path, out_dir, index_path):
                 shutil.copyfile(root / p[side]["path"], d / (side + ".step"))
             notice += "Designed for this demonstration. Source STEP files are base.step and head.step in this directory. The generator is examples/gantry-review/generate.py in the source repository.\n"
         else:
-            notice += "Derived from public STEP files. Meshes and reports retain the design licence. Placement pairing and mesh packing were generated for this viewer.\n"
+            # The date of the change. Only a sample that was built again has no file yet.
+            source = d / "SOURCE.txt"
+            month = re.search(r"in (\w+ \d{4})", source.read_text())[1] if source.exists() else f"{date.today():%B %Y}"
+            notice += f"Derived from public STEP files in {month}. Meshes and reports retain the design licence. Placement pairing and mesh packing were generated for this viewer.\n"
             for side in ("base", "head"):
                 ref = p[side]
                 url = f"https://raw.githubusercontent.com/{p['repo']}/{ref['commit']}/{quote(ref['path'])}"

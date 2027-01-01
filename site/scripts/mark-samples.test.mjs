@@ -70,6 +70,7 @@ test("each sample keeps the license text of its design", () => {
   for (const { name, license, repo } of JSON.parse(read("../src/sample-index.json"))) {
     const text = read(`../public/samples/${name}/LICENSE.txt`), own = new URL(`../licenses/${name}.txt`, import.meta.url);
     assert.equal(text, read(`../licenses/${existsSync(own) ? name : license}.txt`), name);
+    assert.match(read(`../public/samples/${name}/SOURCE.txt`), /in \w+ 20\d\d|Designed for/, name); // when it was changed, as GPL and CERN-OHL ask
     if (license === "MIT" && !/^Leo-Zh9\//i.test(repo)) assert.doesNotMatch(text, /Leo Zhang/, name);
   }
 });
