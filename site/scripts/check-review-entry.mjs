@@ -1,71 +1,40 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { chromium } from "playwright";
 import { readFile } from "node:fs/promises";
 import { parsePreview } from "../src/lib/githubPreview.ts";
+import { chooseFiles, compareFiles, inBrowser, linkOf, listed, picker, ready, root, SOFTWARE_3D, still, textFile } from "./browser.mjs";
 
 /** Every address of a review, today's and earlier ones, opens in Studio with its files and view. */
 export async function checkReviewEntry() {
-  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined,
-    args: ["--no-sandbox", "--enable-unsafe-swiftshader", "--use-angle=swiftshader"] });
-  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
-  const [base, head] = ["a", "b"].map(c => c.repeat(40));
-  const plate = (radius, by = 1) => ["0", "SECTION", "2", "ENTITIES", "0", "LWPOLYLINE", "5", "A", "8", "0", "90", "4", "70", "1", "10", "0", "20", "0", "10", 200 * by, "20", "0", "10", 200 * by, "20", 100 * by, "10", "0", "20", 100 * by, "0", "CIRCLE", "5", "B", "8", "0", "10", 50 * by, "20", 50 * by, "40", radius * by, "0", "ENDSEC", "0", "EOF"].join("\n");
-  const mesh = height => `o part\nv 0 0 0\nv 20 0 0\nv 0 20 0\nv 0 0 ${height}\nf 1 3 2\nf 1 2 4\nf 2 3 4\nf 1 4 3\n`;
-  const text = (name, content) => ({ name, mimeType: "text/plain", buffer: Buffer.from(content) });
-  const arms = await Promise.all([1, 2].map(async i => text(`arm-v${i}.urdf`, await readFile(new URL(`../public/examples/arm-v${i}.urdf`, import.meta.url)))));
-  const q = new URLSearchParams({ repo: "owner/review-entry", pr: "12", run: "3", base, head, unit: "mm", t: "0.15", index: "2" });
-  const pairs = [["cad/part.obj", "cad/part.obj"], ["robot/arm.urdf", "robot/arm.urdf"], ["plan/old.dxf", "plan/new.dxf"]];
-  for (const [old, next] of pairs) { q.append("old", old); q.append("new", next); }
-  const errors = [];
-  const newPage = async () => {
-    const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, reducedMotion: "reduce" });
-    const p = await context.newPage();
-    p.setDefaultTimeout(30000);
-    p.on("pageerror", e => errors.push(e.message));
-    return p;
-  };
-  const ready = async p => {
-    await p.locator(".studio-progress-hud").waitFor({ state: "hidden" });
-    await p.locator(".studio-share-btn:enabled").waitFor();
-  };
-  const picker = p => p.getByRole("dialog", { name: /^(New comparison|Change files)$/ });
-  const btn = (p, name) => p.getByRole("button", { name, exact: true });
-  const pressed = (p, name) => btn(p, name).getAttribute("aria-pressed");
-  const rows = p => p.getByRole("group", { name: "Detected changes" }).locator("[data-review-change]");
-  const chosen = p => rows(p).and(p.locator("[aria-pressed=true]"));
-  const choose = async (p, files) => {
-    await p.locator(".studio-new-btn").waitFor();
-    await p.waitForTimeout(300); // an address can open the window itself
-    if (!await picker(p).isVisible()) await p.locator(".studio-new-btn").click();
-    for (const [i, file] of files.entries()) {
-      if (i > 1 && await picker(p).locator("input[type=file]").count() <= i) await btn(picker(p), "Add version").click();
-      await picker(p).locator("input[type=file]").nth(i).setInputFiles(file);
-    }
-    await picker(p).getByRole("button", { name: /^Compare( \d versions)?$/ }).click();
-  };
-  const compare = async (p, files) => {
-    await choose(p, files);
-    await picker(p).waitFor({ state: "hidden" });
-    await ready(p);
-  };
-  const share = async p => {
-    await btn(p, "Share link").click();
-    const link = await p.getByLabel("Shareable link").inputValue();
-    await btn(p, "Close share dialog").click();
-    return link;
-  };
-  // The controls round the camera a little.
-  const sameView = (...links) => {
-    const [a, b] = links.map(link => {
-      const url = new URL(link), cam = new URLSearchParams(url.search + "&" + url.hash.slice(1)).get("cam").split(",").map(Number);
-      return { rest: link.replace(/cam=[^&]*/, ""), cam };
-    });
-    assert.equal(a.rest, b.rest);
-    a.cam.forEach((value, i) => assert.ok(Math.abs(value - b.cam[i]) < 0.01, `${a.cam} is not ${b.cam}`));
-  };
-  const drawing = p => p.getByRole("region", { name: "Drawing view" });
-  try {
+  await inBrowser(SOFTWARE_3D, async (browser) => {
+    const [base, head] = ["a", "b"].map(c => c.repeat(40));
+    const plate = (radius, by = 1) => ["0", "SECTION", "2", "ENTITIES", "0", "LWPOLYLINE", "5", "A", "8", "0", "90", "4", "70", "1", "10", "0", "20", "0", "10", 200 * by, "20", "0", "10", 200 * by, "20", 100 * by, "10", "0", "20", 100 * by, "0", "CIRCLE", "5", "B", "8", "0", "10", 50 * by, "20", 50 * by, "40", radius * by, "0", "ENDSEC", "0", "EOF"].join("\n");
+    const mesh = height => `o part\nv 0 0 0\nv 20 0 0\nv 0 20 0\nv 0 0 ${height}\nf 1 3 2\nf 1 2 4\nf 2 3 4\nf 1 4 3\n`;
+    const arms = await Promise.all([1, 2].map(async i => textFile(`arm-v${i}.urdf`, await readFile(new URL(`../public/examples/arm-v${i}.urdf`, import.meta.url)))));
+    const q = new URLSearchParams({ repo: "owner/review-entry", pr: "12", run: "3", base, head, unit: "mm", t: "0.15", index: "2" });
+    const pairs = [["cad/part.obj", "cad/part.obj"], ["robot/arm.urdf", "robot/arm.urdf"], ["plan/old.dxf", "plan/new.dxf"]];
+    for (const [old, next] of pairs) { q.append("old", old); q.append("new", next); }
+    const errors = [];
+    const newPage = async () => {
+      const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, reducedMotion: "reduce" });
+      const p = await context.newPage();
+      p.setDefaultTimeout(30000);
+      p.on("pageerror", e => errors.push(e.message));
+      return p;
+    };
+    const btn = (p, name) => p.getByRole("button", { name, exact: true });
+    const pressed = (p, name) => btn(p, name).getAttribute("aria-pressed");
+    const chosen = p => listed(p).and(p.locator("[aria-pressed=true]"));
+    // The controls round the camera a little.
+    const sameView = (...links) => {
+      const [a, b] = links.map(link => {
+        const url = new URL(link), cam = new URLSearchParams(url.search + "&" + url.hash.slice(1)).get("cam").split(",").map(Number);
+        return { rest: link.replace(/cam=[^&]*/, ""), cam };
+      });
+      assert.equal(a.rest, b.rest);
+      a.cam.forEach((value, i) => assert.ok(Math.abs(value - b.cam[i]) < 0.01, `${a.cam} is not ${b.cam}`));
+    };
+    const drawing = p => p.getByRole("region", { name: "Drawing view" });
     const p = await newPage();
     const requests = [];
     let releaseRobot;
@@ -88,7 +57,7 @@ export async function checkReviewEntry() {
     const showsPair = async index => {
       await file.filter({ hasText: pairs[index][1].split("/").at(-1) }).waitFor();
       await ready(p);
-      await rows(p).first().waitFor();
+      await listed(p).first().waitFor();
       assert.equal(await scope.getByRole("status").textContent(), `Pair ${index + 1} of 3 listed`);
       await drawing(p).waitFor({ state: index === 2 ? "visible" : "detached" });
       const current = pinned();
@@ -115,16 +84,16 @@ export async function checkReviewEntry() {
     const drawingView = p.getByRole("application", { name: /Drawing, arrow keys move/ });
     await btn(p, "Wipe").click();
     await drawingView.press("ArrowRight");
-    await p.waitForTimeout(300);
-    const link = await share(p), view = new URLSearchParams(new URL(link).search + "&" + new URL(link).hash.slice(1));
+    await still(p);
+    const link = await linkOf(p), view = new URLSearchParams(new URL(link).search + "&" + new URL(link).hash.slice(1));
     const cam = view.get("cam").split(",").map(Number);
     assert.ok(Math.hypot(cam[0] - cam[3], cam[1] - cam[4]) < 0.001 * Math.abs(cam[2] - cam[5]), "drawing remains top-down");
     await p.goto("about:blank");
     await p.goto(link);
     await showsPair(2);
     assert.equal(await pressed(p, "Wipe"), "true");
-    await p.waitForTimeout(500);
-    sameView(await share(p), link);
+    await still(p);
+    sameView(await linkOf(p), link);
 
     // Another pair is loaded over it. What is held back or no longer wanted is never shown.
     requests.length = 0;
@@ -163,7 +132,7 @@ export async function checkReviewEntry() {
     for (const sample of ["doomcube-frame", "stealthchanger-sb-backplate", "gantry-review"]) for (const address of ["studio/?sample=", "compare/?view=overlay&sample="]) {
       await p.goto(root + address + sample);
       await ready(p);
-      await rows(p).first().waitFor();
+      await listed(p).first().waitFor();
       assert.ok(requests.some(url => url.includes(`/samples/${sample}/`)));
     }
     // Earlier links retain modes, slider, tabs and cameras, but cannot bind numbered changes or parts.
@@ -178,8 +147,8 @@ export async function checkReviewEntry() {
       await p.goto(root + "compare/?sample=stealthburner-cw2&" + link);
       await ready(p);
       assert.equal(await pressed(p, mode), "true", link);
-      await p.waitForTimeout(500);
-      const now = new URL(await share(p)).searchParams;
+      await still(p);
+      const now = new URL(await linkOf(p)).searchParams;
       for (const [key, value] of Object.entries(wanted)) assert.equal(now.get(key), value, `${key} of ${link}`);
       await p.getByText("This earlier link uses change or part numbers that cannot be matched to this report. Select the changes and parts again.", { exact: true }).waitFor();
       assert.equal(now.has("hide"), false);
@@ -191,19 +160,19 @@ export async function checkReviewEntry() {
 
     // A link for local files opens nothing until the same files are chosen, on another computer too.
     const digest = file => createHash("sha256").update(file.buffer).digest("hex");
-    const plans = [10, 15].map((radius, i) => text(`plan-${i}.dxf`, plate(radius)));
-    const parts = [20, 24, 28].map((height, i) => text(`local-${i}.obj`, mesh(height)));
+    const plans = [10, 15].map((radius, i) => textFile(`plan-${i}.dxf`, plate(radius)));
+    const parts = [20, 24, 28].map((height, i) => textFile(`local-${i}.obj`, mesh(height)));
     for (const files of [arms, plans, parts]) {
       const s = await newPage();
       await s.goto(root + "studio/?files=1");
-      await compare(s, files);
-      await rows(s).first().click();
+      await compareFiles(s, files);
+      await listed(s).first().click();
       await btn(s, "Single view").click();
       await btn(s, "Wipe").click();
       await btn(s, "Share link").click();
       await s.getByLabel("GitHub issue or pull request").fill("https://github.com/owner/repo/issues/7");
       await btn(s, "Close share dialog").click();
-      const shared = await share(s), hash = new URLSearchParams(new URL(shared).hash.slice(1));
+      const shared = await linkOf(s), hash = new URLSearchParams(new URL(shared).hash.slice(1));
       assert.equal(new URL(shared).search, "?files=1", "the fragment is not sent to the site");
       assert.equal(hash.get("pair"), files.map(digest).join("-"));
       for (const { name } of files) assert.ok(!shared.includes(name.split(".")[0]), "no file name in a link");
@@ -212,20 +181,20 @@ export async function checkReviewEntry() {
       await other.goto(shared);
       await picker(other).getByText("Choose the files of this link, in the same order, to restore its view.").waitFor();
       assert.equal(await other.locator("canvas").count(), 0);
-      await choose(other, files.toReversed());
+      await chooseFiles(other, files.toReversed());
       await picker(other).getByRole("alert").getByText("This link needs the files that it was made with, in the same order.").waitFor();
-      await compare(other, files);
+      await compareFiles(other, files);
       assert.equal(await pressed(other, "Wipe"), "true");
       assert.equal(await chosen(other).count(), 1);
       assert.equal(await other.getByRole("link", { name: /Issue|issue/ }).getAttribute("href"), "https://github.com/owner/repo/issues/7");
-      await other.waitForTimeout(500);
-      sameView(await share(other), shared);
+      await still(other);
+      sameView(await linkOf(other), shared);
       // Without the link, any files will do.
       await other.goto("about:blank");
       await other.goto(shared);
       await btn(picker(other), "Ignore the link").click();
-      await compare(other, files.toReversed());
-      await rows(other).first().waitFor();
+      await compareFiles(other, files.toReversed());
+      await listed(other).first().waitFor();
       assert.equal(await chosen(other).count(), 0);
       await other.context().close();
     }
@@ -240,14 +209,14 @@ export async function checkReviewEntry() {
       assert.equal(await picker(p).getByLabel("Before file units").inputValue(), "cm");
       assert.equal(await picker(p).getByLabel("After file units").inputValue(), "mm");
       assert.equal(await picker(p).getByLabel("Surface threshold (mm)").inputValue(), "0.2");
-      await compare(p, []);
-      await p.waitForTimeout(1000);
-      const now = new URLSearchParams(new URL(await share(p)).hash.slice(1));
+      await compareFiles(p, []);
+      await still(p);
+      const now = new URLSearchParams(new URL(await linkOf(p)).hash.slice(1));
       assert.deepEqual([now.get("mode"), now.get("pos"), now.get("sel"), now.get("cam")], ["wipe", "40", null, camera]);
     }
     // A drawing that states no unit has the one of the link, and its decisions belong to that unit.
-    const inches = text("in.dxf", plate(10)), stated = text("stated.dxf", "0\nSECTION\n2\nHEADER\n9\n$INSUNITS\n70\n1\n0\nENDSEC\n" + plate(10));
-    const inMm = text("mm.dxf", plate(10, 25.4));
+    const inches = textFile("in.dxf", plate(10)), stated = textFile("stated.dxf", "0\nSECTION\n2\nHEADER\n9\n$INSUNITS\n70\n1\n0\nENDSEC\n" + plate(10));
+    const inMm = textFile("mm.dxf", plate(10, 25.4));
     for (const [files, units, flagged] of [[[inMm, inches], "mm,in"], [[inMm, stated], "mm,cm"], [plans, "in,in", "false"], [plans, "mm,mm", "false"], [plans, "in,in", "true"]]) {
       await p.goto("about:blank");
       await p.goto(root + `compare/?files=1#pair=${files.map(digest).join("-")}&units=${units},0.15&view=wipe&change=0`);
@@ -256,12 +225,12 @@ export async function checkReviewEntry() {
       await picker(p).locator(".studio-comparison-settings summary").click();
       const labels = ["Before", "After"].map(name => picker(p).getByLabel(name + " file units (if unspecified)"));
       assert.deepEqual(await Promise.all(labels.map(label => label.inputValue())), units.split(","));
-      await compare(p, []);
+      await compareFiles(p, []);
       await drawing(p).waitFor();
-      assert.equal(await rows(p).count(), flagged ? 1 : 0, `${files[1].name} with ${units}`);
+      assert.equal(await listed(p).count(), flagged ? 1 : 0, `${files[1].name} with ${units}`);
       assert.equal(new URLSearchParams(new URL(p.url()).hash.slice(1)).get("units"), units + ",0.15,auto");
       if (flagged) {
-        await rows(p).first().click();
+        await listed(p).first().click();
         assert.equal(await pressed(p, "Flag"), flagged, units);
       }
       if (flagged === "false" && units === "in,in") await btn(p, "Flag").click();
@@ -276,19 +245,20 @@ export async function checkReviewEntry() {
       await p.goto(root + address + "#source=" + pull);
       await picker(p).waitFor();
       assert.equal(await source(), pull);
-      await compare(p, files);
+      await compareFiles(p, files);
       assert.equal(await source(), pull);
       const local = new URL(p.url()), hash = new URLSearchParams(local.hash.slice(1));
       assert.equal(local.search, "?files=1");
       assert.deepEqual([...hash.keys()].sort(), ["source", "units"]);
       await p.reload(); // the files are still there, so the comparison opens again
+      await listed(p).first().waitFor();
       await ready(p);
       assert.equal(await picker(p).count(), 0);
       assert.equal(await source(), pull);
       assert.equal(p.url(), local.href);
     }
     // An unrelated fragment does not reload an open review, and dropped drawings are compared like chosen ones.
-    await rows(p).first().click();
+    await listed(p).first().click();
     await btn(p, "Flag").click();
     await p.evaluate(() => { location.hash = "inert"; });
     await p.waitForTimeout(250);
@@ -306,7 +276,5 @@ export async function checkReviewEntry() {
     await drawing(p).waitFor();
     assert.deepEqual(errors, []);
     console.log("a linked pull request stays with local files");
-  } finally {
-    await browser.close();
-  }
+  });
 }

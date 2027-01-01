@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
-import { chromium } from "playwright";
-import { checkThemeFoundation } from "./check-theme-foundation.mjs";
+import { inBrowser, NO_3D, root } from "./browser.mjs";
 
 // CSS viewport sizes, not a claim of hardware/browser certification. Half-width
 // desktop viewports exercise the reflow expected at 200% browser zoom.
@@ -70,12 +69,7 @@ export async function checkDrawerFocus(browser, root) {
 export async function checkResponsive() {
   // The full review suite separately exercises the 3D renderer. Disable it here
   // so this layout matrix does not allocate a GPU-sized canvas for every resize.
-  const browser = await chromium.launch({
-    executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined,
-    args: ["--no-sandbox", "--disable-gpu", "--disable-software-rasterizer", "--disable-3d-apis"],
-  });
-  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
-  try {
+  await inBrowser(NO_3D, async (browser) => {
     await checkDrawerFocus(browser, root);
     for (const [sizes, touch] of [[touchSizes, true], [desktopSizes, false]]) {
       const p = await browser.newPage({ viewport: { width: sizes[0][0], height: sizes[0][1] }, isMobile: touch, hasTouch: touch, reducedMotion: "reduce" });
@@ -248,8 +242,5 @@ export async function checkResponsive() {
       await p.close();
     }
     console.log("responsive layout: 9 touch and 6 desktop viewports, both workbench themes");
-  } finally {
-    await browser.close();
-  }
-  await checkThemeFoundation();
+  });
 }
