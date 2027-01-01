@@ -1,3 +1,4 @@
+import { lacksUnit } from "./registry.ts";
 import { setCoverage } from "../lib/coverage.ts";
 import { Box3, Vector3 } from "three";
 import { numericNoise, type Coordinates } from "../approx/precision.ts";
@@ -35,8 +36,8 @@ import { Damaged, unreadable, Unsupported } from "./unsupported.ts";
 import type { Change } from "../types.ts";
 
 const reads = (name: string) => ext(name).replace("stp", "step").replace("igs", "iges");
-export const unitless = /\.(stl|obj|brep)$/i,
-  printed = /\.(stl|3mf|obj)$/i;
+const printed = /\.(stl|3mf|obj|ply)$/i,
+  single = /\.(stl|ply)$/i; // one mesh for the whole model
 
 export function check(parsed: Parsed, name: string) {
   if (parsed.disabledItems && !parsed.parts.length) return;
@@ -266,7 +267,7 @@ export async function compare(
     b.parts.forEach(dropUnused);
   }
   const unchanged = [base, head].every((f) => printed.test(f.name)) && sameTriangles(a, b);
-  const merged = (ext(base.name) === "stl" && b.parts.length > 1) || (ext(head.name) === "stl" && a.parts.length > 1);
+  const merged = (single.test(base.name) && b.parts.length > 1) || (single.test(head.name) && a.parts.length > 1);
   if (merged) {
     if (a.parts.length > 1) combine(a);
     if (b.parts.length > 1) combine(b);
@@ -315,7 +316,7 @@ export async function compare(
     // in the uploaded surfaces, even if area sampling missed it. Do not
     // reinterpret a planar polygon opening as a curved tessellation artifact.
     if (sampled?.surface_planar === 1 && Number(sampled.surface_lower_mm) > settings.tolerance &&
-      [base, head].every((f) => /\.(obj|stl|3mf|dae|gltf|glb)$/i.test(f.name))) return sampled as Record<string, number>;
+      [base, head].every((f) => /\.(obj|stl|ply|3mf|dae|gltf|glb)$/i.test(f.name))) return sampled as Record<string, number>;
     const found = facets(one, two, shift, !sampled, moved ? SLACK : 0);
     if (!found || found.gap < meanGap || (sampled && !found.explained)) return;
     if (!found.explained) return { max_sample_mm: found.gap, threshold_mm: settings.tolerance, samples: found.samples };
@@ -397,10 +398,10 @@ export async function compare(
       settings.tolerance +
       " mm. Shape and placement use separate tolerances.",
   ];
-  if ([base, head].some((f) => unitless.test(f.name)))
+  if ([base, head].some((f) => lacksUnit(f.name)))
     result.report.notes.push("Units for unitless geometry · old " + settings.base + " · new " + settings.head + ".");
   if (hint) remark(result.report, { kind: "check_files", text: hint.text, differs: false });
-  const fits = hint?.larger && fittingUnit(hint.larger, hint.times!, settings, { base: unitless.test(base.name), head: unitless.test(head.name) });
+  const fits = hint?.larger && fittingUnit(hint.larger, hint.times!, settings, { base: lacksUnit(base.name), head: lacksUnit(head.name) });
   const others = result.report.changes.some(isShape);
   const sureOf = (one: ParsedPart, two: ParsedPart, shift: number[], mm: number) => {
     if (!exact) return facets(one, two, shift, false)?.explained === false ? mm : 0;
@@ -412,7 +413,7 @@ export async function compare(
   const cadUnverified = exact && observedGaps.some((gap) => !gap.sure);
   const gaps = perPart(observedGaps);
   if (gaps.length) {
-    const model = unitless.test(head.name) && !others ? { size: across(b.parts), unit: settings.head } : undefined;
+    const model = lacksUnit(head.name) && !others ? { size: across(b.parts), unit: settings.head } : undefined;
     // A CAD surface sampled from its tessellation can be farther away than the
     // observed gap. Where the mesh difference is itself uncertain, do not assert
     // that the native revision is below the selected threshold (#357).
@@ -493,7 +494,7 @@ export async function compare(
     remark(result.report, { kind: "left_out", text: (unread?.what ?? "Colors") + " were not compared.", differs: false });
   if (unchanged) result.report.same_triangles = true;
   if (merged) {
-    result.report.notes.unshift("Combined surfaces. STL has no assembly hierarchy, so part counts are unavailable.");
+    result.report.notes.unshift("Combined surfaces. STL and PLY have no assembly hierarchy, so part counts are unavailable.");
     result.report.bom = [];
     result.report.geometry_bom = null;
   }

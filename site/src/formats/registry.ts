@@ -7,14 +7,16 @@ export type BrowserFormat = {
   extensions: readonly string[];
   family: Family;
   group: Group;
+  unitless?: true; // the file does not say its unit, so the visitor does
 };
 
 export const browserFormats: readonly BrowserFormat[] = [
   { name: "STEP", extensions: ["step", "stp"], family: "model", group: "cad" },
   { name: "IGES", extensions: ["iges", "igs"], family: "model", group: "cad" },
-  { name: "Open CASCADE BREP", extensions: ["brep"], family: "model", group: "cad" },
-  { name: "STL", extensions: ["stl"], family: "model", group: "mesh" },
-  { name: "Wavefront OBJ", extensions: ["obj"], family: "model", group: "mesh" },
+  { name: "Open CASCADE BREP", extensions: ["brep"], family: "model", group: "cad", unitless: true },
+  { name: "STL", extensions: ["stl"], family: "model", group: "mesh", unitless: true },
+  { name: "Wavefront OBJ", extensions: ["obj"], family: "model", group: "mesh", unitless: true },
+  { name: "PLY", extensions: ["ply"], family: "model", group: "mesh", unitless: true },
   { name: "3MF", extensions: ["3mf"], family: "model", group: "mesh" },
   { name: "glTF 2.0", extensions: ["glb", "gltf"], family: "model", group: "mesh" },
   { name: "COLLADA", extensions: ["dae"], family: "model", group: "mesh" },
@@ -28,6 +30,8 @@ export const extensions = browserFormats.flatMap((format) => format.extensions);
 export function formatForExtension(extension: string) {
   return browserFormats.find((format) => format.extensions.includes(extension));
 }
+
+export const lacksUnit = (name: string) => !!formatForExtension(name.split(".").at(-1)!.toLowerCase())?.unitless;
 
 export function formatLabel(format: BrowserFormat) {
   return format.name + " (" + format.extensions.map((extension) => "." + extension).join(", ") + ")";

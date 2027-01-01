@@ -1,5 +1,5 @@
 import { defaults, ext, units, validate, type Settings, type Unit } from "../../formats/settings.ts";
-import { formatForExtension } from "../../formats/registry.ts";
+import { formatForExtension, lacksUnit } from "../../formats/registry.ts";
 import { pairError } from "../../lib/filePair.ts";
 
 type Precision = NonNullable<Settings["precision"]>;
@@ -10,7 +10,7 @@ export type LocalOptions = { tolerance: number; precision: Precision };
 export const localDefaults: Readonly<LocalOptions> = Object.freeze({ tolerance: defaults.tolerance, precision: "auto" });
 
 // A DXF that states its unit is read in that one.
-export const canLackUnit = (file: File | null) => !!file && /^(stl|obj|brep|dxf)$/.test(ext(file.name));
+export const canLackUnit = (file: File | null) => !!file && (lacksUnit(file.name) || ext(file.name) === "dxf");
 export const needsCadPrecision = (file: File | null) => !!file && formatForExtension(ext(file.name))?.group === "cad";
 
 export const isModel = (file: File | null) => !!file && formatForExtension(ext(file.name))?.family === "model";
