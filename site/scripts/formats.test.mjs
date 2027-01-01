@@ -2600,6 +2600,7 @@ test("an OBJ face with an inward corner keeps its shape", async () => {
   assert.equal(area(await read([[0, 0], [9, 0], [9, 9], [0, 9], [0, 0], [3, 3], [3, 6], [6, 6], [6, 3], [3, 3]])), 72);
   assert.equal(area(await read([[0, 0], [2, 0], [4, 0], [4, 4], [2, 1], [0, 4]])), 10);
   await assert.rejects(compare(file("bad.obj", "v 0 0 0\nv 4 0 0\nv 1 1 0\nv 0 4 0\nf 1 2 3 4 5\n"), triangle(), noCad), /Invalid vertices/);
+  await assert.rejects(compare(triangle(), file("far.obj", "v 0 0 0\nv 4 0 0\nv 0 1.5e32 0\nf 1 2 3\n"), noCad), /Invalid vertices/);
   // A convex face is still a fan from its first corner.
   assert.deepEqual([...(await read([[0, 0], [4, 0], [5, 3], [0, 2]])).positions], [0, 0, 0, 4, 0, 0, 5, 3, 0, 0, 0, 0, 5, 3, 0, 0, 2, 0]);
 });

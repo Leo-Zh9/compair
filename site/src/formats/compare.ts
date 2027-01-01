@@ -78,7 +78,7 @@ export function check(parsed: Parsed, name: string) {
       !index.length ||
       positions.length % 3 ||
       index.length % 3 ||
-      !positions.every(Number.isFinite) ||
+      !positions.every((v) => Math.abs(v) < 1e15) || // also not a number. In mm, farther than the sun: damaged bytes
       index.some((i) => i >= positions.length / 3)
     )
       throw new Error("Invalid vertices or triangles. Export the file again.");
