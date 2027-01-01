@@ -13,7 +13,7 @@ Compair shows what changed between two versions of a CAD file. Pick the entry po
 
 Check first:
 
-- The repository is on GitHub and holds, or will hold, STEP, STL, OBJ, 3MF, IGES, BREP, GLB, glTF, DAE, URDF, Xacro or DXF files. SolidWorks, Fusion and other native files are not read: the user has to export STEP.
+- The repository is on GitHub and holds, or will hold, STEP, STL, OBJ, 3MF, IGES, BREP, GLB, glTF, DAE, URDF, Xacro, DXF or KiCad board (`.kicad_pcb`) files. SolidWorks, Fusion and other native files are not read: the user has to export STEP.
 - `.github/workflows/cad-review.yml` does not exist yet. If it does, show the user what you would change.
 - Tell the user that the job asks for `pull-requests: write` to post one comment, and that runs in a private repository use their Actions minutes.
 
@@ -40,6 +40,7 @@ on:
       - "**/*.[uU][rR][dD][fF]"
       - "**/*.[xX][aA][cC][rR][oO]"
       - "**/*.[dD][xX][fF]"
+      - "**/*.[kK][iI][cC][aA][dD]_[pP][cC][bB]"
 concurrency:
   group: cad-review-${{ github.event.pull_request.number }}
   cancel-in-progress: true

@@ -353,7 +353,7 @@ test("a part, a pair and a change name only what is there", () => {
 test("names and texts come back without characters that do not show or turn the reading around, and cut at their length", () => {
   const block = pack(full()), head = headOf(block);
   const lengths = [
-    [/^made\.app$/, 64], [/^made\.at$/, 32], [/^formats\./, 8], [/^timing$/, 200], [/\.level$/, 32], [/\.field$/, 100],
+    [/^made\.app$/, 64], [/^made\.at$/, 32], [/^formats\./, 16], [/^timing$/, 200], [/\.level$/, 32], [/\.field$/, 100],
     [/^(notes\.|report\.notes\.)|\.because\.|\.text$|\.path$|^report\.changes\.\d\.name$|^report\.changes\.\d\.(before|after|evidence)\./, 2000], [/./, 300],
   ];
   let texts = 0;

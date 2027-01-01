@@ -7,7 +7,7 @@ import type { Point } from "./entities.ts";
 export type Stroke = { points: Point[]; radius: number };
 export type RecordItem = { name: string; level: string; fields: Map<string, string>; parts: ParsedPart[]; stroke?: Stroke };
 // One change that stands for those of several items, which its evidence keeps.
-export type Joined = EntityChange & { ids: string[]; entities?: EntityChange[] };
+export type Joined = EntityChange & { ids: string[]; entities?: EntityChange[]; evidence?: Change["evidence"] };
 export type Document = { items: Map<string, RecordItem>; notes: string[]; joined?: Joined[]; unmeasured?: Unmeasured };
 
 // Keep near-origin and sheet-shift previews in world space; rebase far-origin
@@ -136,13 +136,11 @@ export function records(base: Document, head: Document) {
     for (const one of rows.get(id) ?? []) {
       if (shown.has(one)) continue;
       shown.add(one);
-      const { ids, entities, ...change } = one;
+      const { ids, entities, evidence, ...change } = one;
       const all = ids.map((i) => found.get(i)!).filter((f) => f.changes.length);
-      add({
-        ...change,
-        occ: { base: all.flatMap((f) => f.occ.base), head: all.flatMap((f) => f.occ.head) },
-        evidence: { entities: entities ?? all.flatMap((f) => f.changes) },
-      }, "block");
+      const occ = { base: all.flatMap((f) => f.occ.base), head: all.flatMap((f) => f.occ.head) };
+      if (one.category === "position_modified") for (const side of ["base", "head"] as const) for (const i of occ[side]) scene[side][i].s = one.category;
+      add({ ...change, occ, evidence: { ...evidence, entities: entities ?? all.flatMap((f) => f.changes) } }, "block");
     }
     if (!rows.has(id)) for (const change of changes) add({ ...change, occ }, level);
   }
