@@ -91,7 +91,7 @@ function shapeOf(r: RhinoModule, geometry: GeometryBase): Shape {
   // The box of a whole Brep can come from its mesh.
   const boxes = (faces.length ? faces : [geometry]).map((g) => g.getBoundingBox(false));
   const box = [Math.min, Math.max].map((most, i) => ["X", "Y", "Z"].map((k) => most(...boxes.map((b) => b[i ? "Max" : "Min"][k as "X"]))));
-  const shape = (mesh: Shape["mesh"]): Shape => ({ key: [geometry.dataCRC(0), ...box.flat()].join(), box, mesh, exact: true });
+  const shape = (mesh: Shape["mesh"]): Shape => ({ key: [geometry.dataCRC(0), geometry.isValid, ...box.flat()].join(), box, mesh, exact: true }); // the sum can be the same for a solid that is broken inside
   switch (type) {
     case T.Mesh: return { ...shape(() => joined([geometry as Mesh])), exact: undefined };
     case T.SubD: return shape(() => smooth(r, geometry as SubD));
