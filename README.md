@@ -8,7 +8,7 @@ Compair shows what changed between two versions of a CAD file, in the browser or
 
 ## In the browser
 
-[Studio](https://compair-cad.vercel.app/studio/?files=1) compares a base model with up to four revisions, two URDF, Xacro or DXF files, or the files of a public pull request. Check the units for STL, OBJ and BREP. To look around first, open a sample: Satellite Board, RC Car, Server Board or Prosthetic Hand.
+[Studio](https://compair-cad.vercel.app/studio/?files=1) compares a base model with up to four revisions, two URDF, Xacro, DXF, SVG or LightBurn files, or the files of a public pull request. Check the units for STL, OBJ and BREP. To look around first, open a sample: Satellite Board, RC Car, Server Board or Prosthetic Hand.
 
 Files you open are not uploaded. A copied link never holds a file, but it can hold view settings, file fingerprints, version names you typed, a public pull request's repository and paths, and any issue or pull request you linked.
 
@@ -92,6 +92,7 @@ To compare files instead, ask it to compare them and give it the same link. [AGE
 | IGES, BREP, STL, OBJ, 3MF, GLB, glTF, DAE | Shape and placement of parts or meshes |
 | URDF, expanded Xacro | Link and joint properties, not the meshes they refer to |
 | Basic ASCII DXF | Lines, circles, arcs, ellipses, splines, polylines and blocks |
+| SVG, LightBurn | Outlines for laser cutting by layer and color, not cut settings. The Action reviews SVG only when `paths` names it |
 
 Export SolidWorks, Fusion and Onshape designs as STEP. The [format guide](docs/formats.md) lists the limits.
 

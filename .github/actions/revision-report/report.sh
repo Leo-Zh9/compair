@@ -3,8 +3,9 @@ set -euo pipefail
 # The scripts run with -I, and the STEP tools without the variables that Python reads.
 unset "${!PYTHON@}"
 SCRIPT_DIR="$(cd -- "$(dirname -- "$0")" && pwd)"
-# The formats that can be read. Keep the default of the paths input in action.yml the same.
-FORMATS="step stp iges igs brep stl obj 3mf gltf glb dae urdf xacro dxf"
+# The formats that can be read. Keep the default of the paths input in action.yml the same, but without svg:
+# most SVG files in a repository are pictures, so a review of them has to be asked for.
+FORMATS="step stp iges igs brep stl obj 3mf gltf glb dae urdf xacro dxf svg lbrn2 lbrn"
 # Seconds for the whole review, or 0 for no limit. The clock starts in the --plan step.
 # Workflows from before the input time-limit set COMPAIR_TIME_LIMIT.
 # The input comes first, then COMPAIR_TIME_LIMIT.

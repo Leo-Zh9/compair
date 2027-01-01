@@ -5,9 +5,9 @@
 ## Usage
 
 - [Documentation](https://compair-cad.vercel.app/docs/): browser workflow, supported file types, units and coverage, report sharing and GitHub reviews.
-- [Review workbench](https://compair-cad.vercel.app/studio/): compare a base CAD or mesh model with up to four revisions, or two URDF, Xacro or DXF files.
+- [Review workbench](https://compair-cad.vercel.app/studio/): compare a base CAD or mesh model with up to four revisions, or two URDF, Xacro, DXF, SVG or LightBurn files.
 - [Home](https://compair-cad.vercel.app/): overview, supported formats and sample comparison.
-- [Format guide](https://github.com/Leo-Zh9/compair/blob/main/docs/formats.md): STEP/STP, IGES/IGS, BREP, STL, OBJ, 3MF, GLB/glTF, DAE, URDF/Xacro and DXF; supported entities and limits differ by format.
+- [Format guide](https://github.com/Leo-Zh9/compair/blob/main/docs/formats.md): STEP/STP, IGES/IGS, BREP, STL, OBJ, 3MF, GLB/glTF, DAE, URDF/Xacro, DXF, SVG and LightBurn; supported entities and limits differ by format.
 - [GitHub review guide](https://github.com/Leo-Zh9/compair/blob/main/docs/github-review.md): run the Action in a repository and produce review reports.
 - [Source and local usage](https://github.com/Leo-Zh9/compair): source code, license and instructions.
 
