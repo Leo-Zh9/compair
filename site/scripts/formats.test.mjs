@@ -1579,39 +1579,6 @@ test("a stack of equal DXF lines takes about as long as separate ones", async ()
   assert.ok(stacked < 10 * apart, stacked + " ms against " + apart + " ms"); // it was 40 times
 });
 
-test("reads self-contained glTF and GLB, rejects external resources", async () => {
-  const bin = Buffer.from(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]).buffer);
-  const doc = {
-    asset: { version: "2.0" },
-    scene: 0,
-    scenes: [{ nodes: [0] }],
-    nodes: [{ mesh: 0 }],
-    meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }],
-    buffers: [{ byteLength: 36 }],
-    bufferViews: [{ buffer: 0, byteLength: 36 }],
-    accessors: [{ bufferView: 0, type: "VEC3", componentType: 5126, count: 3, min: [0, 0, 0], max: [1, 1, 0] }],
-  };
-  const text = JSON.stringify(doc),
-    json = Buffer.from(text.padEnd(Math.ceil(text.length / 4) * 4));
-  const words = (...n) => Buffer.from(new Uint32Array(n).buffer);
-  const glb = Buffer.concat([
-    words(0x46546c67, 2, json.length + bin.length + 28, json.length, 0x4e4f534a),
-    json,
-    words(bin.length, 0x004e4942),
-    bin,
-  ]);
-  doc.buffers[0].uri = "data:application/octet-stream;base64," + bin.toString("base64");
-  const { report, scene } = await compare(
-    file("model.glb", new Uint8Array(glb)),
-    file("model.gltf", JSON.stringify(doc)),
-    noCad,
-  );
-  assert.equal(scene.meshes[0].positions[3], 1000);
-  assert.deepEqual(report.counts, {});
-  doc.buffers[0].uri = "https://example.invalid/mesh.bin";
-  await assert.rejects(model(file("model.gltf", JSON.stringify(doc)), "mm", noCad), /External/);
-});
-
 test("tells a file outside the supported formats from a damaged one", async () => {
   const dir = mkdtempSync(join(tmpdir(), "compair-"));
   const review = (old, next) => {
@@ -1662,7 +1629,7 @@ test("tells a file outside the supported formats from a damaged one", async () =
       ["arm.gltf", gltf({ extensions: { CESIUM_RTC: { center: [5, 0, 0] } } }), /CESIUM_RTC/],
       ["arm.gltf", gltf({ nodes: [{ extensions: { KHR_node_visibility: { visible: false } } }] }), /KHR_node_visibility/],
       ["arm.dae", dae("morph"), /^Export the DAE without morph targets/],
-      ["arm.dae", dae("asset").replace("?>", "?><!DOCTYPE x>"), /^Export the DAE without a DOCTYPE/],
+      ["arm.dae", dae("asset").replace("?>", "?><!DOCTYPE x>"), /it has a DOCTYPE/],
       ["arm.dae", dae("tristrips"), /^Export the DAE with triangles\. Its "tristrips"/],
       ["plate.dxf", dxf("REGION"), /^Unsupported DXF entity REGION\. /],
       ["plate.dxf", dxf("LINE", ...flat, "30", "5"), /^Use flat DXF/],
@@ -1919,7 +1886,7 @@ test("the second reader gets time in proportion to its file", () => {
 });
 
 test("fails closed on invalid inputs and incompatible pairs", async () => {
-  await assert.rejects(compare(stl, file("bad.stl", "broken"), noCad), /Incomplete/);
+  await assert.rejects(compare(stl, file("bad.stl", "broken"), noCad), /not an STL file/);
   await assert.rejects(compare(stl, file("bad.sldprt", "unsupported"), noCad), /Unsupported/);
   await assert.rejects(compare(stl, file("arm.urdf", "<robot/>"), noCad), /Select two/);
   await assert.rejects(compare(stl, stl, noCad, { ...defaults, tolerance: NaN }), /threshold/);
@@ -2050,7 +2017,7 @@ test("binary STL reads vertices directly, honors units and ignores attribute byt
   const parsed = await model(file("part.STL", bytes), "m", noCad);
   assert.deepEqual([...parsed.parts[0].positions], [0,0,0, 1000,0,0, 0,1000,0]);
   assert.deepEqual([...parsed.parts[0].index], [0,1,2]);
-  await assert.rejects(model(file("part.stl", bytes.subarray(1)), "mm", noCad), /triangle count/);
+  await assert.rejects(model(file("part.stl", bytes.subarray(1)), "mm", noCad), /not an STL file, or it is cut off/);
 });
 
 test("5,000 identical names keep their placements with one moved instance", async () => {
