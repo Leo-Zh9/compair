@@ -1,10 +1,9 @@
-import { formatOf, lacksUnit } from "./registry.ts";
+import { formatOf, lacksUnit, sizeError } from "./registry.ts";
 import { PRECISION_PROFILES } from "../approx/flatten.ts";
 import { boundsOf, check, dropUnused } from "./compare.ts";
 import { drawing } from "./drawing.ts";
 import { sourceText } from "./dwg/dwg.ts";
 import { bounds, marks, type Shape } from "./entities.ts";
-import { sizeError } from "./limits.ts";
 import { model, type Input, type Reader } from "./model.ts";
 import { besides } from "./noShape.ts";
 import { along, turn } from "./outline.ts";

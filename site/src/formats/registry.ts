@@ -1,3 +1,4 @@
+import { standardBytes } from "./limits.ts";
 import * as list from "./list.ts";
 
 // Browser import families; only files from the same family can be compared.
@@ -41,4 +42,9 @@ export const lacksUnit = (name: string) => !!formatForExtension(name.split(".").
 
 export function formatLabel(format: BrowserFormat) {
   return format.name + (format.beta ? " Beta" : "") + " (" + format.extensions.map((extension) => "." + extension).join(", ") + ")";
+}
+
+export function sizeError(file: { name: string; size: number }) {
+  const { bytes, error } = formatOf(file.name)?.largest ?? { bytes: standardBytes, error: "Choose files up to 100 MB each." };
+  return file.size > bytes ? error : "";
 }

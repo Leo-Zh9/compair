@@ -1,7 +1,7 @@
 import { setCoverage } from "../lib/coverage.ts";
 import { Box3, Vector3 } from "three";
 import { numericNoise, type Coordinates } from "../approx/precision.ts";
-import { maxParts, maxTriangles, sizeError } from "./limits.ts";
+import { maxParts, maxTriangles } from "./limits.ts";
 import { recolored } from "./colors.ts";
 import { compareHelpers, compareUnmeasured } from "./helpers.ts";
 import { doubt, fittingUnit } from "./doubts.ts";
@@ -19,7 +19,7 @@ import { boardRemarks, closer } from "./gerber/boardLayers.ts";
 import { drillReader } from "./gerber/drill.ts";
 import { gerberReader } from "./gerber/gerber.ts";
 import { cutFileRemarks, plain, sameJoins } from "./mixed.ts";
-import { formatForExtension, formatOf, lacksUnit } from "./registry.ts";
+import { formatForExtension, formatOf, lacksUnit, sizeError } from "./registry.ts";
 import { approximateDiff, type Parsed, type ParsedPart, type SecondLook } from "../approx/diff.ts";
 import { adaptivePrecision, counted, MB } from "./budget.ts";
 import { defaults, ext, finest, kind, onlySdf, scaleBracket, validate, type Settings } from "./settings.ts";

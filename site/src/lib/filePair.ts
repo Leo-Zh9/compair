@@ -1,4 +1,4 @@
-import { sizeError } from "../formats/limits.ts";
+import { sizeError } from "../formats/registry.ts";
 import { defaults, ext, extensions, kind, onlySdf, validate, type Settings } from "../formats/settings.ts";
 import type { Side } from "../types.ts";
 

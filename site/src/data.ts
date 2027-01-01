@@ -3,7 +3,8 @@
 import type { Parsed } from "./approx/diff.ts";
 import { resolveOcctParams, type PrecisionTier, type TessellationParams } from "./approx/flatten.ts";
 import { adaptivePrecision, budget, counted, MB, reserveCadBudget } from "./formats/budget.ts";
-import { buffersOf, createWatchdog, sizeError, together } from "./formats/limits.ts";
+import { buffersOf, createWatchdog, together } from "./formats/limits.ts";
+import { sizeError } from "./formats/registry.ts";
 import { damagedStep } from "./formats/step/damagedStep.ts";
 import { defaults, type Settings, type Unit } from "./formats/settings.ts";
 import {

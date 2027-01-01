@@ -1,5 +1,4 @@
 import type { Coordinates } from "../approx/precision.ts";
-import { formatOf } from "./registry.ts";
 // Local import budgets. Public GitHub downloads and compressed 3MFs have separate limits.
 export const maxParts = 5_000;
 export const maxShapes = 15_000; // of a drawing. With 40,000 the page moves at 8 frames a second instead of 30.
@@ -124,8 +123,3 @@ export const patience = (spent: number, ratio: number) => 5_000 + 3 * spent * ra
 
 export const buffersOf = ({ parts }: { parts: { positions: Coordinates; index: Uint32Array }[] }) =>
   [...new Set(parts.flatMap((p) => [p.positions.buffer, p.index.buffer]))];
-
-export function sizeError(file: { name: string; size: number }) {
-  const { bytes, error } = formatOf(file.name)?.largest ?? { bytes: standardBytes, error: "Choose files up to 100 MB each." };
-  return file.size > bytes ? error : "";
-}
