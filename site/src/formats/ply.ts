@@ -12,11 +12,13 @@ const kinds: Record<string, string> = { int8: "char", uint8: "uchar", int16: "sh
 const damaged = () => new Damaged("This PLY file is cut off or damaged. Download or export it again.");
 
 function header(bytes: Uint8Array) {
-  const text = new TextDecoder("latin1").decode(bytes.subarray(0, 65536)), end = /\nend_header[ \t]*\r?\n/.exec(text);
+  const text = new TextDecoder("latin1").decode(bytes.subarray(0, 65536));
+  // Rhino can end the lines with \r alone. A \n after the last one is then the first byte of the data.
+  const end = (/^ply\r(?!\n)/.test(text) ? /\rend_header[ \t]*\r/ : /\nend_header[ \t]*\r?\n/).exec(text);
   if (!/^ply\s/.test(text) || !end) throw new Damaged("This is not a PLY file, or it is damaged. Download or export it again.");
   const elements: Element[] = [];
   let format = "";
-  for (const line of text.slice(0, end.index).split("\n").slice(1)) {
+  for (const line of text.slice(0, end.index).split(/\r\n?|\n/).slice(1)) {
     const [word, ...rest] = line.trim().split(/\s+/), kind = (name: string) => {
       const known = kinds[name] ?? name;
       if (!sizes[known]) throw damaged();
