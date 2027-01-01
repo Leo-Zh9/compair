@@ -271,6 +271,13 @@ test("files in two units and unrelated parts get a hint, and an edit gets none",
     assert.deepEqual(await hints(plate(...after), plate(...before)), [], before.join());
   }
   assert.deepEqual(await hints(plate(3, 30, 300), plate(30, 300, 3000)), units("new", 10));
+  // A change of scale is one cause for all parts. An edit that only makes the model wider is none, nor is one part that grew.
+  const grown = (text) => [`The whole model is ${text} in every direction, as after a change of scale.`];
+  const apart = (name, boxes, k = 1) => file(name, boxes.map(([at, size], i) => `o part ${i}\n${box(at, size, k, 8 * i).join("\n")}\n`).join(""));
+  assert.deepEqual(await hints(apart("old.obj", bracket), apart("new.obj", bracket, 1.01)), grown("1% larger"));
+  assert.deepEqual(await hints(apart("old.obj", bracket, 1.25), apart("new.obj", bracket)), grown("20% smaller"));
+  assert.deepEqual(await hints(apart("old.obj", bracket), apart("new.obj", [[[0, 0, 0], [121.2, 80.8, 10.1]], [[0, 0, 10.1], [121.2, 20, 40.4]]])), []);
+  assert.deepEqual(await hints(old, obj("new.obj", bracket, 1.01)), []);
   // The hint is no difference, and it hides no change.
   const { report } = await compare(old, obj("new.obj", edited, 0.1), noCad);
   assert.equal(report.counts.geometry_modified, 1);
@@ -2177,6 +2184,12 @@ test("names that changed in place are renames", async () => {
   // So the posts moved one place along, although two of them stand where another stood.
   assert.deepEqual(await run([["left", 0], ["middle", 20], ["right", 40]], [["left", 23], ["middle", 40], ["right", 60]]),
     ["left position_modified", "middle position_modified", "right position_modified"]);
+});
+
+test("a name that only the assembly lends to a part does not outweigh an equal part in its place", async () => {
+  const arm = async (named) => ({ parts: (await model(tetras([["plate", 0, 5], ["encoder", 8, 4.8]]), "mm", noCad)).parts.map((p, i) => ({ ...p, name: named[i], node: "arm", path: ["arm", named[i]] })) });
+  const { changes } = approximateDiff(await arm(["arm", "encoder"]), await arm(["COMPOUND", "SOLID"])).report;
+  assert.deepEqual(changes.filter((c) => c.category !== "metadata_changed"), []);
 });
 
 test("two groups of the same part each follow their own assembly", async () => {

@@ -31,6 +31,7 @@ export interface ParsedPart {
   painted?: Painted; // in a format whose colors are read
   shape?: string; // the same for all copies of a part in one file
   undrawn?: number; // faces that the CAD kernel could not make triangles for
+  torn?: boolean; // whether it has a hole that a closed solid cannot have
   faces?: number; // of a part from an exact format
 }
 
@@ -76,6 +77,7 @@ interface Desc {
 interface Part extends ParsedPart {
   key: string; // normalised name
   group: string; // the key, or one group for all parts that nobody named
+  borrowed: boolean; // whether the name is that of its assembly, as its own says nothing
   label: string; // name shown to people
   d: Desc;
 }
@@ -395,7 +397,7 @@ function prepare(parsed: Parsed): Part[] {
     const raw = own || p.node || p.name || "unnamed";
     const key = normaliseName(raw);
     const label = WRITER.test(raw) ? [...p.path].reverse().find((name) => name && !WRITER.test(name)) ?? raw : raw;
-    return { ...p, key, group: MADE_UP.test(key) ? NAMELESS : key, label, d: describe(p.positions, p.index) };
+    return { ...p, key, group: MADE_UP.test(key) ? NAMELESS : key, borrowed: !own && raw !== "unnamed", label, d: describe(p.positions, p.index) };
   });
 }
 
@@ -751,13 +753,14 @@ export function approximateDiff(
     }
     named.push([bs, hs]);
   }
-  // The same shape in the same place under another name was renamed, if no part of the other
-  // revision has its name, or if two different parts swapped theirs. Otherwise the name counts.
+  // The same shape in the same place under another name was renamed, if no part left in the
+  // other revision has its name, which its assembly did not lend it, or if two different parts swapped theirs. Otherwise the name counts.
   const inPlace = pairsAt(shift, free(base), free(head), tol, alike);
+  const namesakes = [free(head), free(base)].map((ps) => new Set(ps.filter((p) => !p.borrowed).map((p) => p.group)));
   const swaps = new Map(inPlace.map((pair) => [JSON.stringify(pair.map((p) => p.group)), pair[0]]));
   take(inPlace.filter(([b, h]) => {
     const other = swaps.get(JSON.stringify([h.group, b.group]));
-    return (other && !alike(b, other)) || [b, h].every((p, i) => p.group === NAMELESS || !(i ? before : after).has(p.group));
+    return (other && !alike(b, other)) || [b, h].every((p, i) => p.group === NAMELESS || p.borrowed || !namesakes[i].has(p.group));
   }));
   const groups = named.map(([bs, hs]) => ({ bs: free(bs), hs: free(hs) })).map((g) => ({ ...g, sameCount: g.bs.length === g.hs.length }));
   // Identical copies cannot say which one went where, and the nearest one is often
@@ -1118,7 +1121,7 @@ export function approximateDiff(
     }
     if ((!same && meshed !== "same") || sampled || reflected) {
       // A face that only one of the two shows is no difference between them.
-      const gap = (b.undrawn ?? 0) !== (h.undrawn ?? 0);
+      const gap = (b.undrawn ?? 0) !== (h.undrawn ?? 0) || !b.torn !== !h.torn;
       add({
         category: gap || meshed ? "geometry_inconclusive" : "geometry_modified", name: h.label, occ,
         // The gap to a mirror image says nothing more.
