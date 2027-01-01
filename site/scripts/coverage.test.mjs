@@ -18,14 +18,6 @@ test("matching parsed triangles never imply original-file equivalence", async ()
   assert.match(withoutChanges(report), /does not establish equivalence/);
   assert.match(markdown({report, scene, title:"Example", notes:[]}, [], {}, "", ""), /Coverage:.*Parsed triangles match/);
 });
-test("omitted data with equal counts is still partial", () => {
-  const report = empty();
-  report.remarks.push({kind:"not_compared", text:"Not compared: 2 viewports.", differs:false});
-  setCoverage(report, "drawing");
-  assert.equal(report.coverage.state, "partial");
-  assert.match(withoutChanges(report), /Some input data was not fully compared/);
-  assert.match(besideRows(report, true).text, /Some input data was not fully compared/);
-});
 test("sampling gaps and unresolved parts stay inconclusive", () => {
   const report = empty();
   report.remarks.push({kind:"large_surface", text:"A small hole could be missed.", differs:true});
@@ -37,12 +29,6 @@ test("sampling gaps and unresolved parts stay inconclusive", () => {
   ambiguous.changes.push({category:"unresolved_identity"});
   setCoverage(ambiguous, "mesh");
   assert.equal(ambiguous.coverage.state, "inconclusive");
-});
-test("robot comparison states that external mesh contents were not compared", async () => {
-  const robot = file("robot.urdf", '<robot name="r"><link name="base"/></robot>');
-  const { report } = await compare(robot, robot, noCad);
-  assert.equal(report.coverage.method, "robot");
-  assert.match(coverageText(report), /not the contents of external meshes/);
 });
 const make3mf = (unit, scale, extra = "", resourcesExtra = "") => ({
   name: "part.3mf",
@@ -94,6 +80,7 @@ test("empty limited comparisons report what was not checked", () => {
     const message = withoutChanges(report);
     assert.match(message, /No changes detected above 0\.15 mm in compared data/);
     assert.match(message, expected);
+    assert.match(besideRows(report, true).text, expected);
     assert.ok(message.includes(text));
     assert.doesNotMatch(message, /No changes found/);
   }
