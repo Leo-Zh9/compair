@@ -313,10 +313,10 @@ const many = (count, one) => Array.from({ length: count }, (_, k) => (typeof one
 test("each list of a review ends at its limit", () => {
   const block = pack(full()), row = headOf(block).report.changes[2], space = { ...part(-1), id: "none" };
   const limits = {
-    formats: [2, "step"], notes: [50, "note"], "report.notes": [50, "note"], "report.changes": [20_000, { category: "added", level: "part", name: "post", occ: { base: [], head: [1] } }], "report.changes.0.occ.base": [5000, 1], "report.changes.0.occ.head": [5000, 0],
+    formats: [2, "step"], notes: [50, "note"], "report.notes": [50, "note"], "report.changes": [30_000, { category: "added", level: "part", name: "post", occ: { base: [], head: [1] } }], "report.changes.0.occ.base": [15_000, 1], "report.changes.0.occ.head": [15_000, 0],
     "report.changes.2.numbers": [200, row.numbers[0]], "report.bom": [10_000, { name: "plate", kind: "part", base_qty: 1, head_qty: 1, delta: 0 }], "report.geometry_bom": [10_000, { name: "plate", kind: "part", base_qty: 1, head_qty: 1, delta: 0 }],
     "report.impacted_assemblies": [5000, { head: "d0", name: "top", because: [] }], "report.impacted_assemblies.0.because": [50, "plate: added"], "report.remarks": [100, { kind: "left_out", text: "One part was left out.", differs: false }],
-    "report.remarks.0.parts": [200, { name: "post", count: 1, mm: 0.02 }], "report.undrawn": [5000, { name: "plate", base: 1, head: 0 }], "scene.pairs": [10_000, [1, 0]], "scene.base": [5000, space], "scene.head": [5000, space],
+    "report.remarks.0.parts": [200, { name: "post", count: 1, mm: 0.02 }], "report.undrawn": [5000, { name: "plate", base: 1, head: 0 }], "scene.pairs": [15_000, [1, 0]], "scene.base": [15_000, space], "scene.head": [15_000, space],
     "report.changes.2.after": [5000, 1], "report.changes.2.evidence": [5000, "word"],
   };
   for (const [path, [most, one]] of Object.entries(limits)) {
@@ -331,10 +331,10 @@ test("each list of a review ends at its limit", () => {
       if (less) thing[name].pop();
       else thing[name].push(value);
     }), path);
-  // Meshes: 10,000 names of one mesh are one mesh.
+  // Meshes: 30,000 names of one mesh are one mesh.
   const name = headOf(block).scene.meshes[0];
-  assert.equal(new Set(opens(changed(block, set("scene.meshes", many(10_000, name)))).scene.meshes).size, 1);
-  refused(changed(block, set("scene.meshes", many(10_001, name))), "10,001 meshes");
+  assert.equal(new Set(opens(changed(block, set("scene.meshes", many(30_000, name)))).scene.meshes).size, 1);
+  refused(changed(block, set("scene.meshes", many(30_001, name))), "30,001 meshes");
 });
 
 test("a part, a pair and a change name only what is there", () => {
@@ -715,9 +715,9 @@ test("a revision shows at most as many parts and triangles as the site reads fro
   refused(showing([...full, 1]), "4,000,001 triangles in the old revision");
   refused(showing([0], [1, ...full]), "4,000,001 triangles in the new revision");
   refused(showing(many(5000, 0)), "10 million triangles");
-  assert.equal(opens(showing(many(5000, 1), many(5000, -1))).scene.head.length, 5000);
-  refused(showing(many(5001, 1)), "5,001 parts");
-  refused(showing([0], many(5001, -1)), "5,001 parts");
+  assert.equal(opens(showing(many(15_000, 1), many(15_000, -1))).scene.head.length, 15_000);
+  refused(showing(many(15_001, 1)), "15,001 parts");
+  refused(showing([0], many(15_001, -1)), "15,001 parts");
 });
 
 test("checking reads each number of the geometry once, however often the head names it", () => {

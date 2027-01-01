@@ -1,6 +1,7 @@
 import type { Coordinates } from "../approx/precision.ts";
 // Local import budgets. Public GitHub downloads and compressed 3MFs have separate limits.
 export const maxParts = 5_000;
+export const maxShapes = 15_000; // of an SVG or LightBurn file. With 40,000 the page moves at 8 frames a second instead of 30.
 export const maxTriangles = 4_000_000;
 export const standardBytes = 100 * 1024 * 1024;
 export const binaryStlBytes = 84 + maxTriangles * 50;

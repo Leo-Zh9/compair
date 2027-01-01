@@ -1,12 +1,12 @@
 // Collect the shapes of a cut file in the drawing that a DXF is read into.
 import { maxPoints, strokePart } from "./drawing.ts";
 import { describe, type Drawing, type Entity, type Point } from "./entities.ts";
-import { maxParts } from "./limits.ts";
+import { maxShapes } from "./limits.ts";
 import type { Long, Piece } from "./remarks.ts";
 import { shapeOf, tidy, type Stroke } from "./strokes.ts";
 import { Unsupported } from "./unsupported.ts";
 
-export const tooMany = "Choose a drawing with at most 5,000 shapes.";
+export const tooMany = "Choose a drawing with at most 15,000 shapes.";
 const longest = 500; // characters of a name
 
 export function entityOf(name: string, handle: string, layer: string, stroke: Stroke): Entity {
@@ -38,7 +38,7 @@ export function strokeDrawing(placeless: boolean) {
       strokes.forEach((one, i) => {
         const stroke = tidy(one);
         if (!stroke) return leave("empty shape", layer, kind, [one.from]);
-        if (items.size >= maxParts) throw new Error(tooMany);
+        if (items.size >= maxShapes) throw new Error(tooMany);
         let handle = id + (strokes.length > 1 ? "." + (i + 1) : "");
         if (items.has(handle)) handle = "#" + (items.size + 1) + " " + handle; // two shapes with one ID
         const item = entityOf(kind + " " + handle, handle, layer, stroke);

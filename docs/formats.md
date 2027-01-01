@@ -88,11 +88,11 @@ An SVG shape is sorted by the color of its line, and by its fill when it has one
 
 LightBurn is in beta and still being tested. Its format has no public specification. The comparison follows public descriptions of it. It refuses a curve, a corner radius or a type of shape that it cannot read exactly, and compares texts, images and polygons as they are written, without showing them. Hidden layers and layers without output are compared too. The report says when cut settings are not written the same in both files, but not what is different. Tabs, power scale and cut order are not compared.
 
-An SVG, a LightBurn project and a DXF can be compared with each other. Layers and colors are then left out, and texts are only counted. Where one file has an outline and the other has single lines and arcs, they are compared line by line, in drawings of up to 5,000 lines. Both files need the same origin.
+An SVG, a LightBurn project and a DXF can be compared with each other. Layers and colors are then left out, and texts are only counted. Where one file has an outline and the other has single lines and arcs, they are compared line by line, in drawings of up to 15,000 lines. Both files need the same origin.
 
 A drawing is shown from straight above. Drag or use the arrow keys to move it, and scroll to zoom to the pointer. Lines keep their width at every zoom.
 
-A drawing can have up to 5,000 entities and 325,000 preview points. A circle takes 65 of them. Its blocks can hold 50,000 entities and 325,000 corners of old-style polylines, also those that it does not use. A drawing that defines a block twice, or after its use, is refused.
+A DXF can have up to 5,000 entities, and an SVG or LightBurn file up to 15,000 shapes, with up to 325,000 preview points. A circle takes 65 of them. The blocks of a DXF can hold 50,000 entities and 325,000 corners of old-style polylines, also those that it does not use. A drawing that defines a block twice, or after its use, is refused.
 
 ## Robotics
 
