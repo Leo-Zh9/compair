@@ -9,7 +9,7 @@ const same = (ext: string) => formatForExtension(ext === "xacro" ? "urdf" : ext)
 type Limit = [place: number, concerns: (formats: string[]) => boolean, text: string];
 const shared: Limit[] = [
   [0, (formats) => formats.some((x) => formatForExtension(x)?.beta),
-    "Beta types are still being tested: " + browserFormats.filter(({ beta }) => beta).map(({ name }) => name).join(", ") + ". Check important results another way."],
+    "Beta types are still being tested: " + browserFormats.filter(({ beta }) => beta).map(({ name }) => name).join(", ") + ". Also check important results yourself."],
   [5, (formats) => formats.some((x) => formatForExtension(x)?.group === "cad"),
     "STEP, IGES, BREP and FreeCAD files are converted to meshes. Export native CAD as STEP to retain assembly structure. Feature history and constraints are excluded."],
   [45, any(/^(stl|obj|ply|brep)$/),

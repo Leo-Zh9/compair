@@ -6,7 +6,7 @@ This guide describes `main`. The [workflow in the README](../README.md) pins an 
 
 ## Choose the comparison
 
-**Beta** types are still being tested, often because the format is closed or hard to read. Check important results from them another way.
+**Beta** types are still being tested, often because the format is closed or hard to read. Also check important results from them yourself.
 
 | Input | What reviewers see | Boundaries |
 | --- | --- | --- |

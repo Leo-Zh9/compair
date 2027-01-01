@@ -50,7 +50,7 @@ The workflow has to list its own path under `on.pull_request.paths`, as the supp
 When STL, 3MF or OBJ files changed, the comment and the job summary start with a list by file name that you can paste into release notes. It needs no setting. **Brief** shows only the numbers.
 
 - **Print again.** The shape changed, or bodies in the file came or went. A 3MF in which items were only switched off for printing is listed under **May have changed**.
-- **May have changed, check before printing.** No change was found, but the files are not proven to hold the same shape. The comparison measures samples and has a threshold, so it can miss a small hole in a thin sheet. Files that were not compared, inconclusive results and parts that moved or turned are here too.
+- **May have changed, check yourself before printing.** No change was found, but the files are not proven to hold the same shape. The comparison measures samples and has a threshold, so it can miss a small hole in a thin sheet. Files that were not compared, inconclusive results and parts that moved or turned are here too.
 - **Not compared, the run was stopped.** The review ended before these files.
 - **New** and **Removed.** Files that this pull request adds or deletes.
 - **Same shape.** Both files have the same bodies with exactly the same triangles. Every triangle is compared, none is sampled. In a 3MF everything else has to be equal as well, apart from dates and preview pictures. It includes files that were only renamed or moved to another folder.

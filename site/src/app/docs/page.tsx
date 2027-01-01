@@ -55,7 +55,7 @@ export default function DocsPage() {
           </section>
           <section id="formats" aria-labelledby="formats-title">
             <h2 id="formats-title">Supported formats</h2>
-            <p>Compare models with models, robots with robots and drawings with drawings. Export self-contained files and unpack archives first. <span className="docs-beta">Beta</span> types are still being tested, so check important results another way.</p>
+            <p>Compare models with models, robots with robots and drawings with drawings. Export self-contained files and unpack archives first. <span className="docs-beta">Beta</span> types are still being tested, so also check important results yourself.</p>
             {families.map(([label, formats]) => (
               <div className="docs-formats" key={label}>
                 <h3>{label}</h3>
