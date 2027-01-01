@@ -50,7 +50,7 @@ jobs:
           cache-dependency-path: site/package-lock.json
       - run: npm ci --no-audit --no-fund
       - run: npm run build
-      - run: npx playwright install --with-deps chromium
+      - run: npx playwright install --only-shell chromium # the runner has the libraries that it needs
       - name: Browser review
         timeout-minutes: 12 # less than the job, so that the pictures are still kept
         env:
