@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { compare } from "../src/formats/compare.ts";
 import { describe } from "../src/approx/diff.ts";
 import { model } from "../src/formats/model.ts";
-import { nativeSphere, sameNativeSphere } from "../src/formats/nativeSphere.ts";
+import { nativeSphere, sameNativeSphere } from "../src/formats/step/nativeSphere.ts";
 const require = createRequire(import.meta.url);
 let kernel;
 const reader = async () => kernel ??= await require("occt-import-js")();

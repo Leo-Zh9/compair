@@ -62,7 +62,7 @@ export const dracoPrimitives = ({ meshes = [] }: Gltf) =>
 export function checkGltf({ scene = 0, scenes = [], nodes = [], meshes = [], accessors = [], bufferViews = [] }: Gltf) {
   const size = sizes((id: number) => 1 + (meshes[nodes[id]?.mesh ?? -1]?.primitives?.length ?? 0), (id) => nodes[id]?.children ?? []);
   refuseCopies((scenes[scene]?.nodes ?? []).reduce((sum, id) => sum + size(id), 0));
-  // A compressed shape has its data elsewhere, and its reader has a limit of its own (draco.ts).
+  // A compressed shape has its data elsewhere, and its reader has a limit of its own (gltf/draco.ts).
   const packed = new Set(dracoPrimitives({ meshes }).flatMap(({ attributes = {}, indices, extensions }) =>
     [indices, ...Object.entries<number>(attributes).flatMap(([name, id]) => (extensions!.KHR_draco_mesh_compression.attributes?.[name] === undefined ? [] : id))]));
   const empty = (inside: boolean) => accessors.reduce((sum, { bufferView, count }, id) => sum + (bufferView === undefined && packed.has(id) === inside ? count : 0), 0);

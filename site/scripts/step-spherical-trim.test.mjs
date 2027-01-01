@@ -7,8 +7,8 @@ import { compare } from "../src/formats/compare.ts";
 import { describe } from "../src/approx/diff.ts";
 import { flatten, OCCT_PARAMS } from "../src/approx/flatten.ts";
 import { joinFaces } from "../src/formats/shells.ts";
-import { verifyStepSphericalTrim } from "../src/formats/stepSphericalTrim.ts";
-import { Step } from "../src/formats/solids.ts";
+import { verifyStepSphericalTrim } from "../src/formats/step/stepSphericalTrim.ts";
+import { Step } from "../src/formats/step/solids.ts";
 
 const require = createRequire(import.meta.url);
 let kernel;

@@ -1,4 +1,7 @@
-const EXTENSION = /\.(step|stp|iges|igs|brep|brp|fcstd|stl|obj|3mf|3dm|ifc|glb|gltf|urdf|xacro|sdf|xml|dxf|svg|lbrn2?|kicad_pcb|kicad_sch|brd|sch|dwg|gds|gdsii|gds2|gbr|ger|g[tb][lsop]|gko|gm1|g[1-4]|drl|xln|ply)$/i;
+import { browserFormats } from "../../formats/registry.ts";
+
+const endings = browserFormats.filter((format) => !format.fullNames).flatMap((format) => format.extensions);
+const EXTENSION = new RegExp(`\\.(${[...endings, "brp"].join("|")})$`, "i");
 
 /** What the files are called until someone names them. */
 export const BEFORE = "Before";

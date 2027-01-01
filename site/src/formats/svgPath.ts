@@ -15,7 +15,8 @@ function finite(text: string, what: string) {
 }
 
 export function numbersOf(text: string, what: string): number[] {
-  if (!new RegExp(`^\\s*(?:${number}(?:\\s*,\\s*|\\s+|(?=[-+.])|\\s*$))*$`).test(text)) throw damaged(what);
+  // The group in (?=…) keeps each number whole. Read as 1 and .5 as well, each 1.5 would double the time.
+  if (!new RegExp(`^\\s*(?:(?=(${number}))\\1(?:\\s*,\\s*|\\s+|(?=[-+.])|\\s*$))*$`).test(text)) throw damaged(what);
   return (text.match(new RegExp(number, "g")) ?? []).map((one) => finite(one, what));
 }
 
