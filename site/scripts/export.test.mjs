@@ -139,7 +139,7 @@ test("the export does not say that nothing changed when the threshold hides a di
 
 test("the limits are those of the open formats", () => {
   const firstWords = (...formats) => browserLimits(...formats).map((text) => text.split(/[ ,]/)[0]);
-  const all = ["STEP", "STL", "Check", "Use", "Surface", "URDF", "ASCII", "SVG", "LightBurn"];
+  const all = ["STEP", "STL", "Check", "Use", "Surface", "URDF", "ASCII", "SVG", "LightBurn", "Gerber"];
   assert.deepEqual(firstWords(), all);
   assert.deepEqual(firstWords(["stl", "stl"]), ["STL", "Surface"]);
   assert.deepEqual(firstWords(["step", "stl"]), ["STEP", "STL", "Check", "Surface"]);
@@ -151,6 +151,7 @@ test("the limits are those of the open formats", () => {
   assert.deepEqual(firstWords(["urdf", "xacro"]), ["URDF"]);
   assert.deepEqual(firstWords(["dxf", "dxf"]), ["ASCII"]);
   assert.deepEqual(firstWords(["lbrn", "lbrn2"]), ["LightBurn"]);
+  assert.deepEqual(firstWords(["gbr", "gtl"]), ["Gerber"]);
   for (const format of extensions) assert.ok(browserLimits([format]).length, format);
 });
 

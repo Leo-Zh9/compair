@@ -24,6 +24,8 @@ export const browserFormats: readonly BrowserFormat[] = [
   { name: "ASCII DXF", extensions: ["dxf"], family: "drawing", group: "structured" },
   { name: "SVG", extensions: ["svg"], family: "drawing", group: "structured" },
   { name: "LightBurn", extensions: ["lbrn2", "lbrn"], family: "drawing", group: "structured", beta: true },
+  { name: "Gerber", extensions: ["gbr", "ger", "gtl", "gbl", "gts", "gbs", "gto", "gbo", "gtp", "gbp", "gko", "gm1", "g1", "g2", "g3", "g4"], family: "drawing", group: "structured" },
+  { name: "Excellon drill", extensions: ["drl", "xln"], family: "drawing", group: "structured" },
 ];
 
 export const extensions = browserFormats.flatMap((format) => format.extensions);

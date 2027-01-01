@@ -15,6 +15,8 @@ Open [Compare files](https://compair-cad.vercel.app/studio/?files=1) and choose 
 | ASCII DXF | Layer, coordinates, thickness and sizes for lines, circles, arcs, ellipses, splines and lightweight polylines | Model space only. Texts, dimensions, leaders and filled areas are left out and counted. Blocks are compared by the geometry that they place. Other entities, including viewports in model space or a block, are refused. |
 | SVG | Layer, color, coordinates and sizes of paths, rectangles, circles, ellipses, lines, polylines and polygons | For laser cutting. Transforms, `viewBox`, `use` and `symbol` are applied. Texts and images are left out and counted. Clips, masks and filters are not applied, only counted. |
 | LightBurn LBRN2 or LBRN (Beta) | Cut layer, coordinates and sizes of rectangles, ellipses, paths and groups | Cut settings such as speed and power are not compared. Texts, images and polygons are left out and counted. |
+| Gerber RS-274X, X2 and X3 | Place, shape and size of pads, tracks and areas in one layer of a circuit board | Apertures, macros, arcs, areas, step and repeat, block apertures and polarity are read. Names of nets and parts are not compared. |
+| Excellon DRL or XLN | Place and diameter of holes, and the ends and width of slots | The file has to say its unit, and where the decimal point is. Tool numbers, speeds and plating are not compared. |
 
 Compare two files from the same family. A STEP plate and an STL print can be compared directly. Drawings pair with drawings and robots pair with robots. Local 3D comparisons allow up to 5,000 parts and four million triangles per revision. The browser checks both limits after import. The nodes of a DAE or glTF, with all copies, and the groups of an OBJ are counted before that, and more than 50,000 are refused. Public GitHub previews and ordinary local files are limited to 100 MB each. A local binary STL can reach 200,000,084 bytes (four million 50-byte triangles plus the header). The models in a 3MF must also fit within 200 MB after decompression.
 
@@ -90,9 +92,21 @@ LightBurn is in beta and still being tested. Its format has no public specificat
 
 An SVG, a LightBurn project and a DXF can be compared with each other. Layers and colors are then left out, and texts are only counted. Where one file has an outline and the other has single lines and arcs, they are compared line by line, in drawings of up to 15,000 lines. Both files need the same origin.
 
+### Circuit boards
+
+Compare one layer with the same layer of another revision, and a drill file with a drill file. The report says when the two files name different layers. Shapes match by geometry, then by the pin that the file names, such as `U1.4`, then by position. So the order of the file and the numbers of its apertures do not count. A pad or hole without a pin that moved by more than its size, or by more than 1 mm when it is smaller, is listed as removed and added.
+
+What the file draws is compared, not only what it looks like. A track below a filled area is listed when it changes, although the layer looks the same. A new version of a layout program can draw the same pad in another way, and that is listed too. The report says when a file draws and erases in another order.
+
+A layer that moved, turned or was mirrored as a whole is listed once. When two files have another unit or number of decimals, a difference that their last digits explain is not listed. The report counts those of more than 0.0001 mm.
+
+Pads and tracks are shown with their real size, areas by their outline, and what a file erases by its center line or outline. A pad with a hole or gaps is shown without them.
+
+Refused are Gerber files without a number format or without an end, files with incremental coordinates, moiré apertures, negative images, and drill files with repeated blocks or an offset. Files of the old format RS-274D cannot be read.
+
 A drawing is shown from straight above. Drag or use the arrow keys to move it, and scroll to zoom to the pointer. Lines keep their width at every zoom.
 
-A DXF can have up to 5,000 entities, and an SVG or LightBurn file up to 15,000 shapes, with up to 325,000 preview points. A circle takes 65 of them. The blocks of a DXF can hold 50,000 entities and 325,000 corners of old-style polylines, also those that it does not use. A drawing that defines a block twice, or after its use, is refused.
+A DXF can have up to 5,000 entities, and any other drawing up to 15,000 shapes, with up to 325,000 preview points. A circle takes 65 of them. The blocks of a DXF can hold 50,000 entities and 325,000 corners of old-style polylines, also those that it does not use. A drawing that defines a block twice, or after its use, is refused.
 
 ## Robotics
 

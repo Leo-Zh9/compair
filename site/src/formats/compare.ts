@@ -10,8 +10,12 @@ import { belowThreshold, byName, comparePieces, count, notCompared, perPart, rem
 import { matchJoints, matchShapes, robot } from "./robot.ts";
 import { drawing, refuseBinary } from "./drawing.ts";
 import { matchDrawings } from "./placements.ts";
-import { tolerance } from "./entities.ts";
+import { tolerance, type Drawing } from "./entities.ts";
 import { resolveOcctParams, type PrecisionTier } from "../approx/flatten.ts";
+import { toolbox } from "./apertures.ts";
+import { boardRemarks, closer } from "./board.ts";
+import { drillReader } from "./drill.ts";
+import { gerberReader } from "./gerber.ts";
 import { lightburnReader } from "./lightburn.ts";
 import { cutFileRemarks, plain, sameJoins } from "./mixed.ts";
 import { formatForExtension } from "./registry.ts";
@@ -203,10 +207,16 @@ export async function compare(
     });
     const layers = new Map<string, string>(); // the old file is read first, so its spelling is shown
     const [before, after] = [base, head].map((file) => formatForExtension(ext(file.name))!.name), mixed = before !== after;
+    const board = [before, after].some((name) => name === "Gerber" || name === "Excellon drill"), toolOf = toolbox();
+    if (mixed && board) throw new Error("Compare a Gerber file with another Gerber file, and a drill file with another drill file.");
     let page: number | undefined; // two SVGs count from the page of the old one
     return run(
       (bytes, side) => {
         const type = side === "base" ? before : after;
+        if (board) {
+          const again = (type === "Gerber" ? gerberReader : drillReader)(drawingText(bytes), toolOf);
+          return { drawing: again(), text: "", again };
+        }
         if (type !== "ASCII DXF") {
           const read = (type === "SVG" ? svgReader : lightburnReader)(xmlText(bytes)), counted = page;
           const again = (sheet?: Sheet, placeless?: boolean) => (mixed ? plain : same)(read(sheet, placeless, counted));
@@ -221,12 +231,22 @@ export async function compare(
         return { drawing: again(), text, again };
       },
       (old, now) => {
+        let rounding: ReturnType<typeof closer> | undefined;
+        if (board) {
+          const { again } = old, near = (drawing: Drawing, moved: boolean) => (rounding = closer(drawing, now.drawing, moved)).drawing;
+          old = { ...old, drawing: near(old.drawing, false), again: (sheet) => near(again(sheet), !!sheet) };
+        }
         const rounded = sameDecimals(old, now), laid = rounded ? { ...rounded, found: undefined } : laidOut(old, now), { found } = laid;
         const [a, b] = mixed ? sameJoins(laid.a, laid.b) : [laid.a, laid.b];
         const result = records(rounded ? old.drawing : a, matchDrawings(a, b)),
           left = mixed ? undefined : comparePieces(a.left, b.left, !found?.turn && !found?.mirrored);
         result.report.threshold_mm = tolerance;
         if (found) tellSheet(result, found);
+        if (rounding?.count) {
+          const { count: n, most } = rounding, one = n === 1;
+          const text = `${count(n, "shape")} ${one ? "differs" : "differ"} only by the rounding of the files, by ${+most.toPrecision(2)} mm or less, and ${one ? "is" : "are"} not listed. An edit as small as this would not show.`;
+          remark(result.report, { kind: "fewer_decimals", text, differs: true });
+        }
         if (rounded) {
           const { side, count: n, most } = rounded;
           const text = `The ${side} file has fewer decimals. ${count(n, "shape")} ${n === 1 ? "differs" : "differ"} only by that, up to ${+most.toPrecision(2)} mm, and ${n === 1 ? "is" : "are"} not listed. An edit as small as this would not show.`;
@@ -239,6 +259,7 @@ export async function compare(
         const skipped = notCompared(was, is);
         if (skipped) remark(result.report, skipped);
         for (const said of cutFileRemarks(old.drawing, now.drawing, mixed)) remark(result.report, said);
+        if (board) for (const said of boardRemarks(a, b, [base.name, head.name])) remark(result.report, said);
         result.scene.flat = true;
         return result;
       },

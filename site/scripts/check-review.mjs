@@ -553,7 +553,7 @@ async function touchFiles() {
         assert.equal(await compare.isDisabled(), true);
       };
       await said("notes.txt is unsupported.", textFile("notes.txt", "a"), textFile("new.obj", "a"));
-      await said("Select two 3D models, two robot descriptions or two DXF drawings.", textFile("old.obj", "a"), fixture("arm-v2.urdf"));
+      await said("Select two 3D models, two robot descriptions or two drawings.", textFile("old.obj", "a"), fixture("arm-v2.urdf"));
       await p.close();
     }
     console.log("a touch screen offers all files");
@@ -2021,6 +2021,7 @@ const groups = [
     checkResponsive,
     checkCompactSplit,
     async () => (await import("./check-cut-files.mjs")).checkCutFiles(),
+    async () => (await import("./check-board-files.mjs")).checkBoardFiles(),
     () => import("./check-local-review-vault.mjs"),
     () => import("./check-portable-review.mjs"),
     checkReviewEntry,
