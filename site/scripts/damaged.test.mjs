@@ -191,3 +191,14 @@ test("many comments in a row do not hold a file up", () => {
   assert.match(said[0], /^At least one STEP file is damaged\. Data such as a color or a property is missing/, run.stderr);
   assert.equal(said.length, 3, run.stdout);
 });
+
+test("a list of points with one that cannot be read does not hold an SVG up", () => {
+  const run = spawnSync(process.execPath, ["--no-warnings", "--input-type=module", "-e", `
+    import { numbersOf } from ${JSON.stringify(new URL("../src/formats/svgPath.ts", import.meta.url).href)};
+    console.log(numbersOf("0.5,0.25 1.5.5-2e1 ", "point").join());
+    for (const end of ["NaN,NaN", "1.5px"]) try { numbersOf("0.5,0.25 ".repeat(5000) + end, "point"); } catch (error) { console.log(error.message); }`],
+  { encoding: "utf8", timeout: 5000 });
+  assert.equal(run.error, undefined);
+  const refused = "Invalid SVG. A point cannot be read. Export the drawing again.";
+  assert.deepEqual(run.stdout.trim().split("\n"), ["0.5,0.25,1.5,0.5,-20", refused, refused], run.stderr);
+});
