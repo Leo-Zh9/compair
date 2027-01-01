@@ -104,7 +104,7 @@ function read(model: Uint8Array, unmeasured: Unmeasured) {
         scale = scales.get(a.unit ?? "millimeter") ?? 0;
         if (!scale) throw new Error("Unsupported 3MF unit. Export the file again.");
         production = Object.keys(a).filter((k) => a[k] === productionSpace).map((k) => k.replace(/^xmlns:/, ""));
-        if (a.requiredextensions?.trim().split(/\s+/).some((prefix) => !production.includes(prefix)))
+        if (a.requiredextensions?.split(/\s+/).filter(Boolean).some((prefix) => !production.includes(prefix)))
           refused = "The 3MF model needs an extension. Export a plain 3MF model.";
         break;
       case "object":
