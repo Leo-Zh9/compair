@@ -1,7 +1,7 @@
-// What the comparisons of KiCad boards and schematics have in common: how things are paired, and how the edits become rows.
+// What the comparisons of boards and schematics have in common: how things are paired, and how the edits become rows.
 import type { Change, EntityChange, Remark } from "../types.ts";
 import { bounds, cellOf, cellsNear, type Point } from "./entities.ts";
-import { placeStep, type Fields, type Item, type Value } from "./kicad.ts";
+import { placeStep, type Fields, type Item, type Program, type Value } from "./kicad.ts";
 import { segmentsOf, strokes } from "./kicadStrokes.ts";
 import { maxParts, maxTriangles } from "./limits.ts";
 import type { Document, Joined, RecordItem } from "./records.ts";
@@ -108,10 +108,10 @@ export function shorter(before: string | undefined, after: string | undefined, m
 
 // The rows of a comparison, and what the view shows for them
 // `always` are the fields that mean the same in every version when they are missing.
-export function collect(sameFormat: boolean, always: (field: string) => boolean = () => false) {
+export function collect(program: Program, sameFormat: boolean, always = program.always) {
   const joined: Joined[] = [], drawn: { id: string; name: string; path: string[]; before?: Point[][]; after?: Point[][]; changed: boolean }[] = [];
   const edits = new Map<string, { edit: Edit; names: string[]; ids: Set<string>; title?: (n: number) => string }>();
-  let unsaid = 0; // settings that only the file of another KiCad version has
+  let unsaid = 0; // settings that only the file of another version has
 
   // One thing in the view. Its lines are the same object in both files when they are the same.
   const draw = (id: string, name: string, path: string[], before: Point[][] | undefined, after: Point[][] | undefined, changed = true) => {
@@ -156,7 +156,7 @@ export function collect(sameFormat: boolean, always: (field: string) => boolean 
     for (const side of ["before", "after"] as const)
       if (drawn.reduce((sum, one) => sum + segmentsOf(one[side] ?? one.after ?? []), 0) > room) throw new Error(`The ${noun} has too many lines to show. Choose a smaller ${noun}.`);
     for (const { id, name, path, before, after, changed } of drawn) {
-      const after_ = after && strokes(after, name, path), before_ = changed ? before && strokes(before, name, path) : after_;
+      const after_ = after && strokes(after, name, path, program.up), before_ = changed ? before && strokes(before, name, path, program.up) : after_;
       const record = (part: typeof after_, side: string): RecordItem => ({ name, level: noun, fields: new Map(changed ? [["", side]] : []), parts: part?.index.length ? [part] : [] });
       if (before_) base.set(id, record(before_, "old"));
       if (after_) head.set(id, record(after_, "new"));
@@ -164,9 +164,9 @@ export function collect(sameFormat: boolean, always: (field: string) => boolean 
     return [{ items: base, notes: [note] }, { items: head, notes: [note], joined }];
   }
 
-  const versions = (): Remark[] => (sameFormat ? [] : [{
+  const versions = (): Remark[] => (sameFormat || (program.up && !unsaid) ? [] : [{
     kind: "not_compared", differs: unsaid > 0,
-    text: "The files are from different KiCad versions." + (unsaid ? ` ${count(unsaid, "setting")} that only one of them has ${unsaid === 1 ? "was" : "were"} not compared.` : ""),
+    text: `The files are from different ${program.name} versions.` + (unsaid ? ` ${count(unsaid, "setting")} that only one of them has ${unsaid === 1 ? "was" : "were"} not compared.` : ""),
   }]);
   return { draw, row, edited, fieldEdits, documents, versions, skip: () => void unsaid++ };
 }

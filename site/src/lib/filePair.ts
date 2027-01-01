@@ -15,7 +15,7 @@ export function pairError({ base, head }: Files, settings: Settings) {
   }
   if (!base || !head) return "";
   const family = kind(base.name);
-  if (family !== kind(head.name)) return "Select two 3D models, two robot descriptions, two DXF drawings, two KiCad boards or two KiCad schematics.";
+  if (family !== kind(head.name)) return "Select two 3D models, two robot descriptions, two DXF drawings, or two boards or two schematics from the same program.";
   try {
     validate(family === "model" ? settings : { ...settings, tolerance: defaults.tolerance });
   } catch {

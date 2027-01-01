@@ -28,6 +28,7 @@ The 100% target applies to the verified in-scope release corpus, not to all desi
 | DXF | Model-space entity geometry, units, relative and far-origin coordinates, blocks, splines, arcs, circles, supported layers and precision; distinguish ignored annotations from compared entities. |
 | KiCad boards | Footprints, pads, tracks, vias, zones, graphics and texts across KiCad versions; files saved again with another order, other ids and other net numbers; report copper fills and other parts that are left out. |
 | KiCad schematics | Symbols, fields, labels, sheets and wires across KiCad versions; connections against netlists that KiCad wrote; a symbol moved with its wires, a cut wire, a renamed label; files saved again with another order and other ids. |
+| Eagle boards and schematics | Parts, pads, tracks, vias, polygons, symbols, labels and wires from version 6 on; pads and pins against the nets in the file; mirrored parts; several sheets; old binary files and old KiCad files with the same suffix are refused with the reason. |
 
 Semiconductor package models, board-level enclosures, robotics assemblies, industrial tooling, scanned meshes, manufacturing parts and general 3D assets are use cases, not format names. Include real examples at different length scales and complexity levels. Native CAD, semiconductor layout databases such as GDSII/OASIS, and other representations not currently supported need their own reader, documented semantics and corpus before being advertised. A file extension alone is not evidence of support.
 

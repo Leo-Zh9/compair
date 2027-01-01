@@ -23,6 +23,8 @@ const LIMITS: [(formats: string[]) => boolean, string][] = [
     "KiCad boards from version 5 or later are compared as they are written: footprints, pads, tracks, vias, zones, graphics and texts. Copper fills, dimensions, groups and plot settings are left out and counted."],
   [any(/^kicad_sch$/),
     "KiCad schematics from version 6 or later are compared one sheet at a time: symbols, fields, labels, wires, texts and the pins that are connected on the sheet. Other sheets are not opened."],
+  [any(/^(brd|sch)$/),
+    "Eagle boards and schematics from version 6 or later are compared as they are written, with all sheets: parts, pads, tracks, vias, polygons, graphics, texts, design rules, symbols, labels, wires and the pins on each net. Dimensions, airwires, library parts and view settings are left out and counted."],
 ];
 
 // The limits that concern these formats, which are the file extensions of a comparison.

@@ -15,6 +15,8 @@ Open [Compare files](https://compair-cad.vercel.app/studio/?files=1) and choose 
 | ASCII DXF | Layer, coordinates, thickness and sizes for lines, circles, arcs, ellipses, splines and lightweight polylines | Model space only. Texts, dimensions, leaders and filled areas are left out and counted. Blocks are compared by the geometry that they place. Other entities, including viewports in model space or a block, are refused. |
 | KiCad board (`.kicad_pcb`) | Footprints with reference, value, library, place, turn and side, their pads and graphics, tracks, vias, zones, graphics, texts, the board outline and board settings | KiCad 5 and later. Copper fills, teardrops, dimensions, groups, tables, pictures, embedded files, net classes, plot settings, hidden texts and schematic links are left out and counted. See [KiCad boards](#kicad-boards). |
 | KiCad schematic (`.kicad_sch`) | Symbols with reference, value, footprint and other fields, place, turn and unit, library symbols, labels, sheets and their pins, wires, buses, junctions, graphics and texts, and which pins are connected on the sheet | KiCad 6 and later. One sheet at a time: other sheets are listed by name and file, and not opened. Pictures, tables, groups, rule areas and embedded files are left out and counted. See [KiCad schematics](#kicad-schematics). |
+| Eagle board (`.brd`) | Parts with value, package, place, turn, side and attributes, their pads and graphics, tracks, vias, polygons, graphics, texts, the board outline, net classes and design rules | Eagle 6 and later, and Fusion. Airwires, dimensions, unused packages, approved errors, autorouter and view settings are left out and counted. See [Eagle boards and schematics](#eagle-boards-and-schematics). |
+| Eagle schematic (`.sch`) | Symbols with value, device, package, attributes, place and turn, library symbols, labels, modules, wires, buses, junctions, graphics and texts on all sheets, and which pins are on each net | Eagle 6 and later, and Fusion. Dimensions, library packages, unused devices, approved errors and view settings are left out and counted. See [Eagle boards and schematics](#eagle-boards-and-schematics). |
 
 Compare two files from the same family. A STEP plate and an STL print can be compared directly. Drawings pair with drawings, boards with boards, schematics with schematics and robots with robots. Local 3D comparisons allow up to 5,000 parts and four million triangles per revision. The browser checks both limits after import. The nodes of a DAE or glTF, with all copies, and the groups of an OBJ are counted before that, and more than 50,000 are refused. Public GitHub previews and ordinary local files are limited to 100 MB each. A local binary STL can reach 200,000,084 bytes (four million 50-byte triangles plus the header). The models in a 3MF must also fit within 200 MB after decompression.
 
@@ -107,6 +109,21 @@ Connections are worked out from wires, junctions, pins, labels and power symbols
 A wire that was split or joined at the same place is no change. Neither is saving a file again in another order or with other ids. When the files come from different KiCad versions, settings that only one of them states are counted and not listed. Fields that a person adds and "do not populate" are listed in any version.
 
 Pictures, tables, groups, rule areas, embedded files and unused library symbols are left out. The report says how many there are and how many differ. The numbers of pages and power symbols are mentioned when they differ. The view shows labels and texts as lines.
+
+## Eagle boards and schematics
+
+Choose two `.brd` or two `.sch` files that Eagle 6 or later, or Fusion, saved. Older ones are binary and are refused. So are the `.brd` and `.sch` files of old KiCad versions and of other programs. Places are in millimeters as in the file, with y upward.
+
+They are compared like those of KiCad, with these differences:
+
+- Eagle has no ids. Parts are matched by name, then by place. So a part with another name is one change only where it stayed in place.
+- The file says which pads and pins are on each net, and that is what is compared. A net with another name and the same pins is one change. Names that Eagle gives, such as `N$12`, are not listed in a schematic. On a board they share one row.
+- A schematic file has all its sheets. They are matched by what is on them and shown below each other. The sheet is part of the row, such as "3 wires on sheet 2, GND: Added".
+- Modules are compared with the sheets inside them. Their parts and nets have the name of the module in front.
+- Symbols of a supply, such as GND, are matched by value and place, and their numbers are only counted.
+- A value that the file leaves out is the one that Eagle documents. So files from different versions compare like those from one. Design rules that only one of two versions has are counted and not listed.
+
+Airwires, dimensions, probes, groups, unused packages, links to managed libraries and to Fusion, approved errors, autorouter settings and view settings, such as the grid and the colors of layers, are left out. In a schematic, packages and devices of its libraries are left out as well. The report says how many there are and how many differ. Pads whose size follows the design rules are drawn with the size for the top layer.
 
 ## Robotics
 

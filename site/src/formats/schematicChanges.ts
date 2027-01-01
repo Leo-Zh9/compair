@@ -24,12 +24,14 @@ const inEvery = (field: string) => /^(“(?!Description”|Sim\.|Spice_|ki_)|do 
 
 // A wire that was split or joined where another one begins looks the same. It counts only when a part of it has nothing
 // on the other side.
-function covered({ kind, points: [a, b] }: Item, others: Item[]) {
+function covered(one: Item, others: Item[]) {
+  const { kind, layer, points: [a, b] } = one;
+  if (one.points.length > 2) return others.some((other) => other.kind === kind && other.layer === layer && sameShape(one, other));
   const [dx, dy] = [b[0] - a[0], b[1] - a[1]], long = Math.hypot(dx, dy);
   if (!long) return true;
   const on = ([x, y]: Point) => Math.abs((x - a[0]) * dy - (y - a[1]) * dx) / long < 2e-4;
   const along = ([x, y]: Point) => ((x - a[0]) * dx + (y - a[1]) * dy) / long;
-  const spans = others.filter((o) => o.kind === kind && o.points.every(on)).map(({ points }) => points.map(along).sort((p, q) => p - q)).sort((p, q) => p[0] - q[0]);
+  const spans = others.filter((o) => o.kind === kind && o.layer === layer && o.points.every(on)).map(({ points }) => points.map(along).sort((p, q) => p - q)).sort((p, q) => p[0] - q[0]);
   let to = 0;
   for (const [from, end] of spans) if (from <= to + 2e-4) to = Math.max(to, end);
   return to >= long - 2e-4;
@@ -42,7 +44,9 @@ function referencesOf(p: Placed, q: Placed) {
 }
 
 export function compareSchematics(a: Schematic, b: Schematic) {
-  const sameFormat = a.version === b.version, { draw, row, edited, fieldEdits, documents, versions, skip } = collect(sameFormat, inEvery);
+  const { program } = b, { box } = program, sameFormat = a.version === b.version || program.up;
+  const { draw, row, edited, fieldEdits, documents, versions, skip } = collect(program, sameFormat, inEvery);
+  const onSheet = (layer: string) => (layer ? " on sheet " + layer : ""); // where the file has several
 
   // What moved by the same distance is one row.
   const moves = new Map<string, { mm: number; by: Point; things: { name: string; id: string; from: Point; to: Point; last: number }[] }>();
@@ -53,21 +57,23 @@ export function compareSchematics(a: Schematic, b: Schematic) {
   }
 
   const sheetEdits = fieldEdits(a.fields, b.fields);
-  if (sheetEdits.length) draw("sheet", "Sheet", [], [], []);
-  for (const edit of sheetEdits) row("Sheet", ["sheet"], { category: "property_changed", ...edit });
+  const whole = program.up ? "Schematic" : "Sheet"; // what one file is
+  if (sheetEdits.length) draw("sheet", whole, [], [], []);
+  for (const edit of sheetEdits) row(whole, ["sheet"], { category: "property_changed", ...edit });
 
   // Symbols and the boxes of other sheets
   const farther = (p: Placed, q: Placed) => apart(p.at, q.at) + (p.library === q.library ? 0 : 1e5) + (p.name === q.name ? 0 : 1e4);
   const unit = (one: Placed) => String(one.fields.get("unit"));
   const symbols = pairKeys(a.symbols, b.symbols, [
     (s) => s.id, (s) => (automatic(s) ? s.value : s.name + "\n" + s.library) + "\n" + unit(s), (s) => (automatic(s) ? "" : s.name + "\n" + unit(s)),
+    (s) => (s.id ? "" : [s.library, unit(s), show(s.fields.get("sheet")), ...s.at].join("\n")), // Eagle has no ids, so a new name at the same place
   ], farther);
   const sheets = pairKeys(a.sheets, b.sheets, [(s) => s.id, (s) => s.name, (s) => s.value], farther);
   const partners = new Map<Pin, Pin>(), owners = new Map<Pin, string>(), libraries = new Map<string, { names: string[]; ids: string[]; details: Map<string, Edit> }>();
 
   const layout: { name: string; id: string; details: EntityChange[] }[] = [];
   function placed([p, q]: Pair<Placed>, id: string, kind: "symbol" | "sheet") {
-    const name = kind === "sheet" ? `Sheet ${q.name || q.value}` : called(q), found: Edit[] = [], looks: Edit[] = [];
+    const name = kind === "sheet" ? `${box} ${q.name || q.value}` : called(q), found: Edit[] = [], looks: Edit[] = [];
     const turn = p.mirrored === q.mirrored ? turnBetween(p.turn, q.turn) : 0;
     const side = (one: Placed) => `${one.turn}°${one.mirrored ? ", mirrored" : ""}`;
     if (p.mirrored !== q.mirrored) found.push({ field: "orientation", before: side(p), after: side(q) });
@@ -75,7 +81,7 @@ export function compareSchematics(a: Schematic, b: Schematic) {
       const [before, after] = referencesOf(p, q);
       if (before !== after && !(automatic(p) && automatic(q))) found.push({ field: "reference", before, after });
     } else if (p.name !== q.name) found.push({ field: "name", before: p.name, after: q.name });
-    if (p.value !== q.value) found.push({ field: kind === "sheet" ? "file" : "value", before: p.value, after: q.value });
+    if (p.value !== q.value) found.push({ field: kind === "sheet" ? (program.up ? "module" : "file") : "value", before: p.value || undefined, after: q.value || undefined });
     if (p.library !== q.library) {
       // The same symbol can come from another library.
       const [[lib, symbol], [lib2, symbol2]] = [p, q].map(({ library }) => library.split(/:(.*)/s));
@@ -113,7 +119,10 @@ export function compareSchematics(a: Schematic, b: Schematic) {
     const [lost, gained] = [more.gone, more.come].map(pinsOf);
     if (lost.length || gained.length) details.push({ field: "pins", before: lost.length ? `${listed(lost)} gone` : undefined, after: gained.length ? `${listed(gained)} new` : undefined });
     const [less, added] = [more.gone, more.come].map((list) => list.filter(({ kind }) => kind !== "pin"));
-    if (less.length || added.length) details.push({ field: "drawing", before: tally(less) || undefined, after: tally(added) || undefined });
+    if (less.length || added.length) {
+      const [before, after] = [less, added].map((list) => tally(list) || undefined);
+      details.push(before === after ? { field: "drawing", before: undefined, after: before + " changed" } : { field: "drawing", before, after });
+    }
     if (kind === "sheet") found.push(...details);
     else if (details.length) {
       const key = p.library + "\n" + q.library;
@@ -134,9 +143,9 @@ export function compareSchematics(a: Schematic, b: Schematic) {
     }
     for (const pin of [...p.pins, ...q.pins]) owners.set(pin, `${name} pin ${pin.key}`);
 
-    const moving = !nearPoint(p.at, q.at);
+    const moving = !nearPoint(p.at, q.at) && show(p.fields.get("sheet")) === show(q.fields.get("sheet"));
     draw(id, kind === "sheet" ? `${name} (${q.value})` : automatic(q) ? name : [name, q.value].filter(Boolean).join(" · "),
-      [kind === "sheet" ? "Sheets" : q.power ? "Power" : "Symbols"], p.lines, q.lines, moving || turn > 0 || found.length + looks.length + details.length > 0);
+      [kind === "sheet" ? box + "s" : q.power ? "Power" : "Symbols"], p.lines, q.lines, moving || turn > 0 || found.length + looks.length + details.length > 0);
     if (turn) row(name, [id], {
       category: "position_modified", before: [...p.at, 0], after: [...q.at, 0],
       evidence: { world_translation_mm: +apart(p.at, q.at).toFixed(4), world_rotation_deg: turn },
@@ -177,14 +186,15 @@ export function compareSchematics(a: Schematic, b: Schematic) {
     for (const [list, category] of [[close.gone, "removed"], [close.come, "added"]] as const)
       for (const [key, same] of grouped(list, (item) => tag(item) + "\n" + item.name)) {
         const lines = same.flatMap((item) => item.lines), id = draw([category, path, key].join("\n"), name(same[0]), [path], category === "removed" ? lines : undefined, category === "added" ? lines : undefined);
-        row((same.length > 1 ? `${same.length} × ` : "") + name(same[0]), [id], { category });
+        row((same.length > 1 ? `${same.length} × ` : "") + name(same[0]) + onSheet(same[0].layer), [id], { category });
       }
   };
-  texts(a.labels, b.labels, ({ kind }) => kind, titled, "Labels");
+  texts(a.labels, b.labels, ({ kind, layer }) => kind + layer, titled, "Labels");
 
   // Connections. Nets are paired by the pins that both files have, and a pin that is now in the partner of another net has
   // another connection.
-  const before = netsOf(a), after = netsOf(b), [old, now] = [before.of, after.of];
+  // Where the file names its nets, those with the same name go first.
+  const before = a.nets ?? netsOf(a), after = b.nets ?? netsOf(b), [old, now] = [before.of, after.of];
   const shared = new Map<Net, Map<Net, number>>();
   for (const [p, q] of partners) {
     const [from, to] = [old.get(p)!, now.get(q)!];
@@ -193,13 +203,13 @@ export function compareSchematics(a: Schematic, b: Schematic) {
   }
   const known = new Set(partners.values()), same = new Map<Net, Net>(), taken = new Set<Net>();
   const named = (p: Net, q: Net) => +p.names.some(({ text }) => q.names.some((other) => other.text === text));
-  for (const [from, to] of [...shared].flatMap(([from, all]) => [...all].map(([to, n]) => [from, to, n, named(from, to)] as const)).sort((x, y) => y[2] - x[2] || y[3] - x[3]))
+  for (const [from, to] of [...shared].flatMap(([from, all]) => [...all].map(([to, n]) => [from, to, n, named(from, to)] as const)).sort((x, y) => (b.nets ? y[3] - x[3] : 0) || y[2] - x[2] || y[3] - x[3]))
     if (!same.has(from) && !taken.has(to)) {
       same.set(from, to);
       taken.add(to);
     }
   for (const [nets, list, kind] of [[old, [symbols.gone, sheets.gone], "-"], [now, [symbols.come, sheets.come], "+"]] as const)
-    list.forEach((all, i) => all.forEach((one) => one.pins.forEach((pin) => nets.has(pin) && owners.set(pin, `${i ? "Sheet " + one.name : called(one)} pin ${pin.key}`))));
+    list.forEach((all, i) => all.forEach((one) => one.pins.forEach((pin) => nets.has(pin) && owners.set(pin, `${i ? `${box} ${one.name}` : called(one)} pin ${pin.key}`))));
   const other = new Set([...partners].flatMap(([p, q]) => (same.get(old.get(p)!) === now.get(q) ? [] : [p, q])));
   // A net can also get another name without an edit of a label, when a label is on another wire now.
   for (const [p, q] of partners) if (p.power && q.power && p.power !== q.power) renamed.add(p).add(q);
@@ -219,7 +229,9 @@ export function compareSchematics(a: Schematic, b: Schematic) {
     if (!joined.has(key)) joined.set(key, { before, after, pins: [] });
     joined.get(key)!.pins.push([p, q]);
   }
-  const ring = ({ at: [x, y] }: Pin): Point[] => [[x - 1, y], [x, y - 1], [x + 1, y], [x, y + 1], [x - 1, y]];
+  for (const { from, to, lines } of b.renamed ?? [])
+    row("Net " + from, [draw("name\n" + to, to, ["Connections"], ...lines)], { category: "metadata_changed", field: "name", before: from, after: to });
+  const ring = ({ at, shown: [x, y] = at }: Pin): Point[] => [[x - 1, y], [x, y - 1], [x + 1, y], [x, y + 1], [x - 1, y]];
   for (const [key, { before, after, pins }] of joined) {
     const all = pins.map(([, q]) => owners.get(q)!).sort(order);
     row(listed(all), [draw("net\n" + key, after, ["Connections"], pins.map(([p]) => ring(p)), pins.map(([, q]) => ring(q)))],
@@ -230,15 +242,15 @@ export function compareSchematics(a: Schematic, b: Schematic) {
   const lone = (one: Placed) => (automatic(one) ? called(one) : [one.name || "Symbol", one.value, one.library].filter(Boolean).join(" · "));
   for (const [lists, category, nets] of [[[symbols.gone, sheets.gone], "removed", old], [[symbols.come, sheets.come], "added", now]] as const)
     lists.forEach((list, i) => {
-      const all = list.map((one, n) => ({ one, key: [category, i ? "sheet" : "symbol", n].join(" "), name: i ? `Sheet ${one.name} (${one.value})` : lone(one) }));
+      const all = list.map((one, n) => ({ one, key: [category, i ? "sheet" : "symbol", n].join(" "), name: i ? `${box} ${one.name} (${one.value})` : lone(one) }));
       for (const [name, same] of grouped(all, ({ name, key, one }) => (i || !automatic(one) ? key : name))) {
-        const ids = same.map(({ one, key }) => draw(key, same[0].name, [i ? "Sheets" : one.power ? "Power" : "Symbols"], category === "removed" ? one.lines : undefined, category === "added" ? one.lines : undefined));
+        const ids = same.map(({ one, key }) => draw(key, same[0].name, [i ? box + "s" : one.power ? "Power" : "Symbols"], category === "removed" ? one.lines : undefined, category === "added" ? one.lines : undefined));
         row((same.length > 1 ? `${same.length} × ` : "") + same[0].name, ids, { category },
           same.flatMap(({ one }) => one.pins.map((pin) => ({ name: owners.get(pin) ?? name, category, field: "connection", [category === "added" ? "after" : "before"]: title(nets.get(pin)!) }))));
       }
     });
 
-  texts(a.texts, b.texts, () => "", ({ name }) => "Text " + quoted(name), "Texts");
+  texts(a.texts, b.texts, ({ layer }) => layer, ({ name }) => "Text " + quoted(name), "Texts");
 
   // Wires, buses, junctions, no-connect flags and graphics
   const spots = [old, now].map((nets) => new Map([...nets.keys()].map((pin) => [pin.at.join(), owners.get(pin)!])));
@@ -247,11 +259,11 @@ export function compareSchematics(a: Schematic, b: Schematic) {
     return net && (net.names.length || net.pins.length > 1) ? title(net) : kind === "no_connect" ? spots[i].get(item.points[0].join()) ?? [] : [];
   })));
   const drawing = (from: Item[], to: Item[], path: string, join: boolean) => {
-    const known = pairKeys(from, to, [(item) => item.id && item.kind + item.id], far), spot = pairPlaces(known.gone, known.come, ({ kind, points }) => kind + points.length);
-    const there = (one: Item, others: Item[]) => (join ? covered(one, others) : others.some((other) => other.kind === one.kind && sameShape(one, other)));
+    const known = pairKeys(from, to, [(item) => item.id && item.kind + item.id], far), spot = pairPlaces(known.gone, known.come, ({ kind, layer, points }) => [kind, layer, points.length].join());
+    const there = (one: Item, others: Item[]) => (join ? covered(one, others) : others.some((other) => other.kind === one.kind && other.layer === one.layer && sameShape(one, other)));
     const [gone, come] = [spot.gone.filter((p) => !there(p, to)), spot.come.filter((q) => !there(q, from))];
     const noun = (kind: string) => (titles[kind] ?? nouns[kind] ?? kind).toLowerCase();
-    const say = (kind: string, n: number, list: Pair<Item[]>) => [count(n, noun(kind)), belongs(kind, list)].filter(Boolean).join(", ");
+    const say = (kind: string, n: number, list: Pair<Item[]>) => [count(n, noun(kind)) + onSheet(list.flat()[0].layer), belongs(kind, list)].filter(Boolean).join(", ");
     const changed = new Set(come);
     const edits = new Map<string, { kind: string; edit: Edit; items: Pair<Item>[] }>();
     for (const [p, q] of [...known.pairs, ...spot.pairs]) {
@@ -260,7 +272,7 @@ export function compareSchematics(a: Schematic, b: Schematic) {
       if (went) found.push(shift ? { field: "moved", by: show(q.points[0].map((v, k) => +(v - p.points[0][k]).toFixed(4))) } : { field: "place", before: undefined, after: "drawn differently" });
       if (found.length) changed.add(q);
       for (const edit of found) {
-        const key = JSON.stringify([q.kind, edit]);
+        const key = JSON.stringify([q.kind, q.layer, edit]);
         if (!edits.has(key)) edits.set(key, { kind: q.kind, edit, items: [] });
         edits.get(key)!.items.push([p, q]);
       }
@@ -272,9 +284,9 @@ export function compareSchematics(a: Schematic, b: Schematic) {
       else row(name, [id], { category: "property_changed", ...edit });
     }
     for (const [list, category] of [[gone, "removed"], [come, "added"]] as const)
-      for (const [kind, items] of grouped(list, ({ kind }) => kind)) {
-        const lines = items.flatMap((item) => item.lines), name = say(kind, items.length, category === "removed" ? [items, []] : [[], items]);
-        row(name, [draw([category, path, kind].join("\n"), name, [path], category === "removed" ? lines : undefined, category === "added" ? lines : undefined)], { category });
+      for (const [key, items] of grouped(list, ({ kind, layer }) => kind + layer)) {
+        const lines = items.flatMap((item) => item.lines), [{ kind }] = items, name = say(kind, items.length, category === "removed" ? [items, []] : [[], items]);
+        row(name, [draw([category, path, key].join("\n"), name, [path], category === "removed" ? lines : undefined, category === "added" ? lines : undefined)], { category });
       }
     for (const [kind, items] of grouped(to.filter((q) => !changed.has(q)), ({ kind }) => kind)) draw("still\n" + path + kind, noun(kind)[0].toUpperCase() + noun(kind).slice(1) + "s", [path], undefined, items.flatMap(({ lines }) => lines), false);
   };
@@ -292,7 +304,7 @@ export function compareSchematics(a: Schematic, b: Schematic) {
 
   // These are usual in every schematic, so they are only mentioned when they differ.
   const left = [a, b].map((one) => new Map(one.left)) as Pair<Schematic["left"]>;
-  for (const noun of ["page number", "power symbol number"])
+  for (const noun of ["page number", "power symbol number", "automatic net name"])
     if (!leftPieces(...(left.map((all) => new Map([[noun, all.get(noun) ?? []]])) as typeof left))[0]?.differs) for (const all of left) all.delete(noun);
-  return { documents: documents("schematic", "KiCad schematic in millimeters, as in the file. Connections are compared on this sheet only. Other sheets are listed by name and file, and not opened. Labels and texts are shown as lines."), remarks: [...leftPieces(...left), ...versions()] };
+  return { documents: documents("schematic", program.schematic), remarks: [...leftPieces(...left), ...versions()] };
 }

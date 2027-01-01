@@ -553,7 +553,7 @@ async function touchFiles() {
         assert.equal(await compare.isDisabled(), true);
       };
       await said("notes.txt is unsupported.", textFile("notes.txt", "a"), textFile("new.obj", "a"));
-      await said("Select two 3D models, two robot descriptions, two DXF drawings, two KiCad boards or two KiCad schematics.", textFile("old.obj", "a"), fixture("arm-v2.urdf"));
+      await said("Select two 3D models, two robot descriptions, two DXF drawings, or two boards or two schematics from the same program.", textFile("old.obj", "a"), fixture("arm-v2.urdf"));
       await p.close();
     }
     console.log("a touch screen offers all files");
@@ -1424,7 +1424,7 @@ async function mainReview() {
     assert.equal(p.url(), root + "studio/?files=1");
     await filesDialog.getByText("Files stay on this device.", { exact: true }).waitFor();
     await filesDialog.getByText("Comparison limits", { exact: true }).click();
-    await filesDialog.getByText(/URDF, expanded Xacro and basic DXF\./).waitFor();
+    await filesDialog.getByText(/expanded Xacro, basic DXF, and boards and schematics from KiCad or Eagle\./).waitFor();
     assert.equal(await p.getByRole("button", { name: "Share link", exact: true }).isDisabled(), true);
     await filesDialog.getByRole("button", { name: "Close modal" }).click();
     await p.getByText("Choose files to compare", { exact: true }).waitFor();
@@ -1985,6 +1985,7 @@ const groups = [
     refusedWebGL,
     withoutWebGL,
     drawings,
+    async () => (await import("./check-eagle.mjs")).checkEagle(),
     memoryBudget,
     reviewAppearance,
     studioDepthPrecision,

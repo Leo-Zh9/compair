@@ -22,8 +22,8 @@ const families = [
   { label: "3D meshes", formats: browserFormats.filter(f => f.group === "mesh"), note: "Static surfaces and placements. Use self-contained files. Textures, alternative poses and some slicer or format-specific features are not compared." },
   { label: "Robot descriptions", formats: browserFormats.filter(f => f.family === "robot"), note: "Links, joints and properties. Expand Xacro first; external mesh contents are not read." },
   { label: "2D drawings", formats: browserFormats.filter(f => f.family === "drawing"), note: "ASCII DXF model-space geometry. Text, dimensions and filled areas are not visualized; limitations are reported." },
-  { label: "Circuit boards", formats: browserFormats.filter(f => f.family === "board"), note: "Boards from KiCad 5 or later. Moved and edited footprints, tracks, vias, zones and the outline. Copper fills are not compared; the report says when they differ." },
-  { label: "Schematics", formats: browserFormats.filter(f => f.family === "schematic"), note: "Sheets from KiCad 6 or later. Symbols, fields, labels, wires, and the pins that are connected on the sheet. Each sheet is a file of its own; other sheets are not opened." },
+  { label: "Circuit boards", formats: browserFormats.filter(f => f.family.endsWith("board")), note: "Boards from KiCad 5 or Eagle 6, or later. Moved and edited footprints, tracks, vias, zones and the outline. Copper fills are not compared; the report says when they differ." },
+  { label: "Schematics", formats: browserFormats.filter(f => f.family.endsWith("schematic")), note: "Schematics from KiCad 6 or Eagle 6, or later. Symbols, fields, labels, wires, and the pins that are connected. In KiCad each sheet is a file of its own, and other sheets are not opened. An Eagle file has all its sheets." },
 ];
 
 export default function DocsPage() {
@@ -46,7 +46,7 @@ export default function DocsPage() {
           <section id="local-review" aria-labelledby="local-title">
             <h2 id="local-title">Compare local files</h2>
             <ol className="docs-steps">
-              <li><strong>Choose the original and revised files.</strong> One base model and up to four CAD or mesh revisions, or one pair of robot descriptions, DXF drawings, KiCad boards or KiCad schematics.</li>
+              <li><strong>Choose the original and revised files.</strong> One base model and up to four CAD or mesh revisions, or one pair of robot descriptions, DXF drawings, boards or schematics.</li>
               <li><strong>Check the settings.</strong> Set units for unitless files. Export both revisions with the same origin and units.</li>
               <li><strong>Inspect the changes.</strong> Select a row to see it in both revisions, then approve or flag it where available.</li>
             </ol>

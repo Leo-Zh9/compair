@@ -4,7 +4,8 @@ import type { Point } from "./entities.ts";
 import type { Item } from "./kicad.ts";
 import type { Pin, Schematic } from "./schematic.ts";
 
-export type Net = { pins: Pin[]; names: { text: string; of: Item | Pin }[] }; // a name is of a label or of a power symbol
+export type Net = { pins: Pin[]; names: { text: string; of: Item | Pin | string }[] }; // a name is of a label, of a power symbol or of the net itself
+export type Nets = { of: Map<Pin, Net>; at: (line: Item) => Net | undefined };
 
 const bus = /\[\d*\.\.\d*\]|(?:^|[^~^_])\{[^{}]*\}/; // A[0..7] or USB{DP DM}, but not ~{RESET}
 const steps = ([x, y]: Point): Point => [Math.round(x * 1e4), Math.round(y * 1e4)];
@@ -14,7 +15,7 @@ function touches([x, y]: Point, [[ax, ay], [bx, by]]: Point[]) {
   return Math.hypot(x - ax - along * dx, y - ay - along * dy) <= 1;
 }
 
-export function netsOf({ wires, labels, symbols, sheets }: Schematic): { of: Map<Pin, Net>; at: (line: Item) => Net | undefined } {
+export function netsOf({ wires, labels, symbols, sheets }: Schematic): Nets {
   const parents = new Map<string, string>();
   function root(key: string) {
     let top = key;
