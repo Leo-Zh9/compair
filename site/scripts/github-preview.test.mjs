@@ -195,7 +195,7 @@ test("opens a pull request from the commit where its branch left the target", as
   assert.equal(preview.head, tip);
   assert.deepEqual(preview.files, [{ old: "arm #1.STEP", next: "arm #1.STEP" }, { old: "old/a.stl", next: "new/a.stl" }]);
   // Only the file that it concerns gets the sentence about units.
-  assert.deepEqual([0, 1].map((index) => previewNote({ ...preview, index })), ["", "STL, OBJ and BREP are read in mm."]);
+  assert.deepEqual([0, 1].map((index) => previewNote({ ...preview, index })), ["", "Files without a unit are read in mm."]);
   const params = previewParams(preview);
   assert.equal(params.has("run"), false);
   assert.deepEqual(parsePreview(params).files, preview.files);
@@ -203,7 +203,7 @@ test("opens a pull request from the commit where its branch left the target", as
   params.set("total", "5");
   params.set("unit", "in");
   const linked = { ...parsePreview(params), index: 1 };
-  assert.equal(previewNote(linked), "Showing 2 of 5 CAD files. STL, OBJ and BREP are read in inches.");
+  assert.equal(previewNote(linked), "Showing 2 of 5 CAD files. Files without a unit are read in inches.");
   assert.equal(previewNote({ ...linked, run: "5" }), "Showing 2 of 5 CAD files."); // the repository chose it
 });
 
@@ -212,7 +212,7 @@ test("names the files of a pull request that are not shown", async (t) => {
   const other = { status: "renamed", previous_filename: "a.urdf", filename: "a.stl" };
   const note = async (...files) => previewNote((await find(t, json(pull), json(diff(...files)))).preview);
   assert.equal(await note(edit("a.stl"), edit("b.stl"), edit("c.stl"), edit("d.stl"), added),
-    "Showing 4 of 5 CAD files. Not shown: new.step (added). STL, OBJ and BREP are read in mm.");
+    "Showing 4 of 5 CAD files. Not shown: new.step (added). Files without a unit are read in mm.");
   assert.equal(await note(edit("a.step"), other, edit("bad\\path.stl"), edit("bad\ud800.stl"), removed, added),
     "Showing 1 of 6 CAD files. Not shown: a.stl (file type changed), bad\\path.stl (unsupported path), bad\ud800.stl (unsupported path) and 2 more (1 deleted, 1 added).");
   const copied = { status: "copied", previous_filename: "a.step", filename: "cad/copy.step" }, untouched = { status: "unchanged", filename: "same.stl" };

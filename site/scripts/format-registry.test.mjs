@@ -4,7 +4,7 @@ import { browserFormats, extensions, formatLabel } from "../src/formats/registry
 import { defaults, kind } from "../src/formats/settings.ts";
 import { pairError } from "../src/lib/filePair.ts";
 
-const models = ["step", "stp", "iges", "igs", "brep", "stl", "obj", "3mf", "glb", "gltf", "dae"];
+const models = ["step", "stp", "iges", "igs", "brep", "stl", "obj", "ply", "3mf", "glb", "gltf", "dae"];
 const robots = ["urdf", "xacro"];
 const drawings = ["dxf"];
 const all = [...models, ...robots, ...drawings];
