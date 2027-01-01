@@ -25,6 +25,7 @@ import { begun, incomplete, otherForm } from "./incomplete.ts";
 import { shapeIds } from "./shapes.ts";
 import { nameSolids } from "./solidNames.ts";
 import { threeMF } from "./threeMF.ts";
+import type { Convert } from "./dwg.ts";
 import { ext, units, type Unit } from "./settings.ts";
 import { joinFaces, type CadMesh } from "./shells.ts";
 import { partsElsewhere } from "./stepShapes.ts";
@@ -82,7 +83,7 @@ const size = (kernel: object) => (kernel as { HEAP8?: Int8Array }).HEAP8?.length
 type Kernel = Record<string, (bytes: Uint8Array, options: TessellationParams) => CadResult>;
 // `limit` is the budget for the kernel's memory, in bytes. `over` is called once when a file asks for more, and returns
 // what the visitor is told.
-export type Reader = (() => Promise<Kernel>) & { limit?: { bytes: number; over: (file: Input) => string } };
+export type Reader = (() => Promise<Kernel>) & { limit?: { bytes: number; over: (file: Input) => string }; dwg?: () => Promise<Convert> };
 export type Input = { name: string; bytes: Uint8Array };
 const decoder = new TextDecoder();
 const another = (kind: string) => new Damaged(`This is not ${kind} file, or it is damaged. Download or export it again.`);

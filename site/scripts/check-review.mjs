@@ -119,7 +119,7 @@ async function homeFormats() {
     assert.match(await credit.getByRole("link", { name: "CC BY 4.0", exact: true }).getAttribute("href"), /^https:/);
     const section = p.locator('section[aria-label="Supported formats"]');
     await section.waitFor();
-    const expected = [".step", ".stp", ".iges", ".igs", ".brep", ".stl", ".obj", ".3mf", ".glb", ".gltf", ".dae", ".urdf", ".xacro", ".dxf"];
+    const expected = [".step", ".stp", ".iges", ".igs", ".brep", ".stl", ".obj", ".3mf", ".glb", ".gltf", ".dae", ".urdf", ".xacro", ".dxf", ".dwg Beta"];
     const suffixes = section.getByRole("list");
     assert.deepEqual(await suffixes.getByRole("listitem").allTextContents(), expected);
     assert.equal(await suffixes.textContent(), expected.join(""));
@@ -162,7 +162,7 @@ async function homeFormats() {
           const strip = el.querySelector(".format-suffixes");
           const rows = [...strip.querySelectorAll("ul:not([aria-hidden]) li")].map(item => item.getBoundingClientRect());
           return frame.left >= 0 && frame.right <= innerWidth + 1 && el.scrollWidth <= el.clientWidth + 1 &&
-            rows.length === 14 && rows.every(row => row.width > 0 && row.top === rows[0].top) &&
+            rows.length === 15 && rows.every(row => row.width > 0 && row.top === rows[0].top) &&
             parseFloat(getComputedStyle(strip).fontSize) >= 14 && getComputedStyle(strip).overflowX === "auto";
         }), `${theme} all suffixes share a readable scrollable row at ${width}px`);
         if (width === 320) {
@@ -188,7 +188,7 @@ async function homeFormats() {
     await formatsTitle.waitFor();
     assert.ok(await formatsTitle.evaluate(el => el.getBoundingClientRect().top >= 48 &&
       el.getBoundingClientRect().top < innerHeight), "format details anchor is visible below the mast");
-    console.log("all 14 format extensions visible in both themes, with local format details");
+    console.log("all 15 format extensions visible in both themes, with local format details");
   } finally {
     await browser.close();
   }
@@ -422,7 +422,7 @@ async function homeFormatRow() {
     const row = p.locator(".format-suffixes");
     await p.locator(".format-suffixes[data-looping]").waitFor();
     await row.scrollIntoViewIfNeeded();
-    assert.equal(await p.getByRole("region", { name: "Supported formats" }).getByRole("listitem").count(), 14, "the copy is hidden from screen readers");
+    assert.equal(await p.getByRole("region", { name: "Supported formats" }).getByRole("listitem").count(), 15, "the copy is hidden from screen readers");
     await p.mouse.move(0, 0);
     await moves(p, "the row moves by itself");
     await row.hover();
@@ -551,7 +551,7 @@ async function touchFiles() {
         assert.equal(await compare.isDisabled(), true);
       };
       await said("notes.txt is unsupported.", textFile("notes.txt", "a"), textFile("new.obj", "a"));
-      await said("Select two 3D models, two robot descriptions or two DXF drawings.", textFile("old.obj", "a"), fixture("arm-v2.urdf"));
+      await said("Select two 3D models, two robot descriptions or two drawings.", textFile("old.obj", "a"), fixture("arm-v2.urdf"));
       await p.close();
     }
     console.log("a touch screen offers all files");
@@ -1422,7 +1422,7 @@ async function mainReview() {
     assert.equal(p.url(), root + "studio/?files=1");
     await filesDialog.getByText("Files stay on this device.", { exact: true }).waitFor();
     await filesDialog.getByText("Comparison limits", { exact: true }).click();
-    await filesDialog.getByText(/URDF, expanded Xacro and basic DXF\./).waitFor();
+    await filesDialog.getByText(/URDF, expanded Xacro and basic DXF\. Beta, still being tested: AutoCAD DWG\./).waitFor();
     assert.equal(await p.getByRole("button", { name: "Share link", exact: true }).isDisabled(), true);
     await filesDialog.getByRole("button", { name: "Close modal" }).click();
     await p.getByText("Choose files to compare", { exact: true }).waitFor();

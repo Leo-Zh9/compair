@@ -1,0 +1,3 @@
+attrib-2013.dwg and attrib-2018.dwg are one drawing from AutoCAD LT in two versions: a frame of 180 x 40 mm with two
+attributes in a block, placed once.
+https://github.com/005SNN/omd-test-drawings at 5f87134a0989ece1da587f134b53192d146ed7b1, CC0 1.0 (public domain).

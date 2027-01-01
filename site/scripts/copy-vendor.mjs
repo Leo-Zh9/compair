@@ -1,6 +1,6 @@
 // Copies the STEP reader into public/vendor/<dir>/ before every dev run and build:
 // occt-import-js unmodified, with its licences, so it is served as separate,
-// replaceable files (LGPL-2.1), and the worker that drives it (scripts/parse-worker.ts).
+// replaceable files (LGPL-2.1), the worker that drives it (scripts/parse-worker.ts) and the DWG reader, dwgdxf.
 //
 // <dir> carries the library version and a hash of the worker and reader files, so a change to
 // any of them is a new URL. That lets the host cache the directory for a year
@@ -18,15 +18,16 @@ const site = join(dirname(fileURLToPath(import.meta.url)), "..");
 const lib = join(site, "node_modules/occt-import-js");
 const version = JSON.parse(readFileSync(join(lib, "package.json"), "utf8")).version;
 const files = [
-  ...["three", "three-mesh-bvh", "fflate", "linkedom", "xmlchars"].map((name) => [
+  ...["three", "three-mesh-bvh", "fflate", "linkedom", "xmlchars", "dwgdxf"].map((name) => [
     join(site, "node_modules", name, "LICENSE"),
     "license." + name + ".txt",
   ]),
-  ...["saxes", "meshoptimizer"].map((name) => [join(site, "licenses", name + ".txt"), "license." + name + ".txt"]),
+  ...["saxes", "meshoptimizer", "acadrust"].map((name) => [join(site, "licenses", name + ".txt"), "license." + name + ".txt"]),
   ...["occt-import-js.js", "occt-import-js.wasm", "license.occt-import-js.txt", "license.occt.txt"].map((f) => [
     join(lib, "dist", f),
     f,
   ]),
+  ...["dwgdxf.js", "dwgdxf_bg.wasm"].map((f) => [join(site, "node_modules/dwgdxf/dist/wasm", f), f]),
 ];
 const worker = (
   await build({

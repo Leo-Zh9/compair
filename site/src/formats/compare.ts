@@ -8,7 +8,8 @@ import { doubt, fittingUnit } from "./doubts.ts";
 import { records } from "./records.ts";
 import { belowThreshold, byName, comparePieces, count, notCompared, perPart, remark, type Gap } from "./remarks.ts";
 import { matchJoints, matchShapes, robot } from "./robot.ts";
-import { drawing, refuseBinary } from "./drawing.ts";
+import { drawing } from "./drawing.ts";
+import { dwgVersion, inDwg, sourceText } from "./dwg.ts";
 import { matchDrawings } from "./placements.ts";
 import { tolerance } from "./entities.ts";
 import { resolveOcctParams, type PrecisionTier } from "../approx/flatten.ts";
@@ -26,7 +27,7 @@ import { areaOf } from "./spread.ts";
 import { changedHoles } from "./holes.ts";
 import { exactFaces, solidsOf, untouched } from "./solids.ts";
 import { CLOSE, surfaces, type Closeness } from "./surface.ts";
-import { drawingText, xmlText } from "./text.ts";
+import { xmlText } from "./text.ts";
 import { laidOut, tellSheet, type Sheet } from "./sheet.ts";
 import { sameDecimals, type Fewer } from "./fewer.ts";
 import { sameTriangles } from "./triangles.ts";
@@ -147,7 +148,10 @@ async function readable<T>(file: Input, read: () => T) {
   } catch (error) {
     const { message, constructor } = error as Error,
       place = /^(\d+):(\d+): /.exec(message); // from the XML reader
-    if ((error instanceof Unsupported || error instanceof Damaged || constructor === Error) && !place && !message.startsWith("THREE.")) throw error;
+    if ((error instanceof Unsupported || error instanceof Damaged || constructor === Error) && !place && !message.startsWith("THREE.")) {
+      if (ext(file.name) === "dwg") (error as Error).message = inDwg(message);
+      throw error;
+    }
     const where = place ? ` The fault is at line ${place[1]}, character ${place[2]}.` : "";
     throw new Error(unreadable(ext(file.name), where), { cause: error });
   }
@@ -183,31 +187,32 @@ export async function compare(
       throw new Error("Resolve the Git LFS pointer before comparing.");
   }
   if (family !== "model") {
-    const run = async <T>(read: (bytes: Uint8Array, side: "base" | "head") => T, diff: (a: T, b: T) => ReturnType<typeof records>) => {
-      const a = await readable(base, () => read(base.bytes, "base")),
-        b = await readable(head, () => read(head.bytes, "head"));
+    const run = async <T>(read: (file: Input, side: "base" | "head") => T | Promise<T>, diff: (a: T, b: T) => ReturnType<typeof records>) => {
+      const a = await readable(base, () => read(base, "base")),
+        b = await readable(head, () => read(head, "head"));
       const parsed = performance.now();
       const result = diff(a, b);
       setCoverage(result.report, family);
       return { ...result, timing: { readMs: parsed - start, diffMs: performance.now() - parsed } };
     };
-    if (family === "robot") return run((bytes) => robot(xmlText(bytes)), (a, b) => {
+    if (family === "robot") return run(({ bytes }) => robot(xmlText(bytes)), (a, b) => {
       const result = records(a, matchShapes(a, matchJoints(a, b))), other = compareUnmeasured(a.unmeasured, b.unmeasured);
       if (other) remark(result.report, other);
       return result;
     });
+    // Another file type or version of DWG writes the same text in its own way, so then it is only counted.
+    const [before, after] = [base, head].map(({ name, bytes }) => (ext(name) === "dwg" ? dwgVersion(bytes) : ext(name))), mixed = before !== after;
     const layers = new Map<string, string>(); // the old file is read first, so its spelling is shown
     return run(
-      (bytes, side) => {
-        refuseBinary(bytes);
-        const text = drawingText(bytes);
+      async (file, side) => {
+        const text = await sourceText(file, reader);
         const again = (sheet?: Sheet, placeless?: boolean, fewer?: Fewer) => drawing(text, settings[side], sheet, placeless, fewer, layers);
         return { drawing: again(), text, again };
       },
       (old, now) => {
         const rounded = sameDecimals(old, now), { a, b, found } = rounded ? { ...rounded, found: undefined } : laidOut(old, now);
         const result = records(rounded ? old.drawing : a, matchDrawings(a, b)),
-          left = comparePieces(a.left, b.left, !found?.turn && !found?.mirrored);
+          left = mixed ? undefined : comparePieces(a.left, b.left, !found?.turn && !found?.mirrored);
         result.report.threshold_mm = tolerance;
         if (found) tellSheet(result, found);
         if (rounded) {
@@ -216,8 +221,11 @@ export async function compare(
           remark(result.report, { kind: "fewer_decimals", text, differs: true });
         }
         if (left) remark(result.report, left);
-        const skipped = notCompared(old.drawing.skipped, now.drawing.skipped);
+        const [was, is] = [old, now].map(({ drawing: { skipped, left } }) =>
+          (mixed ? new Map([...skipped, ...[...left].map(([noun, list]) => [noun, list.length] as const)]) : skipped));
+        const skipped = notCompared(was, is);
         if (skipped) remark(result.report, skipped);
+        if ([base, head].every(({ name }) => ext(name) === "dwg")) result.report.notes = result.report.notes?.map(inDwg);
         result.scene.flat = true;
         return result;
       },

@@ -19,6 +19,8 @@ const LIMITS: [(formats: string[]) => boolean, string][] = [
     "URDF compares declared properties. Expand Xacro first. Referenced mesh contents and simulation behavior are excluded."],
   [any(/^dxf$/),
     "ASCII DXF supports lines, circles, arcs, splines and lightweight polylines in model space. Texts, dimensions, leaders and filled areas are left out and counted. Blocks are replaced by what they place."],
+  [any(/^dwg$/),
+    "DWG files of AutoCAD 2000 to 2018 formats are turned into DXF first and compared like one. 3D solids are refused. Texts, dimensions, leaders and filled areas are left out and counted. Files go up to 20 MB."],
 ];
 
 // The limits that concern these formats, which are the file extensions of a comparison.

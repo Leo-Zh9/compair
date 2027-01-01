@@ -9,7 +9,7 @@ import { IconCheck, IconChevronDown, IconX, StudioBrand, ThemeButton } from "../
 import { StudioHoverTip, type HoverTipHandle } from "./StudioHoverTip";
 import { compareFiles, comparisonDevice, prepareReader, readPair } from "@/data";
 import { assertCadBatchInputMemory } from "@/formats/budget";
-import { browserFormats } from "@/formats/registry";
+import { betaLine, browserFormats } from "@/formats/registry";
 import { defaults, ext, extensions, SCALE_BRACKETS, units, unitNames, type Unit } from "@/formats/settings";
 import { remark } from "@/formats/remarks";
 import { fmt } from "@/lib/format";
@@ -93,7 +93,7 @@ const DrawingStage = dynamic(() => import("./DrawingStage").then(mod => mod.Draw
 type PanelTab = "changes" | "parts" | "bom" | "about";
 
 const NO_DECISIONS: Decisions = {};
-const unlessStated = (file: File | null) => file && ext(file.name) === "dxf" && " (if unspecified)";
+const unlessStated = (file: File | null) => file && /\.d(xf|wg)$/i.test(file.name) && " (if unspecified)";
 const LOCAL_FORMATS = browserFormats.flatMap((f) => f.extensions);
 
 const SHORTCUT_GROUPS = [
@@ -3939,7 +3939,7 @@ export function StudioApp() {
                   </button>
                   <details className="studio-comparison-limits">
                     <summary>Comparison limits</summary>
-                    <p>STEP, IGES, BREP, STL, OBJ, 3MF, GLB, glTF, DAE, URDF, expanded Xacro and basic DXF. Up to 100 MB each, or about 200 MB for binary STL.</p>
+                    <p>STEP, IGES, BREP, STL, OBJ, 3MF, GLB, glTF, DAE, URDF, expanded Xacro and basic DXF. {betaLine} Up to 100 MB each, about 200 MB for binary STL, or 20 MB for DWG.</p>
                     <BrowserLimits formats={LOCAL_FORMATS} />
                   </details>
                   {source.kind === "empty" && intakeSamples}

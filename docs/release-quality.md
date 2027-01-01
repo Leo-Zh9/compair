@@ -26,6 +26,7 @@ The 100% target applies to the verified in-scope release corpus, not to all desi
 | DAE | Coordinate system, units, transforms, mesh primitives and supported scene attributes. Test common exporters separately. |
 | URDF and expanded Xacro | Link/joint declarations, frame and axis, mass, inertia, limits, primitive and collision geometry; referenced mesh changes require their own mesh comparison. |
 | DXF | Model-space entity geometry, units, relative and far-origin coordinates, blocks, splines, arcs, circles, supported layers and precision; distinguish ignored annotations from compared entities. |
+| DWG | The same drawing saved as DXF by AutoCAD in every supported version; splines stored as points; damaged, locked and too old files; what the library leaves out is refused. |
 
 Semiconductor package models, board-level enclosures, robotics assemblies, industrial tooling, scanned meshes, manufacturing parts and general 3D assets are use cases, not format names. Include real examples at different length scales and complexity levels. Native CAD, semiconductor layout databases such as GDSII/OASIS, and other representations not currently supported need their own reader, documented semantics and corpus before being advertised. A file extension alone is not evidence of support.
 

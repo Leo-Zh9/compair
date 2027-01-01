@@ -13,6 +13,7 @@ Open [Compare files](https://compair-cad.vercel.app/studio/?files=1) and choose 
 | GLB, glTF or COLLADA DAE | Static meshes and node transforms | A DAE with a Z up axis keeps the coordinates that it is written in beside a file that is written Z-up too: STL, 3MF, STEP, IGES, BREP or another such DAE. Beside any other file it is stood upright, with Y up as in glTF. Each glTF node with a mesh is one part, whatever its materials. Lines and points are not measured: the report counts them and says when they differ. For a multi-scene glTF or GLB, only the default scene is compared and the report marks coverage as partial. Embed buffers. A model with bones or animations is compared at rest, where its nodes stand in the file, and the report says so. More than four bones for one corner are refused. Textures and materials of a glTF are left out of the comparison of shapes, and the result says on how many parts they differ or could not be compared. An image in a separate file is not opened. Quantized and meshopt files are read, up to 100 MB when unpacked. Draco files are refused. For glTF 2.0 and GLB, triangle meshes with morph targets are compared at their stored initial pose, also with bones and with sparse accessors. Node weights override mesh weights; alternative poses, inactive target shapes and morph animations are not evaluated. Only positions are compared, so normal and tangent targets move nothing. Color targets and other primitive modes are refused in a mesh with morph targets, and so are sparse accessors over interleaved data in any glTF. DAE morph targets are refused. A glTF with an extension that can change the shape, place or visibility of parts is refused, also when the extension is optional, and so is one with an unknown extension. A DAE needs triangles or polylists. When it has textures, its colors and textures are not compared, and the report says so. Strips, fans and `polygons` elements with more than one polygon are refused. |
 | URDF or expanded Xacro | Changes to links, joints, limits, axes, mass, inertia, visual and collision declarations | External mesh paths and scales are compared. Use a separate mesh comparison for their contents. Default values and the order of visual and collision elements do not count as changes, and neither does rounding: lengths and angles that differ by up to 0.0000005 m or rad are equal, and other numbers, such as masses and mesh scales, by up to a billionth of their value. A joint with a new name between the same two links is listed as renamed. |
 | ASCII DXF | Layer, coordinates, thickness and sizes for lines, circles, arcs, ellipses, splines and lightweight polylines | Model space only. Texts, dimensions, leaders and filled areas are left out and counted. Blocks are compared by the geometry that they place. Other entities, including viewports in model space or a block, are refused. |
+| AutoCAD DWG (Beta) | The same as DXF | Saved in the format of AutoCAD 2000, 2004, 2007, 2010, 2013 or 2018, up to 20 MB. 3D solids are refused. See [AutoCAD DWG](#autocad-dwg). |
 
 Compare two files from the same family. A STEP plate and an STL print can be compared directly. Drawings pair with drawings and robots pair with robots. Local 3D comparisons allow up to 5,000 parts and four million triangles per revision. The browser checks both limits after import. The nodes of a DAE or glTF, with all copies, and the groups of an OBJ are counted before that, and more than 50,000 are refused. Public GitHub previews and ordinary local files are limited to 100 MB each. A local binary STL can reach 200,000,084 bytes (four million 50-byte triangles plus the header). The models in a 3MF must also fit within 200 MB after decompression.
 
@@ -79,6 +80,25 @@ A program that writes fewer decimals moves every corner by up to half of the las
 A drawing is shown from straight above. Drag or use the arrow keys to move it, and scroll to zoom to the pointer. Lines keep their width at every zoom.
 
 A drawing can have up to 5,000 entities and 325,000 preview points. A circle takes 65 of them. Its blocks can hold 50,000 entities and 325,000 corners of old-style polylines, also those that it does not use. A drawing that defines a block twice, or after its use, is refused.
+
+### AutoCAD DWG
+
+DWG is in beta and still being tested. Its format has no public specification. A library, [dwgdxf](https://github.com/ducflair/dwgdxf), turns the file into DXF on your device, and the drawing is then compared as described above. Units, blocks, texts, layouts and limits are the same. The library is loaded only for a DWG.
+
+AutoCAD 2018 and later save in the 2018 format, which is read, and so are the formats of 2000 to 2013. Older drawings, such as R14, are refused. Save them in a newer format.
+
+A DWG can be compared with a DXF, or with a DWG of another version. Each writes texts, dimensions and filled areas in its own way, so these are then only counted, not compared.
+
+These are refused with a message, not left out:
+
+- 3D solids. Export them as STEP. Regions, meshes, images, multileaders, construction lines, blocks from another file and objects of other programs are refused as in a DXF.
+- A drawing that can hold objects of AutoCAD Architecture or Civil 3D, because the library can leave them out without saying so.
+- A file with a password, or in which the library finds a part that it cannot read.
+- A spline that is stored as points with a fit tolerance, as a closed loop without tangents, or with tangents of another length than 1, and a ring with uneven knots. The library draws these in another way than AutoCAD. A DXF from AutoCAD has their exact course.
+
+Damage inside a DWG of AutoCAD 2000 is not always noticed, because that format has fewer checksums.
+
+To have the Action run on pull requests that only change a DWG, add `- "**/*.[dD][wW][gG]"` to the `paths` of the workflow.
 
 ## Robotics
 

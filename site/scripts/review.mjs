@@ -11,6 +11,7 @@ import { noChanges, onlyRemarks } from "../src/lib/remarks.ts";
 import { modelShift, NOT_COMPARED, POSITION_UNCLEAR, SAME_AFTER_TURN } from "../src/lib/review.ts";
 import { SITE_URL } from "../src/lib/site.ts";
 import { LABEL } from "../src/types.ts";
+import { dwgReader } from "./dwg-reader.mjs";
 
 const out = (message) => process.stdout.write(message + "\n");
 const quote = (value) =>
@@ -31,7 +32,7 @@ try {
     head: process.env.COMPAIR_HEAD_UNIT || unit,
     tolerance: Number(process.env.COMPAIR_THRESHOLD || 0.15),
   };
-  const cad = freshWhenFull(occt);
+  const cad = Object.assign(freshWhenFull(occt), { dwg: dwgReader });
   const run = (a, b) => compare(a, b, cad, settings);
   const files = [[old, base], [next, head]].map(([name, path]) => ({ name, bytes: new Uint8Array(readFileSync(path)) }));
   const { report } = await run(...files).catch(async (error) => {
