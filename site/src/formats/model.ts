@@ -1,5 +1,5 @@
 import { maxTriangles, standardBytes } from "./limits.ts";
-import { LoadingManager, Matrix4, type Object3D } from "three";
+import { LoadingManager, Matrix4, Vector3, type Object3D } from "three";
 import { SaxesParser } from "saxes";
 import { OBJLoader } from "three/examples/jsm/loaders/OBJLoader.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
@@ -13,6 +13,7 @@ import type { Parsed } from "../approx/diff.ts";
 import { asciiStl } from "./asciiStl.ts";
 import { fromScene, part } from "./parts.ts";
 import { addPiece, type Unmeasured } from "./helpers.ts";
+import { freecad, freecadShown } from "./freecad.ts";
 import { repairFaces } from "./faces.ts";
 import { linear, materials } from "./colors.ts";
 import { checkBuffers, checkDae, checkObj } from "./damaged.ts";
@@ -26,7 +27,7 @@ import { shapeIds } from "./shapes.ts";
 import { nameSolids } from "./solidNames.ts";
 import { threeMF } from "./threeMF.ts";
 import { ext, units, type Unit } from "./settings.ts";
-import { joinFaces, type CadMesh } from "./shells.ts";
+import { join, joinFaces, type CadMesh } from "./shells.ts";
 import { partsElsewhere } from "./stepShapes.ts";
 import { undrawnFaces } from "./undrawn.ts";
 import { meshText } from "./text.ts";
@@ -171,6 +172,54 @@ export async function readStepDef(
   return { meshes: r.meshes, full };
 }
 
+// What the reading of one FreeCAD file takes from the other one: which objects it shows, and the shapes that both have.
+export type Beside = { shown: Set<string>; shapes: Map<string, CadMesh | undefined> };
+export function besideFreecad(base: Input, head: Input): [Beside, Beside] | undefined {
+  if (ext(base.name) !== "fcstd" || ext(head.name) !== "fcstd") return;
+  const shapes: Beside["shapes"] = new Map();
+  return [{ shown: freecadShown(head.bytes), shapes }, { shown: freecadShown(base.bytes), shapes }];
+}
+function contentKey(bytes: Uint8Array) {
+  let a = 2166136261, b = 5381;
+  for (const byte of bytes) a = Math.imul(a ^ byte, 16777619), b = (Math.imul(b, 33) + byte) | 0;
+  return [bytes.length, a, b].join();
+}
+
+// The shapes of a FreeCAD file, each read by the kernel once and put where the file shows it.
+async function readFreecad(input: Input, reader: Reader, occtParams: TessellationParams, beside?: Beside) {
+  const { parts, files, warning } = freecad(input.bytes, beside?.shown), none = new Unsupported("No part is shown in this FreeCAD file. Show the parts to compare and save it again.");
+  if (!parts.length) throw none;
+  const api = await reader(), { limit } = reader, shapes = beside?.shapes ?? new Map<string, CadMesh | undefined>(), keys = new Map<string, string>(), meshes: CadMesh[] = [];
+  const root: OcctNode = { name: "", meshes: [], children: [] };
+  for (const { name, path, file, matrix } of parts) {
+    const key = keys.get(file) ?? contentKey(files[file]);
+    keys.set(file, key);
+    if (!shapes.has(key)) {
+      if (incomplete("brep", files[file])) throw new Damaged("This FreeCAD file is damaged. Save or download it again.");
+      const { result, short, stopped } = watched(() => api.ReadBrepFile(files[file], occtParams), limit?.bytes, () => limit!.over(input));
+      if (stopped !== undefined) throw new Error(stopped);
+      if (short || size(api) >= 2 ** 31 - 65536) throw new Error("This FreeCAD file needs more memory than the browser gives to it. Export the changed parts from both revisions as STEP.");
+      const solid = result?.success ? result.meshes.filter((mesh) => mesh.index.array.length) : [];
+      shapes.set(key, solid.length ? join(solid) : undefined); // only lines or points
+    }
+    const mesh = shapes.get(key);
+    if (!mesh) continue;
+    let parent = root;
+    for (const step of path) {
+      let next = parent.children.find((child) => child.name === step && !child.meshes.length);
+      if (!next) parent.children.push((next = { name: step, meshes: [], children: [] }));
+      parent = next;
+    }
+    const array = [...mesh.attributes.position.array], point = new Vector3();
+    for (let i = 0; i < array.length; i += 3) point.fromArray(array, i).applyMatrix4(matrix).toArray(array, i);
+    parent.children.push({ name, meshes: [meshes.length], children: [] });
+    meshes.push({ ...mesh, name, attributes: { position: { array } } });
+  }
+  if (!meshes.length) throw none;
+  const read = finalizeCadRead(root, meshes, input.bytes, "fcstd", 1, occtParams);
+  return { ...read, warning: [warning, read.warning].filter(Boolean).join(" ") || undefined, unread: { what: "Hidden objects and colors", text: null } };
+}
+
 // The lines, points and curves of an OBJ file, which are taken out before the loader reads it.
 function objWires(text: string, scale: number) {
   const all: Unmeasured = new Map(), vertices: number[][] = [];
@@ -197,6 +246,7 @@ export async function model(
   reader: Reader,
   occtParams: TessellationParams = OCCT_PARAMS,
   asWritten = false, // keep the coordinates of a Z-up DAE, for a comparison with a file that is Z-up as written
+  beside?: Beside,
 ): Promise<Parsed & { linearDeflection?: number }> {
   const type = ext(name),
     scale = units[unit];
@@ -206,6 +256,8 @@ export async function model(
   switch (type) {
     case "3mf":
       return threeMF(bytes);
+    case "fcstd":
+      return readFreecad({ name, bytes }, reader, occtParams, beside);
     case "obj": {
       const text = meshText(bytes).replace(/\\\r?\n/g, ""); // a backslash continues a record
       if (/^[ \t]*surf\s/m.test(text)) throw new Unsupported("Export the OBJ as a mesh. Its free-form surfaces cannot be read.");
