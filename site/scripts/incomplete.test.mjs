@@ -65,7 +65,8 @@ test("a BREP or IGES file that holds less than it announces is refused before th
     ["brep", brep, [...cuts(brep, [0.4, 0.7, 0.9]), brep.slice(0, -5), zeros(brep, 160), brep.replace("Ve\n", ""), brep.replace("TShapes 3", "TShapes 4"),
       brep.replace("1  1 0", "1  z 0"), brep.replace("+3 0", "+3 B"), brep.replace("1 0 0 0 1 0 0", "1 g 0 0 1 0 0"), brep.replace("9 0 0", "900 0"), brep.replace("1  1 0", "1  C1 0"), brep.replace("+3 0", "+3 *"), brep.replace("1e-07\n0 0", "1e-0700 0"),
       brep.replace("DBRep_Draw", "DBRep_Drew").slice(0, -5),
-      ...cuts(meshed, [0.45, 0.7, 0.9]), meshed.replace("p 0.1 1", "p 0.1 x"), meshed.replace("p 0.1 1", "p"), meshed.replace("2 1 2 \np", "2 1 2 p"), meshed.replace("p 0.1", "q 0.1"), brep.replace("+3 0", "p 3 0")]], // the kernel never ends, or takes 10 s
+      ...cuts(meshed, [0.45, 0.7, 0.9]), meshed.replace("p 0.1 1", "p 0.1 x"), meshed.replace("p 0.1 1", "p"), meshed.replace("2 1 2 \np", "2 1 2 p"), meshed.replace("p 0.1", "q 0.1"), brep.replace("+3 0", "p 3 0"),
+      brep.replace("\n0 0\n", "\n0 \n"), brep.replace(" 1e-07 1 1 0\n", "$&$&"), brep.replace("1  1 0 0 9", "1  10 0 9"), brep.replace("1  1 0 0 9", "1  99999999999 0 0 9"), brep.replace("0 0 9\n", "0 0 9e999\n")]], // the kernel never ends, or takes 10 s
     ["iges", iges, [...cuts(iges, [0.3, 0.7, 0.85]), zeros(iges, 330),
       iges.replace("D      2", "D      3"), iges.replace("     116       0", "     110       0"), iges.replace("     116       1", "     116      x1"), iges.replace("       1P", "      x1P"),
       ...[1, 2, 4].map((n) => without(iges, n))]],
@@ -82,7 +83,8 @@ test("a BREP or IGES file that holds less than it announces is refused before th
 
 test("a sound BREP or IGES file is never called incomplete", () => {
   // As older programs, Windows and the test harness of Open CASCADE write them.
-  for (const text of [meshed, meshed.replaceAll("\n", "\r\n"), brep.replace("DBRep_DrawableShape\n", ""), brep.replace("1  1 0 0 9", "3  1 2CN 1 0 0 9"), brep.replace("1  1 0 0 9", "1  1 0 0 9\n4 CN 1 0 2 0"), brep.replaceAll("\n", "\r\n"), brep + "\n0\n\n", brep.replace("+1 0 ", "i1 12\n"), brep + "\n\0\0"])
+  for (const text of [meshed, meshed.replaceAll("\n", "\r\n"), brep.replace("DBRep_DrawableShape\n", ""), brep.replace("1  1 0 0 9", "3  1 2CN 1 0 0 9"), brep.replace("1  1 0 0 9", "1  1 0 0 9\n4 CN 1 0 2 0"), brep.replace("1  1 0 0 9", "1  1 0 0 9\n2  1 1 0 0 9\n3  1 2C0 1 0 0 9\n5  1 0\n7  1 2 1 0"), brep.replace("V1", "V2").replace("1  1 0 0 9", "2  1 1 0 0 9\n0 0 9 1"),
+    brep.replace("0 0 0\n0 0", "0 0 0\n0.5 1 1 0\n0 2 1 1 0\n0 3 0.5 1 0\n0 0"), brep.replaceAll("\n", "\r\n"), brep + "\n0\n\n", brep.replace("+1 0 ", "i1 12\n"), brep + "\n\0\0"])
     assert.equal(incomplete("brep", bytes(text)), false, text.slice(-9));
   for (const text of [iges.replaceAll("\n", "\r\n"), iges.replace(/([SGDPT])( +)(\d)$/gm, (_, s, zeros, n) => s + "0".repeat(zeros.length) + n), iges.trimEnd(),
     iges.replace("S      1G      1D      2P      1", "S0000001G0000001D0000002P0000001"), iges.replace("aces", "\xfc\xfcs"), iges + "\n\0\0", iges.replace("aces", "\xc3\xbcces")])
