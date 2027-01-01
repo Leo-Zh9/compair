@@ -137,7 +137,7 @@ test("LightBurn: equal projects have no changes, and the older format reads the 
     ["the outline of a text", outline([[0, 0], [9, 0], [0, 9]]) + shape("Text", `Str="A"`), shape("Text", `Str="A"`, 0, 0,
       outline([[0, 0], [9, 0], [0, 9]]).replace("<Shape", "<BackupPath").replace("</Shape", "</BackupPath").replace(`CutIndex="0"`, `VertID="1" PrimID="1"`)) + shape("Path", `VertID="1" PrimID="1"`)],
     ["the order of its lines", curve("B0 1L1 0"), curve("L1 0B0 1")],
-    ["a handle without its zero", path("V-5 0c0x-2.2385763c0y0c1x1V0 5c0x1c1x0c1y2.2385763", "B0 1L1 0"), path("V-5 0c0x-2.2385763c1x1V0 5c0x1c1y2.2385763", "B0 1L1 0")],
+    ["a handle without its zero", path("V-5 3c0x-2c0y0c1x1V4 5c0x1c1x0c1y2", "B0 1L1 0"), path("V-5 3c0x-2c1x1V4 5c0x1c1y2", "B0 1L1 0")],
   ]) await same(project(a), { ...project(b), name: what === "lbrn" ? "part.lbrn" : "part.lbrn2" }, what);
 });
 
