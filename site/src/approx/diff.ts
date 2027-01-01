@@ -1027,7 +1027,8 @@ export function approximateDiff(
         return place.gap < 0.75 * x.gap && !keepsProof(b, x, place) ? place : x;
       }, places[0].aligned().closely());
       const enough = (gap: number) => (best.kind === "turn" && !pc.isTurned ? 0.25 : 0.45) * gap <= best.gap;
-      return best.kind !== "stay" && enough(boxGap(b, h, shift)) && enough(stayed().aligned().closely().gap) ? stayed().aligned().closely() : best;
+      const stays = best.kind === "stay" || (enough(boxGap(b, h, shift)) && enough(stayed().aligned().closely().gap));
+      return stays ? stayed().closely() : best; // a part that stayed is measured where it was
     };
     if (!pc.isMoved && !pc.isTurned && !stayed().found) return stayed();
     const boxes = boxShifts(b, h, shift); // a box that kept its size says more than a centre, which an edit shifts

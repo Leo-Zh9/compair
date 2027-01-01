@@ -30,6 +30,11 @@ test("text and both binary forms of one PLY are the same model", async () => {
   for (const other of [binary(block()), binary(block(), false)]) assert.deepEqual(hard(await run(ascii(block()), other)), []);
 });
 
+test("a PLY whose lines end with a carriage return alone, as Rhino writes, is the same model", async () => {
+  const bytes = binary(block()), start = new TextDecoder("latin1").decode(bytes).indexOf("end_header\n") + 11;
+  assert.deepEqual(hard(await run(ascii(block()), bytes.map((byte, i) => (i < start && byte === 10 ? 13 : byte)))), []);
+});
+
 test("a PLY that got thicker is reshaped, and equals the same model as OBJ", async () => {
   assert.deepEqual(hard(await run(ascii(block()), binary(block(6)))), ["geometry_modified"]);
   const { vertices, faces } = block(), obj = [...vertices.map((v) => "v " + v.join(" ")), ...faces.map((f) => "f " + f.map((i) => i + 1).join(" "))].join("\n") + "\n";
