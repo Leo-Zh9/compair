@@ -6,11 +6,11 @@ The [CAD review run](https://github.com/Leo-Zh9/compair/actions/runs/52282904886
 
 ## Preview a pull request
 
-Open [Files and versions](https://compair-cad.vercel.app/studio/?files=1), choose **Pull request**, and paste a public GitHub PR link. Studio lists supported modified or renamed pairs from the first 300 changed files. Additions and deletions stay in GitHub’s **Files changed** tab. Studio downloads only the selected pair and reads STL, OBJ and BREP in millimetres.
+Open [New comparison](https://compair3d.vercel.app/studio/?files=1), choose **Pull request**, and paste a public GitHub PR link. Studio lists supported modified or renamed pairs from the first 300 changed files. Additions and deletions stay in GitHub’s **Files changed** tab. Studio downloads only the selected pair and reads STL, OBJ, PLY and BREP in millimetres.
 
 A shared preview pins the files and commits. For lists longer than three pairs, the link includes only the selected pair. Open the PR again to retrieve the current list. Links posted by the Action open the pairs included in the link.
 
-A pull request opened in Studio lists every changed pair, including robot files and drawings.
+A pull request opened in Studio lists every supported type, also robots, drawings, boards, schematics and chip layouts.
 
 **Recent**, under the name of what is open, keeps up to 12 comparisons in your browser. It starts folded while a comparison is open. You can remove one of them or clear all. Public reviews reopen at the saved commits. Your own files open again too, also after a reload: the browser keeps them on this device with their result until you remove the entry or newer comparisons need the room.
 
@@ -26,13 +26,13 @@ Private repositories use **Compare local files** instead. In the comment, open t
 
 ## Choose what appears on the pull request
 
-On the [homepage](https://compair-cad.vercel.app/), open **GitHub setup** and choose a comment style. Add the downloaded file as `.github/workflows/cad-review.yml` in a pull request. The first comment [appears there](#the-first-comment). You can also edit the Action’s `with` section directly.
+On the [homepage](https://compair3d.vercel.app/), open **GitHub setup** and choose a comment style. Add the downloaded file as `.github/workflows/cad-review.yml` in a pull request. The first comment [appears there](#the-first-comment). You can also edit the Action’s `with` section directly.
 
 | Style | Input | Pull request |
 | --- | --- | --- |
 | Off | `comment: "false"` | Job summary and JSON only. Remove `pull-requests: write`. |
 | Brief | `comment-detail: brief` | Counts, warnings, revision and report link |
-| Standard (default) | `comment-detail: standard` | One table with up to 12 rows. Every changed file gets a row before any gets a second one, with shapes, positions and quantities before names and colours. Several renamed parts of one file are one row. When more changed, equal rows are joined and a line below counts what is left out, by kind. |
+| Standard (default) | `comment-detail: standard` | One table with up to 12 rows. Files with changes get a row before any gets a second one, with shapes, positions and quantities before names and colours. Several renamed parts of one file are one row. When more changed, equal rows are joined and a line below counts what is left out, by kind. |
 | Full | `comment-detail: full` | One table across all files, up to the comment size limit. |
 
 Before and after values use the same units within each row. Values from a file keep every digit that changed. Values computed from a shape, such as positions, areas and volumes, have at most three decimals. Positions leave out trailing zeros. In every other row both sides have the same number of decimals. Bold numbers mark changed dimensions. Box dimensions use millimetres and `x` separators. XYZ positions use commas. Peak sampled difference measures the distance between revisions, so it appears beside the measurement name.
@@ -49,7 +49,7 @@ The workflow has to list its own path under `on.pull_request.paths`, as the supp
 
 When STL, 3MF or OBJ files changed, the comment and the job summary start with a list by file name that you can paste into release notes. It needs no setting. **Brief** shows only the numbers.
 
-- **Print again.** The shape changed, or bodies in the file came or went.
+- **Print again.** The shape changed, or bodies in the file came or went. A 3MF in which items were only switched off for printing is listed under **May have changed**.
 - **May have changed, check before printing.** No change was found, but the files are not proven to hold the same shape. The comparison measures samples and has a threshold, so it can miss a small hole in a thin sheet. Files that were not compared, inconclusive results and parts that moved or turned are here too.
 - **Not compared, the run was stopped.** The review ended before these files.
 - **New** and **Removed.** Files that this pull request adds or deletes.
@@ -93,7 +93,7 @@ An added file has nothing to be compared with. One line says how large it is and
 
 ### Files that cannot be read
 
-A file can be sound and still be outside the [supported formats](formats.md), such as a robot description with Xacro macros or a GLB with an animation. The comment and the job summary list it as **Not compared** with the reason and count it at the top. It is never counted as unchanged. In the JSON its `state` is `unsupported`, with the same `reason`. To leave such files out, use the `paths` input. A file that fails for another cause, such as damage or a Git LFS quota, has one line about it where the reader or Git gave one, and the job log has more.
+A file can be sound and still be outside the [supported formats](formats.md), such as a robot description with Xacro macros or a glTF 1.0 file. The comment and the job summary list it as **Not compared** with the reason and count it at the top. It is never counted as unchanged. In the JSON its `state` is `unsupported`, with the same `reason`. To leave such files out, use the `paths` input. A file that fails for another cause, such as damage or a Git LFS quota, has one line about it where the reader or Git gave one, and the job log has more.
 
 ### When something takes too long
 
@@ -120,7 +120,7 @@ Also set `time-limit`, which is recommended. The review then ends by itself befo
 
 `time-limit` is an input of the Action, so it goes under `with:`, beside `paths`. Under `env:` it does nothing. It is a number of seconds for the whole review. Leave at least 80 seconds, better five minutes, between it and the job limit for the installation and the report. 0, the default, means no limit. When the time was not enough, the comment and the job summary say so near the top, also when the check is green.
 
-The current supplied workflow pins `b3982fe`. Workflows that still pin `5fae875` end a review after 220 seconds without this input and post the comment only at the end. Update workflows that pin an earlier commit.
+The current supplied workflow pins `b3982fe`, which does not read FreeCAD, PLY, 3DM, IFC, SDF, MuJoCo, LightBurn, KiCad, Eagle, DWG, SVG, Gerber, drill or GDSII files. Workflows that still pin `5fae875` end a review after 220 seconds without this input and post the comment only at the end. Update workflows that pin an earlier commit.
 
 ## Usage count
 
@@ -135,7 +135,7 @@ env:
 
 By default GitHub posts as `github-actions[bot]`. To use a distinct name and logo, install a GitHub App you own. Existing comments keep their original author. After switching identities the new app posts its own comment and updates it on later pushes.
 
-1. [Register a private GitHub App](https://github.com/settings/apps/new?name=Compair%20CAD%20Review&description=Review%20CAD%20changes%20on%20pull%20requests.&url=https%3A%2F%2Fcompair-cad.vercel.app%2F&public=false&webhook_active=false&pull_requests=write). Choose an available name. Leave webhooks off. Grant **Pull requests** read and write access. GitHub includes read-only metadata access.
+1. [Register a private GitHub App](https://github.com/settings/apps/new?name=Compair%20CAD%20Review&description=Review%20CAD%20changes%20on%20pull%20requests.&url=https%3A%2F%2Fcompair3d.vercel.app%2F&public=false&webhook_active=false&pull_requests=write). Choose an available name. Leave webhooks off. Grant **Pull requests** read and write access. GitHub includes read-only metadata access.
 2. Upload a square logo in the app settings. Install the app on the target repository only.
 3. Under repository **Settings → Secrets and variables → Actions**, store the PEM private key as the secret `COMPAIR_APP_PRIVATE_KEY`. Save the app's Client ID as the variable `COMPAIR_APP_CLIENT_ID` after the key is in place. Never commit the key.
 4. Copy the **Authenticate the review app** step and the `app-slug` and `github-token` inputs from [the workflow of this repository](../.github/workflows/cad-report.yml). The official GitHub action creates a short-lived installation token scoped to the current repository and revokes it at job completion.
@@ -145,7 +145,7 @@ Keep the app key out of fork jobs. Use a trusted, pinned Action and avoid runnin
 
 ## Tune the comparison
 
-- Use workflow `paths` to decide when GitHub starts a job. Use the Action’s `paths` input to restrict which files it inspects. It accepts Git pathspecs, one per line or separated by spaces. A line with spaces is read both as one path and as several, so `CAD files/` also selects a folder named `CAD`. Write `?` for a space in an exclusion, as in `:!old?parts/*`. Files in other formats are skipped, and the job summary says how many. A value that matches no file gives a warning.
+- Use workflow `paths` to decide when GitHub starts a job. Use the Action’s `paths` input to restrict which files it inspects. It accepts Git pathspecs, one per line or separated by spaces. A line with spaces is read both as one path and as several, so `CAD files/` also selects a folder named `CAD`. Write `?` for a space in an exclusion, as in `:!old?parts/*`. Files in other formats are skipped, and the job summary says how many. On `main`, SVG, Gerber and drill files are reviewed only when this input names them. A value that matches no file gives a warning.
 
   ```yaml
           with:
@@ -171,7 +171,7 @@ The summary lists candidate STL files for each changed or new STEP part. It sort
 
 - **When it runs.** Only for STEP files that the pull request modified or renamed. A pull request that changes nothing but STL files gets no print check.
 - **Where it shows.** In the job summary. The comment only points to it.
-- A candidate is within 2% of a part’s volume and 3% of its surface area. A changed candidate is also sampled against the revised STEP surface, One that is clearly different is left out, and a mirror image is listed as not matching. An unchanged one is listed by size only, and a moved hole or a mirrored part can keep both measurements. Use STL files in millimetres. Open the STL and revised STEP together in Compare files to inspect the surfaces before printing.
+- A candidate is within 2% of a part’s volume and 3% of its surface area. A changed candidate is also sampled against the revised STEP surface. One that is clearly different is left out, and a mirror image is listed as not matching. An unchanged one is listed by size only, and a moved hole or a mirrored part can keep both measurements. Use STL files in millimetres. Open the STL and revised STEP together in Compare files to inspect the surfaces before printing.
 
 - **Time.** Prints are checked after every file was compared. A slow Git LFS store never stops a comparison.
 
@@ -227,7 +227,7 @@ From `ee09b75`, existing inputs, outputs and categories are the same. These inpu
 
 Some results are different:
 
-- **The table.** Every changed file has a row, and changed shapes come before names. Before, only three files had rows.
+- **The table.** It has up to 12 rows. Files that need attention come first, then changed shapes, and names come last.
 - **Drawings.** An outline with several edits is one `property_changed`. A drawing that moved as a whole is said once and matches no category, so `fail-on: property_changed` no longer stops it.
 - **Robots.** A renamed joint is `metadata_changed`, and no longer `removed` and `added`.
 - **3MF and older drawings.** Slicer projects and drawings in an older code page were not compared before. Now their changes count for `fail-on` too.

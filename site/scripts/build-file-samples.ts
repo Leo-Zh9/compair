@@ -8,8 +8,8 @@ import { compare } from "../src/formats/compare.ts";
 import { outlined } from "../src/formats/cuts.ts";
 import { finalizeCadRead, freshWhenFull, model, readStepDef } from "../src/formats/model.ts";
 import { defaults } from "../src/formats/settings.ts";
-import { runTwoPhaseSplitCompare } from "../src/formats/stepPool.ts";
-import { planStepSplit, stitchSplitResults, type DefMeshResult } from "../src/formats/stepSplit.ts";
+import { runTwoPhaseSplitCompare } from "../src/formats/step/stepPool.ts";
+import { planStepSplit, stitchSplitResults, type DefMeshResult } from "../src/formats/step/stepSplit.ts";
 import { CUT, FULL, pack, packCuts, parse } from "../src/lib/packed.ts";
 import type { SampleInfo } from "../src/types.ts";
 

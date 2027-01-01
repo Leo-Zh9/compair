@@ -1,7 +1,4 @@
 import { checkCompactSplit } from "./check-compact-split.mjs";
-import { checkBoardFiles } from "./check-board-files.mjs";
-import { checkEagle } from "./check-eagle.mjs";
-import { checkCutFiles } from "./check-cut-files.mjs";
 import { checkDialog } from "./check-dialog.mjs";
 import { checkPageData, checkWithoutScript } from "./check-discovery.mjs";
 import { checkDocs } from "./check-docs.mjs";
@@ -14,11 +11,11 @@ import { checkReviewEntry } from "./check-review-entry.mjs";
 import { checkThemeFoundation } from "./check-theme-foundation.mjs";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { BoxGeometry, Euler, Matrix4, PerspectiveCamera, Vector3 } from "three";
-import { SITE_NAME, SITE_TITLE, SOURCE_URL } from "../src/lib/site.ts";
+import { SITE_NAME, SITE_TITLE, SITE_URL, SOURCE_URL } from "../src/lib/site.ts";
 import { browserFormats } from "../src/formats/registry.ts";
 import {
   changeFiles, chooseFiles, chooseSample, collapse, compareFiles, drawingPair, fixture, found, inBrowser,
@@ -541,7 +538,7 @@ async function previewNames() {
 
 // A finished comparison of own files or a pull request counts once in a tab, after an action, by its kind alone. A sample does not count. The real address is answered by the local build.
 async function countedUse() {
-  const site = "https://compair-cad.vercel.app/";
+  const site = SITE_URL;
   const mesh = (name, height) => textFile(name, `v 0 0 0\nv 20 0 0\nv 0 20 0\nv 0 0 ${height}\nf 1 3 2\nf 1 2 4\nf 1 4 3\nf 2 3 4\n`);
   await inBrowser([], async (browser) => {
     for (const answer of ["counted", "blocked", "failed", "silent"]) {
@@ -918,7 +915,7 @@ async function drawings() {
 
       for (const [mode, panes] of [["Standard", 1], ["Overlay", 1], ["Side by side", 2]]) {
         await btn(mode).click();
-        await p.waitForFunction((n) => document.querySelectorAll(".studio-drawing canvas").length === n, panes);
+        await p.waitForFunction((n) => document.querySelectorAll(".studio-drawing canvas[style*=width]").length === n, panes); // it gets its size a moment later
         for (let i = 0; i < panes; i++) {
           const { left, right, line, place } = await drawn(canvas.nth(i));
           near(right - left, place.width / 1.06, 4);
@@ -1743,7 +1740,7 @@ async function lostDrawingView() {
 async function pageViews() {
   await inBrowser(SOFTWARE_3D, async (browser) => {
     // The real address, answered by the local build, with a stand-in for the script that Vercel serves.
-    const site = "https://compair-cad.vercel.app/", rawFiles = "https://raw.githubusercontent.com/acme/secret-robot/";
+    const site = SITE_URL, rawFiles = "https://raw.githubusercontent.com/acme/secret-robot/";
     const script = `(() => {
       let edit, first = true;
       window.va = (type, value) => {
@@ -3617,7 +3614,8 @@ async function studioTooltips() {
       await names.nth(i).scrollIntoViewIfNeeded();
       await rest();
       await names.nth(i).hover();
-      await p.waitForTimeout(700);
+      if (shown) await tip.waitFor();
+      else await p.waitForTimeout(700);
       assert.equal(await tip.isVisible(), shown, `${await names.nth(i).textContent()}: ${shown ? "cut off" : "in full"}`);
     }
     await rest();
@@ -3663,8 +3661,11 @@ async function studioPanelResize() {
         await send("move", x + by / 2);
         await send("move", x + by);
         await send("up", x + by);
-        // It glides to where it was let go.
-        await p.waitForFunction(() => !document.querySelector("[data-panel-settling]"));
+        // It glides to where it was let go, and is drawn again with its new width.
+        await p.waitForFunction(() => {
+          const shown = document.querySelector(".studio-panel"), edge = document.querySelector(".studio-panel-resizer");
+          return !document.querySelector("[data-panel-settling]") && (!shown || +edge.ariaValueNow === shown.offsetWidth);
+        });
         return await panel.count() ? size() : 0;
       };
       await p.goto(root + "studio/?sample=jubilee-groovemount");
@@ -3684,7 +3685,8 @@ async function studioPanelResize() {
       assert.equal(await size(), 360, "the tab brings the inspector back at its smallest width");
       await p.waitForFunction(() => !document.querySelector("[data-panel-settling]"));
       assert.equal(await drag(100), 0);
-      assert.equal(await drag(-60), 360, "the tab can be dragged back too");
+      await drag(-60);
+      assert.equal(await size(), 360, "the tab can be dragged back too");
       if (!touch) {
         const edge = p.getByRole("separator", { name: "Resize inspector" });
         await edge.press("ArrowLeft");
@@ -4880,7 +4882,8 @@ async function studioChangeGroups() {
     const phone = await browser.newPage({ viewport: { width: 360, height: 780 }, hasTouch: true, isMobile: true, reducedMotion: "reduce" });
     phone.setDefaultTimeout(30000);
     await phone.goto(root + "studio/?sample=gantry-review");
-    await phone.locator(".studio-stage canvas").waitFor();
+    await ready(phone);
+    await still(phone); // before that, a drag moves nothing
     assert.equal(await phone.getByRole("button", { name: "Pan", exact: true }).count(), 0);
     const touch = await phone.context().newCDPSession(phone);
     const drag = async (...fingers) => {
@@ -5008,6 +5011,11 @@ async function studioRowDrag() {
   });
 }
 
+// The checks of single file types are in their folders, in check.mjs.
+const folders = new URL("../src/formats/", import.meta.url);
+const typeChecks = (await Promise.all(readdirSync(folders).filter((name) => existsSync(new URL(name + "/check.mjs", folders)))
+  .map((name) => import(new URL(name + "/check.mjs", folders))))).flatMap((checks) => Object.values(checks));
+
 // CI runs each group in a job of its own, as SHARD=1/3 to 3/3. Each check prints its seconds: keep the groups about as long.
 const groups = [
   [
@@ -5017,7 +5025,7 @@ const groups = [
   [
     checkDocs, checkDialog, homeFormats, homeWipe, homeFormatRow, touchFiles, previewNames, countedUse, endlessBrep, refusedWebGL,
     withoutWebGL, drawings, memoryBudget, reviewAppearance, studioDepthPrecision, studioSharedFaces, checkFlicker,
-    checkCompactSplit, studioWholeFitResize, studioComparisonSettings, studioPartSize, checkCutFiles, checkBoardFiles, checkEagle,
+    checkCompactSplit, studioWholeFitResize, studioComparisonSettings, studioPartSize, ...typeChecks,
   ],
   [
     studioHoverCoalescing, studioNativeIntake, studioSampleAbort, studioClippedPicking, studioInnerPicking, studioTwoColors,

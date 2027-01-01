@@ -1,5 +1,6 @@
 // Counts finished comparisons and runs by kind and day. Only the kind, the day and the count are stored.
-const SITE = "https://compair-cad.vercel.app";
+// Pages of the earlier address can still be open.
+const SITES = ["https://compair3d.vercel.app", "https://compair-cad.vercel.app"];
 const PAGES = ["own-files", "pull-request"] as const;
 // The GitHub Action, the compair program and review.mjs. They are no browsers and send no origin.
 const TOOLS = ["action", "command-line"] as const;
@@ -46,8 +47,8 @@ export async function count(request: Request, store: Store, now: number): Promis
     const { headers } = request;
     const agent = headers.get("user-agent")?.trim();
     const address = headers.get("x-real-ip");
-    const tool = !headers.has("origin");
-    if (!address || (!tool && (headers.get("origin") !== SITE || !agent || SCRIPT.test(agent)))) return;
+    const origin = headers.get("origin"), tool = origin === null;
+    if (!address || (!tool && (!SITES.includes(origin) || !agent || SCRIPT.test(agent)))) return;
     if (Number(headers.get("content-length")) > LONGEST) return;
     const body = await request.text();
     const kind = (tool ? TOOLS : PAGES).find((known) => known === body);

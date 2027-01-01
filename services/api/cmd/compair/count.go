@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-var counter = "https://compair-cad.vercel.app/api/used/"
+var counter = "https://compair3d.vercel.app/api/used/"
 
 // countRun tells the site that a command finished. It sends the word "command-line" and nothing about the files.
 // DO_NOT_TRACK=1 turns it off, and the workflows of this repository do not count.

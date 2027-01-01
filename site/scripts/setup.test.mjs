@@ -3,10 +3,12 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { entryError } from "../src/lib/reviewEntry.ts";
 import { githubLink } from "../src/lib/review.ts";
+import { SITE_URL } from "../src/lib/site.ts";
 
 const read = (path) => readFileSync(path, "utf8");
 const template = read("src/components/Integration.tsx").match(/return `([^]*?)`;/)[1];
-const makeWorkflow = new Function("detail", "return `" + template + "`");
+const fill = new Function("detail", "SITE_URL", "return `" + template + "`");
+const makeWorkflow = (detail) => fill(detail, SITE_URL);
 
 // The workflow stands in the README and in the setup window. Both have to install the same version.
 test("the README and the setup window have the same workflow", () => {
@@ -32,6 +34,7 @@ test("the job summary opens the local file picker and passes only the pull reque
   assert.deepEqual(link.match(/\$\{?\w*/g), ["$PR"]);
   const pull = "https://github.com/owner/repo/pull/7";
   const url = new URL(link.replace("$PR", pull));
+  assert.equal(url.origin + "/", SITE_URL);
   assert.equal(url.pathname, "/studio/");
   assert.equal(url.search, "?files=1");
   assert.equal(githubLink(new URLSearchParams(url.hash.slice(1)).get("source")), pull);

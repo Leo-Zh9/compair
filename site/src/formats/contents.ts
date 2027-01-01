@@ -1,10 +1,9 @@
-import { lacksUnit } from "./registry.ts";
+import { formatOf, lacksUnit, sizeError } from "./registry.ts";
 import { PRECISION_PROFILES } from "../approx/flatten.ts";
 import { boundsOf, check, dropUnused } from "./compare.ts";
 import { drawing } from "./drawing.ts";
-import { sourceText } from "./dwg.ts";
+import { sourceText } from "./dwg/dwg.ts";
 import { bounds, marks, type Shape } from "./entities.ts";
-import { sizeError } from "./limits.ts";
 import { model, type Input, type Reader } from "./model.ts";
 import { besides } from "./noShape.ts";
 import { along, turn } from "./outline.ts";
@@ -34,7 +33,7 @@ const furthest = ({ kind, points: [center], radius = 0, start = 0, span = 0 }: S
 export async function contents(file: Input, unit: Unit, reader: Reader): Promise<Contents | undefined> {
   const error = sizeError({ name: file.name, size: file.bytes.length });
   if (error) throw new Error(error);
-  const type = ext(file.name), cad = /^(ste?p|ige?s|brep|fcstd)$/.test(type), family = kind(file.name);
+  const type = ext(file.name), format = formatOf(file.name), cad = format?.group === "cad", family = kind(file.name);
   if (family !== "model" && family !== "drawing") return; // its meshes are in other files, and a board or a layout is more than its size
   if (family === "drawing" && type !== "dxf" && type !== "dwg") return; // only these are read here
   if (family === "drawing") {
@@ -53,7 +52,7 @@ export async function contents(file: Input, unit: Unit, reader: Reader): Promise
   return {
     dimensionsMm: box.max.sub(box.min).toArray().map((size) => rounded(size, within)),
     // An STL has no parts, and loose surfaces do not say which part they belong to. The bodies of one part have one number.
-    ...(type !== "stl" && type !== "ply" && !read.loose && { parts: new Set(read.parts.map((p) => p.partOf ?? p)).size }),
+    ...(!format?.single && !read.loose && { parts: new Set(read.parts.map((p) => p.partOf ?? p)).size }),
     ...(lacksUnit(file.name) && { assumedUnit: unit }),
   };
 }

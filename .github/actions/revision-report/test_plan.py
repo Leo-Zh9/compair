@@ -14,7 +14,7 @@ import unittest
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 
-from render_comment import NAME, render
+from render_comment import NAME, SITE, render
 from added_copies import existing_copies
 from result_file import CATEGORIES, check, load_contents, plain, sentence
 from test_followup import FollowupTest
@@ -47,7 +47,7 @@ class PlanTest(unittest.TestCase):
                     del env["DO_NOT_TRACK"]
                 subprocess.run(["bash", "-eo", "pipefail", "-c", script], env=env, check=True, capture_output=True)
                 self.assertEqual(log.read_text().splitlines(), [
-                    "-s -o /dev/null -m 3 -H Content-Type: text/plain -d action https://compair-cad.vercel.app/api/used/"] * times, off)
+                    f"-s -o /dev/null -m 3 -H Content-Type: text/plain -d action {SITE}api/used/"] * times, off)
 
     def test_required_engines(self):
         script = Path(__file__).resolve().with_name("report.sh")
@@ -760,7 +760,7 @@ cp "{self.tmp}/hostile.json" "$5" """)
             rest = literal.sub("", text)
             self.assertNotIn("::", rest)
             self.assertNotIn("![", rest)
-            self.assertEqual(rest.count("<img"), rest.count('<img src="https://compair-cad.vercel.app/icon.svg"'))
+            self.assertEqual(rest.count("<img"), rest.count(f'<img src="{SITE}icon.svg"'))
             links = re.findall(r"\]\(([^) ]*)", rest)
             # One file is late, and the sentence about that has a fixed link.
             guide = "https://github.com/Leo-Zh9/compair/blob/main/docs/github-review.md#give-a-review-more-time"
@@ -768,7 +768,7 @@ cp "{self.tmp}/hostile.json" "$5" """)
             for target in links:
                 if target == guide:
                     continue
-                self.assertRegex(target, r"^https://(github\.com/owner/repo/blob|compair-cad\.vercel\.app/compare)/")
+                self.assertRegex(target, "^(https://github[.]com/owner/repo/blob|" + re.escape(SITE) + "compare)/")
             for row in re.findall(r"^\|.*", text, re.M):
                 self.assertEqual(len(re.findall(r"(?<!\\)\|", row)), 5, row)
         # GitHub reads commands from the log. It ignores them between these two lines.
@@ -1140,6 +1140,16 @@ esac""")
         _, comment, _ = self.set_up([first, edited], comment="brief")
         self.assertIn("> <img", comment)
         self.assertNotIn("| File |", comment)
+
+    def test_setup_counts_each_file_once(self):
+        part = {"a.step": "1", "hull.3dm": "1", "case.FCStd": "1", "plan.dwg": "1", "old.sldprt": "1"}
+        for text in self.set_up([part], paths="*")[:2]:
+            self.assertIn("\n4 files here can be reviewed: 1 3DM, 1 DWG, 1 FCSTD, 1 STEP. ", text)
+            self.assertIn("\n1 CAD file cannot be read: 1 SLDPRT. ", text)
+        here = Path(__file__).parent
+        readable = re.search(r'^FORMATS="(.*)"$', (here / "report.sh").read_text(), re.M)[1].split()
+        others = re.search(r'^OTHER = \("(.*?)"\)', (here / "setup.py").read_text(), re.M | re.S)[1].split()
+        self.assertEqual(set(readable) & set(others), set())
 
     def test_no_policy_applies_to_the_example(self):
         self.fake("node", """echo '{"changes": [{"category": "removed", "name": "lid"}]}' > "${!#}"; [[ -z "$FAIL_ON" ]]""")

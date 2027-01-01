@@ -2,10 +2,11 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { onlyPage, pages, seen } from "../src/lib/analytics.ts";
+import { SITE_URL } from "../src/lib/site.ts";
 import { STUDIO_SAMPLES } from "../src/components/studio/studioSamples.ts";
 
 const read = (path) => readFileSync(new URL("../src/" + path, import.meta.url), "utf8");
-const site = "https://compair-cad.vercel.app";
+const site = SITE_URL.slice(0, -1);
 const send = (url) => onlyPage({ type: "pageview", url })?.url;
 
 // Every name that the site puts in an address, before or after the #.
@@ -71,7 +72,7 @@ test("a page view leaves only from the real site, once for each state", () => {
   };
   try {
     for (const href of ["http://localhost:3000/", "http://127.0.0.1:3000/", "https://leo-zh9.github.io/compair/",
-      "https://compair-git-main-leo.vercel.app/", "http://compair-cad.vercel.app/", "https://compair-cad.vercel.app.evil.com/", "https://compair-cad.vercel.app:8443/"]) {
+      "https://compair-git-main-leo.vercel.app/", site.replace("https", "http") + "/", site + ".evil.com/", site + ":8443/"]) {
       globalThis.location = new URL(href);
       seen("/");
     }

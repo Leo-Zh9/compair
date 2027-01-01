@@ -1423,6 +1423,10 @@ export function StudioApp() {
         };
         const pinned = digests.every(digest => digest !== null) ? digests as string[] : null;
         await prepareModel(results, abort.signal);
+        const review = localReview(baseFile, newFiles);
+        const files: KeptComparison = { key: review.key, base: baseFile, baseUnit, heads: pairs.map(({ file, settings }) => ({ file, unit: settings.head })), options };
+        // A reload ends what is not saved yet, so the files are saved before the result shows. Its own saving can take longer.
+        if (!finished) await Promise.race([keepComparison(files, () => [...listedKeys(), review.key]).catch(() => {}), new Promise(resolve => setTimeout(resolve, 2000))]);
         if (!installReview(abort, { kind: "local", baseName: baseFile.name, digests: pinned, ...batch }, results, scopes, !!refit, earlierKeys)) return;
         setSelected(null);
         setHoverInfo(null);
@@ -1487,13 +1491,10 @@ export function StudioApp() {
         applyPendingRestore(results, localKey);
         setLinked(null);
         setLoadError(null);
-        const review = localReview(baseFile, newFiles);
-        const files: KeptComparison = { key: review.key, base: baseFile, baseUnit, heads: pairs.map(({ file, settings }) => ({ file, unit: settings.head })), options };
         comparedRef.current.set(review.key, files);
         rememberReview(review);
-        const keep = (entry: KeptComparison) => keepComparison(entry, listedKeys);
-        // Without room for the result the files are kept, and are compared again.
-        if (!finished) void keep({ ...files, finished: { reader: VENDOR, results, scopes, digests, earlierKeys } }).catch(() => keep(files)).catch(() => {});
+        // Without room for the result the files stay, and are compared again.
+        if (!finished) void keepComparison({ ...files, finished: { reader: VENDOR, results, scopes, digests, earlierKeys } }, listedKeys).catch(() => {});
         seen("/studio/own-files");
         used("own-files", [...digests].sort().join(" "));
         const url = new URL(window.location.href);

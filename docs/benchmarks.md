@@ -35,7 +35,7 @@ The controlled set is too clean to separate the matchers that use geometry; the 
 
 ### Database
 
-Synthetic graphs with shared sub-assemblies, 531,433 occurrences at the largest size. A topological BOM roll-up returns the same rows as the recursive path-expanding query in 11.9 ms instead of 485 ms, and a two-revision BOM comparison takes 11.8 ms instead of 817 ms. On the smallest graph the roll-up is slower (2.3 ms vs 0.2 ms). An extra composite index helped only one query, so I left it out.
+Synthetic graphs with shared sub-assemblies, 531,433 occurrences at the largest size. A topological BOM roll-up returns the same rows as the recursive path-expanding query in 11.9 ms instead of 485 ms, and a two-revision BOM comparison takes 11.8 ms instead of 817 ms. On the smallest graph the roll-up is slower (2.3 ms vs 0.2 ms). An extra composite index helped only one query, so it was left out.
 
 ### Frontend
 

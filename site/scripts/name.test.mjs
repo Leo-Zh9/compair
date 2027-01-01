@@ -20,6 +20,23 @@ test("the site and the comment have the same name and address", () => {
   assert.equal(/^SITE = "(\S+)"/m.exec(comment)?.[1], SITE_URL);
 });
 
+test("the programs and services use the address of the site", () => {
+  const places = {
+    "site/api/used.ts": `SITES = ["${SITE_URL.slice(0, -1)}"`,
+    "services/api/cmd/compair/count.go": `"${SITE_URL}api/used/"`,
+    "share/wrangler.toml": `ORIGINS = "${SITE_URL.slice(0, -1)}"`,
+  };
+  for (const [path, text] of Object.entries(places)) assert.ok(read(path).includes(text), path);
+});
+
+test("no tracked file has an earlier address", () => {
+  const earlier = /\b(?:datum-(?:diff|bay)|compear|misprint-cad|compair-cad)\.vercel\.app/;
+  // The measurements in results/ name the address that they were made at, and the counter also takes the last one.
+  const moved = (path) => !path.startsWith("results/") && !["site/scripts/name.test.mjs", "site/scripts/used-api.test.mjs", "site/api/used.ts"].includes(path);
+  const tracked = execFileSync("git", ["ls-files", "-z"], { cwd: root, encoding: "utf8" }).split("\0").filter(Boolean);
+  assert.deepEqual(tracked.filter((path) => moved(path) && earlier.test(read(path))), []);
+});
+
 test("no page or guide has an earlier name", () => {
   const guides = ["README.md", "docs", "examples", "site/README.md", "site/public/samples"]
     .flatMap(files).filter((path) => /\.(md|txt)$/.test(path));
@@ -61,7 +78,7 @@ const kept = {
   // The settings of the repository, until they have the present name.
   ".github/workflows/cad-report.yml": ["DATUM_APP_CLIENT_ID", "DATUM_APP_PRIVATE_KEY"],
   // The engineering term, in the names of STEP entities.
-  "site/src/formats/damagedStep.ts": ["|DATUM|"],
+  "site/src/formats/step/damagedStep.ts": ["|DATUM|"],
   "workers/geometry/compair_geom/damaged.py": ["|DATUM|"],
 };
 

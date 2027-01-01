@@ -1,7 +1,7 @@
 // What the comparisons of boards and schematics have in common: how things are paired, and how the edits become rows.
 import type { Change, EntityChange, Remark } from "../types.ts";
 import { bounds, cellOf, cellsNear, type Point } from "./entities.ts";
-import { placeStep, type Fields, type Item, type Program, type Value } from "./kicad.ts";
+import { placeStep, type Fields, type Item, type Program, type Value } from "./kicad/kicad.ts";
 import { segmentsOf, strokes } from "./kicadStrokes.ts";
 import { maxParts, maxTriangles } from "./limits.ts";
 import type { Document, Joined, RecordItem } from "./records.ts";

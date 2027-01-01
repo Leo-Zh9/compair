@@ -3,7 +3,7 @@
 
 import { PRIORITY } from "../types.ts";
 import type { Category, Change, Report, Scene } from "../types.ts";
-import type { RoundFaces } from "../formats/holes.ts";
+import type { RoundFaces } from "../formats/step/holes.ts";
 import { indexParts, onlyPart } from "./visibility.ts";
 import { colourHex, fmt, propertyDisplay } from "./format.ts";
 

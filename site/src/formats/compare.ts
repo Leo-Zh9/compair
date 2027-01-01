@@ -1,55 +1,41 @@
-import { lacksUnit } from "./registry.ts";
 import { setCoverage } from "../lib/coverage.ts";
 import { Box3, Vector3 } from "three";
 import { numericNoise, type Coordinates } from "../approx/precision.ts";
-import { maxParts, maxTriangles, sizeError } from "./limits.ts";
+import { maxParts, maxTriangles } from "./limits.ts";
 import { recolored } from "./colors.ts";
 import { compareHelpers, compareUnmeasured } from "./helpers.ts";
 import { doubt, fittingUnit } from "./doubts.ts";
-import { records } from "./records.ts";
+import { records, type Document } from "./records.ts";
 import { belowThreshold, byName, compareCounts, comparePieces, count, notCompared, perPart, remark, type Gap } from "./remarks.ts";
+import { drawingReaders, pairReaders, robotReaders } from "./entries.ts";
 import { matchJoints, matchShapes, robot } from "./robot.ts";
-import { matchSdf, sdf } from "./sdf.ts";
-import { isMjcf, matchMjcf, mjcf } from "./mjcf.ts";
-import { board } from "./board.ts";
-import { compareBoards } from "./boardChanges.ts";
-import { placeStep } from "./kicad.ts";
-import { eagleFile, type Layers } from "./eagle.ts";
-import { eagleBoard, sameNames } from "./eagleBoard.ts";
-import { eagleSchematic, together } from "./eagleSchematic.ts";
-import { schematic, type Schematic } from "./schematic.ts";
-import { compareSchematics } from "./schematicChanges.ts";
-import { gds } from "./gds.ts";
-import { compareLayouts } from "./gdsChanges.ts";
-import { drawLayouts } from "./gdsDraw.ts";
 import { drawing } from "./drawing.ts";
-import { dwgVersion, inDwg, sourceText } from "./dwg.ts";
+import { dwgVersion, inDwg, sourceText } from "./dwg/dwg.ts";
 import { matchDrawings } from "./placements.ts";
 import { tolerance, type Drawing } from "./entities.ts";
 import { resolveOcctParams, type PrecisionTier } from "../approx/flatten.ts";
 import { toolbox } from "./apertures.ts";
-import { boardRemarks, closer } from "./boardLayers.ts";
-import { drillReader } from "./drill.ts";
-import { gerberReader } from "./gerber.ts";
-import { lightburnReader } from "./lightburn.ts";
+import { boardRemarks, closer } from "./gerber/boardLayers.ts";
+import { drillReader } from "./gerber/drill.ts";
+import { gerberReader } from "./gerber/gerber.ts";
 import { cutFileRemarks, plain, sameJoins } from "./mixed.ts";
-import { formatForExtension } from "./registry.ts";
-import { svgReader } from "./svg.ts";
+import { formatForExtension, formatOf, lacksUnit, sizeError } from "./registry.ts";
 import { approximateDiff, type Parsed, type ParsedPart, type SecondLook } from "../approx/diff.ts";
 import { adaptivePrecision, counted, MB } from "./budget.ts";
 import { defaults, ext, finest, kind, onlySdf, scaleBracket, validate, type Settings } from "./settings.ts";
-import { changedNumbers } from "./partNumbers.ts";
+import { changedNumbers } from "./step/partNumbers.ts";
 import { sameSplit } from "./sameSplit.ts";
-import { nativeSphere, sameNativeSphere } from "./nativeSphere.ts";
+import { nativeSphere, sameNativeSphere } from "./step/nativeSphere.ts";
 import { besideFreecad, model, rhinoModels, zUpDae, type Input, type Reader } from "./model.ts";
-import { changedFacts } from "./ifc.ts";
+import { changedFacts } from "./ifc/ifc.ts";
 import { compareLooks } from "./look.ts";
 import { join } from "./parts.ts";
 import { flatGapDetails, remeshed, SLACK } from "./remeshed.ts";
 import { areaOf } from "./spread.ts";
-import { changedHoles } from "./holes.ts";
-import { exactFaces, solidsOf, untouched } from "./solids.ts";
+import { changedHoles } from "./step/holes.ts";
+import { exactFaces, solidsOf, untouched } from "./step/solids.ts";
 import { CLOSE, surfaces, type Closeness } from "./surface.ts";
+import { checkText } from "./damaged.ts";
 import { drawingText, kicadText, xmlText } from "./text.ts";
 import { laidOut, tellSheet, type Sheet } from "./sheet.ts";
 import { sameDecimals, type Fewer } from "./fewer.ts";
@@ -60,8 +46,8 @@ import type { Change } from "../types.ts";
 
 const sameBytes = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((byte, i) => byte === b[i]);
 const reads = (name: string) => ext(name).replace("stp", "step").replace("igs", "iges");
-const printed = /\.(stl|3mf|obj|ply)$/i,
-  single = /\.(stl|ply)$/i; // one mesh for the whole model
+
+const far = (v: number) => Math.abs(v) > 1e18; // in mm, far beyond the last planet: damaged bytes
 
 export function check(parsed: Parsed, name: string) {
   if (parsed.disabledItems && !parsed.parts.length) return;
@@ -79,7 +65,7 @@ export function check(parsed: Parsed, name: string) {
       positions.length % 3 ||
       index.length % 3 ||
       !positions.every(Number.isFinite) ||
-      index.some((i) => i >= positions.length / 3)
+      index.some((i) => i >= positions.length / 3 || far(positions[3 * i]) || far(positions[3 * i + 1]) || far(positions[3 * i + 2]))
     )
       throw new Error("Invalid vertices or triangles. Export the file again.");
   }
@@ -219,6 +205,11 @@ export async function compare(...[base, head, reader, settings = defaults, progr
   }
 }
 
+// Reads both files with one reader, the old one first, and compares what it found.
+export type Run = <T>(
+  read: (file: Input, side: "base" | "head") => T | Promise<T>, diff: (a: T, b: T) => ReturnType<typeof records>,
+) => Promise<ReturnType<typeof records> & { timing: { readMs: number; diffMs: number } }>;
+
 async function compareOnce(
   base: Input,
   head: Input,
@@ -241,7 +232,7 @@ async function compareOnce(
       throw new Error("Resolve the Git LFS pointer before comparing.");
   }
   if (family !== "model") {
-    const run = async <T>(read: (file: Input, side: "base" | "head") => T | Promise<T>, diff: (a: T, b: T) => ReturnType<typeof records>) => {
+    const run: Run = async (read, diff) => {
       const a = await readable(base, () => read(base, "base")),
         b = await readable(head, () => read(head, "head"));
       const parsed = performance.now();
@@ -249,41 +240,20 @@ async function compareOnce(
       setCoverage(result.report, family === "robot" ? "robot" : "drawing");
       return { ...result, timing: { readMs: parsed - start, diffMs: performance.now() - parsed } };
     };
-    if (family === "robot") return run(({ bytes }, side) => ({ sdf, xml: mjcf }[ext({ base, head }[side].name)] ?? robot)(xmlText(bytes)), (a, b) => {
-      const matched = ext(base.name) === "sdf" ? matchSdf(a, b) : isMjcf(a) || isMjcf(b) ? matchMjcf(a, b) : matchShapes(a, matchJoints(a, b));
-      const result = records(a, matched), other = compareUnmeasured(a.unmeasured, b.unmeasured);
-      if (other) remark(result.report, other);
-      return result;
-    });
-    const names: Layers = new Map(); // of the layers of Eagle. The old file is read first, so its names are shown.
-    if (family === "board" || family === "eagle board") return run(({ bytes }) => (family === "board" ? board(kicadText(bytes)) : eagleBoard(eagleFile(bytes, "board"), names)), (a, b) => {
-      const { documents, remarks, moved } = compareBoards(...(family === "board" ? [a, b] as const : sameNames(a, b))), result = records(...documents);
-      result.report.threshold_mm = placeStep;
-      if (moved) result.report.registration = {
-        translation_mm: [...moved.by, 0], rotation_deg: 0, agreeing_occurrences: moved.found, next_largest_group: 0, of_occurrences: moved.of, drawing: true,
-      };
-      for (const found of remarks) remark(result.report, found);
-      result.scene.flat = true;
-      return result;
-    });
-    if (family === "layout") return run(({ bytes }) => gds(bytes), (a, b) => {
-      const result = records(...drawLayouts(a, b, compareLayouts(a, b))), left = compareCounts(a.left, b.left);
-      if (left) remark(result.report, left);
-      result.scene.flat = true;
-      return result;
-    });
-    const sheets = (a: Schematic, b: Schematic) => {
-      const { documents, remarks } = compareSchematics(a, b), result = records(...documents);
-      result.report.threshold_mm = placeStep;
-      for (const found of remarks) remark(result.report, found);
-      result.scene.flat = true;
-      return result;
-    };
-    if (family === "schematic") return run(({ bytes }) => schematic(kicadText(bytes)), sheets);
-    if (family === "eagle schematic") return run(({ bytes }) => eagleSchematic(eagleFile(bytes, "schematic"), names), (a, b) => sheets(...together(a, b)));
+    if (family === "robot") {
+      const [old, now] = [base, head].map(({ name }) => robotReaders[ext(name)]);
+      const match = (old ?? now)?.match ?? ((a: Document, b: Document) => matchShapes(a, matchJoints(a, b)));
+      return run(({ bytes }, side) => ((side === "base" ? old : now)?.read ?? robot)(xmlText(bytes)), (a, b) => {
+        const result = records(a, match(a, b)), other = compareUnmeasured(a.unmeasured, b.unmeasured);
+        if (other) remark(result.report, other);
+        return result;
+      });
+    }
+    if (pairReaders[family]) return pairReaders[family](run);
     const layers = new Map<string, string>(); // the old file is read first, so its spelling is shown
     const [before, after] = [base, head].map((file) => formatForExtension(ext(file.name))!.name), mixed = before !== after || dwgVersion(base.bytes) !== dwgVersion(head.bytes) && before === "AutoCAD DWG";
-    const cut = before !== after && [before, after].some((name) => name === "SVG" || name === "LightBurn"); // those sort lines in their own way
+    const readers = { base: drawingReaders[ext(base.name)], head: drawingReaders[ext(head.name)] };
+    const cut = before !== after && !!(readers.base ?? readers.head); // those sort lines in their own way
     const layer = [before, after].some((name) => name === "Gerber" || name === "Excellon drill"), toolOf = toolbox(); // of a circuit board
     if (mixed && layer) throw new Error("Compare a Gerber file with another Gerber file, and a drill file with another drill file.");
     let page: number | undefined; // two SVGs count from the page of the old one
@@ -291,11 +261,11 @@ async function compareOnce(
       async (file, side) => {
         const type = side === "base" ? before : after;
         if (layer) {
-          const again = (type === "Gerber" ? gerberReader : drillReader)(drawingText(file.bytes), toolOf);
+          const again = (type === "Gerber" ? gerberReader : drillReader)(checkText(drawingText(file.bytes), type), toolOf);
           return { drawing: again(), text: "", again };
         }
-        if (type === "SVG" || type === "LightBurn") {
-          const read = (type === "SVG" ? svgReader : lightburnReader)(xmlText(file.bytes)), counted = page;
+        if (readers[side]) {
+          const read = readers[side](file.bytes), counted = page;
           const again = (sheet?: Sheet, placeless?: boolean) => (cut ? plain : same)(read(sheet, placeless, counted));
           const drawing = again();
           page = drawing.page;
@@ -347,7 +317,7 @@ async function compareOnce(
     );
   }
   const reading = (side: string, file: Input) =>
-    progress(`Reading the ${side} revision…` + (file.bytes.length > 8e6 && /\.(ste?p|ige?s|brep|fcstd)$/i.test(file.name) ? " A file of this size can take some minutes." : ""));
+    progress(`Reading the ${side} revision…` + (file.bytes.length > 8e6 && formatOf(file.name)?.group === "cad" ? " A file of this size can take some minutes." : ""));
   // Two readers at the same time can run out of memory where one does not. What they could not read is read here
   // when they are done.
   const beside = async (read: () => Promise<Parsed>) => {
@@ -379,7 +349,7 @@ async function compareOnce(
     // A Z-up DAE beside a file that is Z-up as written keeps its own coordinates. Beside any other it stands
     // upright, as such files do.
     const asWritten = (file: Input, other: Input) => ext(file.name) === "dae" &&
-      (ext(other.name) === "dae" ? zUpDae(other.bytes) : /^(stl|3mf|3dm|ifc|ste?p|ige?s|brep|fcstd)$/.test(ext(other.name)));
+      (ext(other.name) === "dae" ? zUpDae(other.bytes) : !!formatOf(other.name)?.zUp);
     const both = besideFreecad(base, head);
     const readOld = () => model(base, settings.base, reader, precision.params, asWritten(base, head), both?.[0]);
     const old = second && (await beside(readOld)), spent = performance.now() - start;
@@ -393,8 +363,8 @@ async function compareOnce(
     check(b, head.name);
     b.parts.forEach(dropUnused);
   }
-  const unchanged = [base, head].every((f) => printed.test(f.name)) && sameTriangles(a, b);
-  const merged = (single.test(base.name) && b.parts.length > 1) || (single.test(head.name) && a.parts.length > 1);
+  const unchanged = [base, head].every((f) => formatOf(f.name)?.printed) && sameTriangles(a, b);
+  const merged = (formatOf(base.name)?.single && b.parts.length > 1) || (formatOf(head.name)?.single && a.parts.length > 1);
   if (merged) {
     if (a.parts.length > 1) combine(a);
     if (b.parts.length > 1) combine(b);
@@ -427,7 +397,7 @@ async function compareOnce(
   const points = Math.max(2000, Math.min(20000, Math.floor(500000 / pairs))), explained = new Set<Coordinates>();
   // The triangles of STEP, IGES and BREP files are made here. They follow flat faces exactly. At a curve, most
   // of all a free-form one, they can be off by any small amount, so they leave a doubt there.
-  const ours = [base, head].filter((f) => /\.(ste?p|ige?s|brep|fcstd)$/i.test(f.name)).length, exact = ours > 0;
+  const ours = [base, head].filter((f) => formatOf(f.name)?.group === "cad").length, exact = ours > 0;
   const defA = (a as { linearDeflection?: number }).linearDeflection;
   const defB = (b as { linearDeflection?: number }).linearDeflection;
   const bothCadKnown = ours === 2 && defA !== undefined && defB !== undefined;
@@ -444,7 +414,7 @@ async function compareOnce(
     // in the uploaded surfaces, even if area sampling missed it. Do not
     // reinterpret a planar polygon opening as a curved tessellation artifact.
     if (sampled?.surface_planar === 1 && Number(sampled.surface_lower_mm) > settings.tolerance &&
-      [base, head].every((f) => /\.(obj|stl|ply|3mf|dae|gltf|glb)$/i.test(f.name))) return sampled as Record<string, number>;
+      [base, head].every((f) => formatOf(f.name)?.triangles)) return sampled as Record<string, number>;
     const found = facets(one, two, shift, !sampled, moved ? SLACK : 0);
     if (!found || found.gap < meanGap || (sampled && !found.explained)) return;
     const before = usedDeflection && doubted.get(two.positions);

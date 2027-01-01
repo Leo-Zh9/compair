@@ -21,7 +21,7 @@ test("every step has its own words, short enough for the one size of the loading
 
 test("the loading bar knows every message that the page and the reader send", () => {
   const read = (file) => readFileSync(new URL(file, import.meta.url), "utf8");
-  const sent = ["../src/components/studio/StudioApp.tsx", "../src/data.ts", "../src/formats/stepPool.ts", "../src/formats/compare.ts", "./parse-worker.ts"].flatMap((file) =>
+  const sent = ["../src/components/studio/StudioApp.tsx", "../src/data.ts", "../src/formats/step/stepPool.ts", "../src/formats/compare.ts", "./parse-worker.ts"].flatMap((file) =>
     [...read(file).matchAll(/(?:setProgress|handleProgress|progress|onStage\?\.)\(?:? ?["`]([A-Z][^"`]*…)/g)].map(([, text]) => text.replace("${side}", "old")));
   assert.ok(sent.length >= 9, `${sent}`);
   for (const text of sent) if (!text.startsWith("${")) assert.notEqual(loadingStep(text)[0], "Working…", text);
