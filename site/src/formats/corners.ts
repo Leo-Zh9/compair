@@ -32,15 +32,17 @@ const size = (shape: Shape) => {
 // The corners of both that are at one place, as the longest run that has the same order in both
 function kept(a: Corner[], b: Corner[], shift: Point, reach: number) {
   const cell = (v: number) => Math.floor(v / (10 * reach) + 0.37),
-    places = new Map<string, number[]>();
+    [left, low] = b[0]?.at.map(cell) ?? [0, 0], // counted from here, as large numbers lose their last digits
+    place = (x: number, y: number) => (cell(x) - left) * 2 ** 26 + cell(y) - low, // two cells can share a number, so the distance decides
+    places = new Map<number, number[]>();
   b.forEach(({ at: [x, y] }, j) => {
-    const key = cell(x) + "," + cell(y);
+    const key = place(x, y);
     if (!places.get(key)?.push(j)) places.set(key, [j]);
   });
   // Several corners at one place say nothing about the order.
   const partner = a.map(({ at: [x, y] }) => {
     const [u, v] = [x + shift[0], y + shift[1]];
-    const found = [...new Set([-1, 1].flatMap((s) => [-1, 1].map((t) => cell(u + s * reach) + "," + cell(v + t * reach))))]
+    const found = [...new Set([-1, 1].flatMap((s) => [-1, 1].map((t) => place(u + s * reach, v + t * reach))))]
       .flatMap((key) => places.get(key) ?? []).filter((j) => apart(b[j].at, [u, v]) <= reach);
     return found.length === 1 ? found[0] : -1;
   });
@@ -61,8 +63,8 @@ function longest(pairs: [number, number][]) {
     ends[low] = k;
   });
   const run: [number, number][] = [];
-  for (let k = ends.at(-1) ?? -1; k >= 0; k = before[k]) run.unshift(pairs[k]);
-  return run;
+  for (let k = ends.at(-1) ?? -1; k >= 0; k = before[k]) run.push(pairs[k]);
+  return run.reverse();
 }
 
 // Corners at a place that several share, such as the ends of a slot that the line enters and leaves
@@ -86,16 +88,21 @@ function match(old: Shape, now: Shape, reach: number, exact: (Shape | undefined)
   const a = corners(old, exact[0]), b = corners(now, exact[1]), [was, is] = [old, now].map(size);
   const shifts: Point[] = [[0, 0], [is.low[0] - was.low[0], is.low[1] - was.low[1]], [is.high[0] - was.high[0], is.high[1] - was.high[1]]];
   let best: Match | undefined;
-  for (const shift of shifts)
-    for (const way of bothWays(b)) {
-      const pairs = kept(a, way, shift, reach);
-      if (!pairs.length) continue;
+  const ways = bothWays(b), all = Math.min(a.length, b.length);
+  for (const [n, shift] of shifts.entries()) {
+    if (best?.run.length === all) break; // no run can be longer
+    if (shifts.slice(0, n).some(([x, y]) => x === shift[0] && y === shift[1])) continue;
+    const forward = kept(a, b, shift, reach);
+    for (const way of ways) {
+      if (forward.length <= (best?.run.length ?? 0)) break;
+      const pairs = way === b ? forward : forward.map(([p, q]): [number, number] => [p, b.length - 1 - q]);
       // A closed line has no first corner. Begin both at one that is in both.
       const [i, j] = old.loop && now.loop ? pairs[0] : [0, 0];
       const turned = pairs.map(([p, q]): [number, number] => [(p - i + a.length) % a.length, (q - j + b.length) % b.length]);
       const run = longest(turned.sort((p, q) => p[0] - q[0]));
       if (run.length > (best?.run.length ?? 0)) best = { a: from(a, i), b: from(way, j), run, shift };
     }
+  }
   // One corner fixes neither the order nor the direction, and few of many can be there by chance.
   return best && best.run.length >= Math.max(2, Math.min(a.length, b.length) / 4) ? best : undefined;
 }
