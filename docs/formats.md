@@ -13,8 +13,9 @@ Open [Compare files](https://compair-cad.vercel.app/studio/?files=1) and choose 
 | GLB, glTF or COLLADA DAE | Static meshes and node transforms | A DAE with a Z up axis keeps the coordinates that it is written in beside a file that is written Z-up too: STL, 3MF, STEP, IGES, BREP or another such DAE. Beside any other file it is stood upright, with Y up as in glTF. Each glTF node with a mesh is one part, whatever its materials. Lines and points are not measured: the report counts them and says when they differ. For a multi-scene glTF or GLB, only the default scene is compared and the report marks coverage as partial. Embed buffers. A model with bones or animations is compared at rest, where its nodes stand in the file, and the report says so. More than four bones for one corner are refused. Textures and materials of a glTF are left out of the comparison of shapes, and the result says on how many parts they differ or could not be compared. An image in a separate file is not opened. Quantized and meshopt files are read, up to 100 MB when unpacked. Draco files are refused. For glTF 2.0 and GLB, triangle meshes with morph targets are compared at their stored initial pose, also with bones and with sparse accessors. Node weights override mesh weights; alternative poses, inactive target shapes and morph animations are not evaluated. Only positions are compared, so normal and tangent targets move nothing. Color targets and other primitive modes are refused in a mesh with morph targets, and so are sparse accessors over interleaved data in any glTF. DAE morph targets are refused. A glTF with an extension that can change the shape, place or visibility of parts is refused, also when the extension is optional, and so is one with an unknown extension. A DAE needs triangles or polylists. When it has textures, its colors and textures are not compared, and the report says so. Strips, fans and `polygons` elements with more than one polygon are refused. |
 | URDF or expanded Xacro | Changes to links, joints, limits, axes, mass, inertia, visual and collision declarations | External mesh paths and scales are compared. Use a separate mesh comparison for their contents. Default values and the order of visual and collision elements do not count as changes, and neither does rounding: lengths and angles that differ by up to 0.0000005 m or rad are equal, and other numbers, such as masses and mesh scales, by up to a billionth of their value. A joint with a new name between the same two links is listed as renamed. |
 | ASCII DXF | Layer, coordinates, thickness and sizes for lines, circles, arcs, ellipses, splines and lightweight polylines | Model space only. Texts, dimensions, leaders and filled areas are left out and counted. Blocks are compared by the geometry that they place. Other entities, including viewports in model space or a block, are refused. |
+| GDSII (`.gds`, `.gdsii`, `.gds2`) | Shapes, paths, texts and placed cells, for each cell and layer | Attributes, element flags, node records, library settings and dates are not compared. OASIS and packed files are refused. See [Chip layouts](#chip-layouts). |
 
-Compare two files from the same family. A STEP plate and an STL print can be compared directly. Drawings pair with drawings and robots pair with robots. Local 3D comparisons allow up to 5,000 parts and four million triangles per revision. The browser checks both limits after import. The nodes of a DAE or glTF, with all copies, and the groups of an OBJ are counted before that, and more than 50,000 are refused. Public GitHub previews and ordinary local files are limited to 100 MB each. A local binary STL can reach 200,000,084 bytes (four million 50-byte triangles plus the header). The models in a 3MF must also fit within 200 MB after decompression.
+Compare two files from the same family. A STEP plate and an STL print can be compared directly. Drawings pair with drawings, robots with robots and chip layouts with chip layouts. Local 3D comparisons allow up to 5,000 parts and four million triangles per revision. The browser checks both limits after import. The nodes of a DAE or glTF, with all copies, and the groups of an OBJ are counted before that, and more than 50,000 are refused. Public GitHub previews and ordinary local files are limited to 100 MB each. A local binary STL can reach 200,000,084 bytes (four million 50-byte triangles plus the header). The models in a 3MF must also fit within 200 MB after decompression.
 
 These are upper bounds. Browser memory, tessellation and model structure can limit a comparison first. For a large assembly, export the same affected subassembly from both revisions with the same origin and units. Keep full-resolution CAD for verification. The browser uses an activity-aware watchdog with an idle timeout of 120 seconds for CAD inputs (60 seconds for non-CAD inputs), reset by worker stage progress and heartbeats, bounded by a finite ceiling (`max(120 s + 6 s/MB for CAD, 360 s)` for CAD and `120 s` for non-CAD). The CAD kernel can use 2 GB of memory in the browser.
 
@@ -79,6 +80,28 @@ A program that writes fewer decimals moves every corner by up to half of the las
 A drawing is shown from straight above. Drag or use the arrow keys to move it, and scroll to zoom to the pointer. Lines keep their width at every zoom.
 
 A drawing can have up to 5,000 entities and 325,000 preview points. A circle takes 65 of them. Its blocks can hold 50,000 entities and 325,000 corners of old-style polylines, also those that it does not use. A drawing that defines a block twice, or after its use, is refused.
+
+## Chip layouts
+
+Choose two GDSII files. Cells are matched by name, then by contents, so a renamed cell is one change. A cell that changed is listed once, however often it is placed.
+
+For each cell and layer, the list says which shapes and texts were added, removed or moved, which got another outline and which went to another layer. Placed cells can be added, removed, moved, turned, mirrored, resized or replaced by another cell. A layer is written with its datatype, as 68/20. Places and sizes are in micrometers.
+
+These are no changes:
+
+- another order of cells or elements
+- another first point, direction or needless points of an outline
+- an array of cells written as single placements
+- another database unit, when every size stays the same
+- an area that is cut into other shapes, or a straight path written as a polygon
+
+The area is compared per cell and layer. It is exact for shapes with edges at 0, 45 and 90 degrees. Where edges at other angles cross, parts thinner than a millionth of the grid unit do not count. When shapes overlap so often that this takes too long, the report marks them as not decided. Paths with round ends or slanted lines, and box elements, are compared by their points and width.
+
+Attributes, element flags, node records, the library name and settings, and the user unit are left out. The report counts them and says how many differ. Dates are ignored, and so is the cell in which KLayout keeps its own settings, apart from counting them.
+
+The view shows outlines from above, with a switch for each layer. Texts are small crosses. When a layout has too many lines, cells inside other cells are shown as outlines. Everything is still compared. A cell that no other cell places stands beside the others.
+
+A layout can have 4 million elements and cells nested 200 deep. A file that defines a cell twice or places a cell inside itself is refused, and so are two files whose database units have no common grid. Save an OASIS file (`.oas`) as GDSII first, and unpack a `.gds.gz`.
 
 ## Robotics
 

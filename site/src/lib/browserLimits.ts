@@ -19,6 +19,8 @@ const LIMITS: [(formats: string[]) => boolean, string][] = [
     "URDF compares declared properties. Expand Xacro first. Referenced mesh contents and simulation behavior are excluded."],
   [any(/^dxf$/),
     "ASCII DXF supports lines, circles, arcs, splines and lightweight polylines in model space. Texts, dimensions, leaders and filled areas are left out and counted. Blocks are replaced by what they place."],
+  [any(/^(gds|gdsii|gds2)$/),
+    "GDSII layouts are compared for each cell and layer: shapes, paths, texts and placed cells. The same area cut into other shapes is no change. Attributes, element flags and library settings are left out and counted."],
 ];
 
 // The limits that concern these formats, which are the file extensions of a comparison.

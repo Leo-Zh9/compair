@@ -6,8 +6,11 @@ import { recolored } from "./colors.ts";
 import { compareHelpers, compareUnmeasured } from "./helpers.ts";
 import { doubt, fittingUnit } from "./doubts.ts";
 import { records } from "./records.ts";
-import { belowThreshold, byName, comparePieces, count, notCompared, perPart, remark, type Gap } from "./remarks.ts";
+import { belowThreshold, byName, compareCounts, comparePieces, count, notCompared, perPart, remark, type Gap } from "./remarks.ts";
 import { matchJoints, matchShapes, robot } from "./robot.ts";
+import { gds } from "./gds.ts";
+import { compareLayouts } from "./gdsChanges.ts";
+import { drawLayouts } from "./gdsDraw.ts";
 import { drawing, refuseBinary } from "./drawing.ts";
 import { matchDrawings } from "./placements.ts";
 import { tolerance } from "./entities.ts";
@@ -174,7 +177,7 @@ export async function compare(
   const start = performance.now();
   validate(settings);
   const family = kind(base.name);
-  if (family !== kind(head.name)) throw new Error("Select two models, two robot descriptions or two drawings.");
+  if (family !== kind(head.name)) throw new Error("Select two models, two robot descriptions, two drawings or two GDSII layouts.");
   for (const file of [base, head]) {
     if (!file.bytes.length) throw new Error("Choose non-empty files.");
     const error = sizeError({ name: file.name, size: file.bytes.length });
@@ -188,12 +191,18 @@ export async function compare(
         b = await readable(head, () => read(head.bytes, "head"));
       const parsed = performance.now();
       const result = diff(a, b);
-      setCoverage(result.report, family);
+      setCoverage(result.report, family === "robot" ? "robot" : "drawing");
       return { ...result, timing: { readMs: parsed - start, diffMs: performance.now() - parsed } };
     };
     if (family === "robot") return run((bytes) => robot(xmlText(bytes)), (a, b) => {
       const result = records(a, matchShapes(a, matchJoints(a, b))), other = compareUnmeasured(a.unmeasured, b.unmeasured);
       if (other) remark(result.report, other);
+      return result;
+    });
+    if (family === "layout") return run(gds, (a, b) => {
+      const result = records(...drawLayouts(a, b, compareLayouts(a, b))), left = compareCounts(a.left, b.left);
+      if (left) remark(result.report, left);
+      result.scene.flat = true;
       return result;
     });
     const layers = new Map<string, string>(); // the old file is read first, so its spelling is shown

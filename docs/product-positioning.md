@@ -6,7 +6,7 @@ Review CAD changes before merge.
 
 Compair helps hardware teams understand a revision without inspecting an assembly part by part. It identifies changes to geometry, placement and quantities, then reports them where a team reviews work.
 
-Start with small hardware teams that already put STEP exports in GitHub and review design changes in pull requests. The user is a mechanical engineer or hardware lead checking whether an assembly change is ready to build or order. The browser and Action also accept neutral CAD, common meshes, robot descriptions and basic DXF. The `compair` command and the Action provide exact STEP checks. Native CAD requires exports. See the [format guide](formats.md) for supported subsets. Direct vendor and PDM/PLM integrations require further work.
+Start with small hardware teams that already put STEP exports in GitHub and review design changes in pull requests. The user is a mechanical engineer or hardware lead checking whether an assembly change is ready to build or order. The browser and Action also accept neutral CAD, common meshes, robot descriptions, basic DXF and GDSII layouts. The `compair` command and the Action provide exact STEP checks. Native CAD requires exports. See the [format guide](formats.md) for supported subsets. Direct vendor and PDM/PLM integrations require further work.
 
 Public examples show STEP, OpenSCAD and CadQuery files moving through GitHub PRs. Job postings describe design release, ECO/BOM work and engineering-change coordination. See [public workflow evidence](workflow-evidence.md). These are workflow signals, not evidence that teams commonly run automated CAD diffs in PRs or that the market is validated.
 
@@ -27,7 +27,7 @@ Sources reviewed: [Onshape compare](https://cad.onshape.com/help/Content/Documen
 
 ## Format coverage
 
-The browser and Action support neutral CAD, manufacturing meshes, static scene formats, URDF, expanded Xacro and basic DXF. Exact STEP comparison remains available in the CLI and Action. The [format guide](formats.md) defines the boundaries.
+The browser and Action support neutral CAD, manufacturing meshes, static scene formats, URDF, expanded Xacro, basic DXF and GDSII layouts. Exact STEP comparison remains available in the CLI and Action. The [format guide](formats.md) defines the boundaries.
 
 | Workflow | Current support | Next evidence to collect |
 | --- | --- | --- |
@@ -35,6 +35,7 @@ The browser and Action support neutral CAD, manufacturing meshes, static scene f
 | Printed parts | STL/OBJ/3MF comparison, mixed-format surfaces and exact CLI reprint checks | Whether release meshes match the intended CAD revision |
 | Robot descriptions | Declared mass, inertia, joint limits, geometry references and primitives | Which property edits cause review or simulation regressions |
 | Drawings | Basic DXF entity properties | Demand for specific drawing entities and stable entity identity |
+| Chip layouts | Shapes, texts and placed cells of GDSII files, for each cell and layer | Which changes reviewers check first, and the demand for OASIS |
 | Native CAD and PDM | Export-based workflow | Repeated export friction before building a vendor connector |
 
 Choose extensions around recurring review tasks. Preserve one comparison report and one review workflow as input coverage grows.

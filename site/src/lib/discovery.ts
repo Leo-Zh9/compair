@@ -21,7 +21,7 @@ const pages = {
   docs: {
     url: new URL("docs/", SITE_URL).href,
     title: "Documentation: compare engineering files | " + SITE_NAME,
-    description: "Learn to compare CAD, mesh, robot and DXF revisions, check coverage and units, export reports and review GitHub pull requests with " + SITE_NAME + ".",
+    description: "Learn to compare CAD, mesh, robot, DXF and GDSII revisions, check coverage and units, export reports and review GitHub pull requests with " + SITE_NAME + ".",
   },
 } as const;
 

@@ -11,7 +11,7 @@ Two comparison engines serve four entry points.
 
 ## Sampled engine
 
-`site/src/formats/compare.ts` dispatches models, robot descriptions and drawings. Model importers convert coordinates to millimetres and keep available node transforms and component paths. The mesh comparator pairs parts, checks descriptors and samples matched surfaces in both directions. URDF and basic DXF are compared by property. External resources stay unopened.
+`site/src/formats/compare.ts` dispatches models, robot descriptions, drawings and chip layouts. Model importers convert coordinates to millimetres and keep available node transforms and component paths. The mesh comparator pairs parts, checks descriptors and samples matched surfaces in both directions. URDF and basic DXF are compared by property, and GDSII layouts cell by cell. External resources stay unopened.
 
 In the browser, `site/scripts/parse-worker.ts` runs the comparison in a worker that can be cancelled. Files and review decisions stay on the device.
 

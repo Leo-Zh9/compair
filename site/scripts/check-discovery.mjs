@@ -130,7 +130,7 @@ for (const [path, canonical] of pages) {
       // The HTML says what the workbench is before any script runs.
       assert.equal(document.querySelectorAll("h1").length, 1, path);
       const intro = document.querySelector("h1").parentElement;
-      for (const text of ["up to four revisions", "robot descriptions or DXF drawings", "STEP (.step, .stp)", "ASCII DXF (.dxf)", "not uploaded"]) {
+      for (const text of ["up to four revisions", "robot descriptions, DXF drawings or GDSII layouts", "STEP (.step, .stp)", "ASCII DXF (.dxf)", "GDSII (.gds, .gdsii, .gds2)", "not uploaded"]) {
         assert.ok(intro.textContent.includes(text), path + " " + text);
       }
       assert.ok(intro.querySelector('a[href$="/docs/"]'), path);

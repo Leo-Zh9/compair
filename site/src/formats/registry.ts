@@ -1,5 +1,5 @@
 // Browser import families; only files from the same family can be compared.
-type Family = "model" | "robot" | "drawing";
+type Family = "model" | "robot" | "drawing" | "layout";
 type Group = "cad" | "mesh" | "structured";
 
 export type BrowserFormat = {
@@ -21,6 +21,7 @@ export const browserFormats: readonly BrowserFormat[] = [
   { name: "URDF", extensions: ["urdf"], family: "robot", group: "structured" },
   { name: "Expanded Xacro", extensions: ["xacro"], family: "robot", group: "structured" },
   { name: "ASCII DXF", extensions: ["dxf"], family: "drawing", group: "structured" },
+  { name: "GDSII", extensions: ["gds", "gdsii", "gds2"], family: "layout", group: "structured" },
 ];
 
 export const extensions = browserFormats.flatMap((format) => format.extensions);
