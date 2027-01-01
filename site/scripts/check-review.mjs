@@ -174,14 +174,14 @@ async function homeFormats() {
           const boxes = buttons.map(button => button.getBoundingClientRect());
           return boxes.length === 2 && boxes.every(box => box.height >= 40) && boxes[0].top === boxes[1].top;
         }), `${theme} 320px actions fit on one row without reducing height`);
-        assert.ok(await section.evaluate(el => {
+        assert.ok(await section.evaluate((el, count) => {
           const frame = el.getBoundingClientRect();
           const strip = el.querySelector(".format-suffixes");
           const rows = [...strip.querySelectorAll("ul:not([aria-hidden]) li")].map(item => item.getBoundingClientRect());
           return frame.left >= 0 && frame.right <= innerWidth + 1 && el.scrollWidth <= el.clientWidth + 1 &&
-            rows.length === 14 && rows.every(row => row.width > 0 && row.top === rows[0].top) &&
+            rows.length === count && rows.every(row => row.width > 0 && row.top === rows[0].top) &&
             parseFloat(getComputedStyle(strip).fontSize) >= 14 && getComputedStyle(strip).overflowX === "auto";
-        }), `${theme} all suffixes share a readable scrollable row at ${width}px`);
+        }, FORMATS.length), `${theme} all suffixes share a readable scrollable row at ${width}px`);
         if (width === 320) {
           const strip = section.locator(".format-suffixes");
           await strip.evaluate(el => { el.scrollLeft = 0; });
