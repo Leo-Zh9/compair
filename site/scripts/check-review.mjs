@@ -15,7 +15,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { BoxGeometry, Euler, Matrix4, PerspectiveCamera, Vector3 } from "three";
-import { SITE_NAME, SITE_TITLE, SOURCE_URL } from "../src/lib/site.ts";
+import { SITE_NAME, SITE_TITLE, SITE_URL, SOURCE_URL } from "../src/lib/site.ts";
 import { browserFormats } from "../src/formats/registry.ts";
 import {
   changeFiles, chooseFiles, chooseSample, collapse, compareFiles, drawingPair, fixture, found, inBrowser,
@@ -538,7 +538,7 @@ async function previewNames() {
 
 // A finished comparison counts once in a tab, after an action, by its kind alone. The real address is answered by the local build.
 async function countedUse() {
-  const site = "https://compair-cad.vercel.app/";
+  const site = SITE_URL;
   const mesh = (name, height) => textFile(name, `v 0 0 0\nv 20 0 0\nv 0 20 0\nv 0 0 ${height}\nf 1 3 2\nf 1 2 4\nf 1 4 3\nf 2 3 4\n`);
   await inBrowser([], async (browser) => {
     for (const answer of ["counted", "blocked", "failed", "silent"]) {
@@ -1755,7 +1755,7 @@ async function lostDrawingView() {
 async function pageViews() {
   await inBrowser(SOFTWARE_3D, async (browser) => {
     // The real address, answered by the local build, with a stand-in for the script that Vercel serves.
-    const site = "https://compair-cad.vercel.app/", rawFiles = "https://raw.githubusercontent.com/acme/secret-robot/";
+    const site = SITE_URL, rawFiles = "https://raw.githubusercontent.com/acme/secret-robot/";
     const script = `(() => {
       let edit, first = true;
       window.va = (type, value) => {

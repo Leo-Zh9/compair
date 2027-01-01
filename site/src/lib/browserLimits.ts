@@ -9,7 +9,7 @@ const same = (ext: string) => formatForExtension(ext === "xacro" ? "urdf" : ext)
 type Limit = [place: number, concerns: (formats: string[]) => boolean, text: string];
 const shared: Limit[] = [
   [0, (formats) => formats.some((x) => formatForExtension(x)?.beta),
-    "Beta types are still being tested: " + browserFormats.filter(({ beta }) => beta).map(({ name }) => name).join(", ") + ". Check important results another way."],
+    "Beta types are still being tested: " + browserFormats.filter(({ beta }) => beta).map(({ name }) => name).join(", ") + ". Also check important results yourself."],
   [5, (formats) => formats.some((x) => formatForExtension(x)?.group === "cad"),
     "STEP, IGES, BREP and FreeCAD files are converted to meshes. Export native CAD as STEP to retain assembly structure. Feature history and constraints are excluded."],
   [45, any(/^(stl|obj|ply|brep)$/),
@@ -17,7 +17,7 @@ const shared: Limit[] = [
   [55, (formats) => new Set(formats.map(same)).size > 1,
     "Check both units and coordinate frames before comparing different formats."],
   [95, any(/^(glb|gltf|dae)$/),
-    "Use static GLB, glTF or DAE files. A DAE must be untextured. External resources stay unopened."],
+    "Use static GLB, glTF or DAE files. Textures are not compared. External resources stay unopened."],
   [125, (formats) => formats.some((x) => formatForExtension(x)?.family === "model"),
     "Surface samples can miss small changes. Tessellation, rotations and ambiguous part matches can cause false positives. Volume estimates require closed solids. Use exact STEP checks for critical geometry."],
 ];

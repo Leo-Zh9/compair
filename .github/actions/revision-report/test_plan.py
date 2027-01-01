@@ -14,7 +14,7 @@ import unittest
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 
-from render_comment import NAME, render
+from render_comment import NAME, SITE, render
 from added_copies import existing_copies
 from result_file import CATEGORIES, check, load_contents, plain, sentence
 from test_followup import FollowupTest
@@ -47,7 +47,7 @@ class PlanTest(unittest.TestCase):
                     del env["DO_NOT_TRACK"]
                 subprocess.run(["bash", "-eo", "pipefail", "-c", script], env=env, check=True, capture_output=True)
                 self.assertEqual(log.read_text().splitlines(), [
-                    "-s -o /dev/null -m 3 -H Content-Type: text/plain -d action https://compair-cad.vercel.app/api/used/"] * times, off)
+                    f"-s -o /dev/null -m 3 -H Content-Type: text/plain -d action {SITE}api/used/"] * times, off)
 
     def test_required_engines(self):
         script = Path(__file__).resolve().with_name("report.sh")
@@ -760,7 +760,7 @@ cp "{self.tmp}/hostile.json" "$5" """)
             rest = literal.sub("", text)
             self.assertNotIn("::", rest)
             self.assertNotIn("![", rest)
-            self.assertEqual(rest.count("<img"), rest.count('<img src="https://compair-cad.vercel.app/icon.svg"'))
+            self.assertEqual(rest.count("<img"), rest.count(f'<img src="{SITE}icon.svg"'))
             links = re.findall(r"\]\(([^) ]*)", rest)
             # One file is late, and the sentence about that has a fixed link.
             guide = "https://github.com/Leo-Zh9/compair/blob/main/docs/github-review.md#give-a-review-more-time"
@@ -768,7 +768,7 @@ cp "{self.tmp}/hostile.json" "$5" """)
             for target in links:
                 if target == guide:
                     continue
-                self.assertRegex(target, r"^https://(github\.com/owner/repo/blob|compair-cad\.vercel\.app/compare)/")
+                self.assertRegex(target, "^(https://github[.]com/owner/repo/blob|" + re.escape(SITE) + "compare)/")
             for row in re.findall(r"^\|.*", text, re.M):
                 self.assertEqual(len(re.findall(r"(?<!\\)\|", row)), 5, row)
         # GitHub reads commands from the log. It ignores them between these two lines.

@@ -1,6 +1,6 @@
 # Site
 
-The [homepage](https://compair-cad.vercel.app/) introduces Compair with a before-and-after example. [Studio](https://compair-cad.vercel.app/studio/) is the viewer for samples, local files and public pull requests. Local files stay on the device.
+The [homepage](https://compair3d.vercel.app/) introduces Compair with a before-and-after example. [Studio](https://compair3d.vercel.app/studio/) is the viewer for samples, local files and public pull requests. Local files stay on the device.
 
 The samples are Satellite Circuit (the default), RC Race Car, Blade Server and Bionic Hand. Their reports come from the comparison that runs in the browser and are stored in `public/samples/`. The earlier samples, with reports from the exact STEP pipeline, open only from a link. The three gantry versions among them are made in the browser from one designed pair.
 
@@ -8,12 +8,12 @@ The samples are Satellite Circuit (the default), RC Race Car, Blade Server and B
 
 The [development guide](../docs/development.md#site) has the setup and the checks. To serve the static export, run `python3 -m http.server 4173 --directory out` from `site/`.
 
-The homepage draws both revisions of the [Jubilee extruder](https://github.com/machineagency/jubilee) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)) from one display mesh, with its own materials and the hotend fan highlighted. `node scripts/build-hero.mjs` rebuilds it from the sample. With the site running, `node scripts/capture-hero.mjs` saves the two still images shown while it loads.
+The homepage draws both revisions of the [Jubilee extruder](https://github.com/machineagency/jubilee) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)) from one display mesh, with its own materials and the hotend fan highlighted. `node scripts/build-hero.mjs` rebuilds it from the sample. With the site running, `node scripts/capture-hero.mjs` saves the two still images shown while it loads, and `node scripts/capture-review.mjs` takes the picture of the main README.
 
-### Scorecard
+### Test on public files
 
 - `node scripts/scorecard/run.mjs OUT` compares public files with known changes in the page and records what it says, with a picture.
-- `node scripts/scorecard/table.mjs NAME OUT` holds that against `scripts/scorecard/pairs.json`, which names the source, the license and the real change of each pair. The files are downloaded for the run and are not in this repository.
+- `node scripts/scorecard/table.mjs NAME OUT` compares that with `scripts/scorecard/pairs.json`, which names the source, the license and the real change of each pair. The files are downloaded for the run and are not in this repository.
 - `python scripts/scorecard/made.py FOLDER` makes 710 more pairs: small edits, parts that were only exported another way, and chip packages. Both scripts take them with `--made FOLDER`. `broken.py FOLDER` makes damaged, hostile and huge files in the same way.
 - `--files` compares each of the 300 public files in `files.json` with itself. `pick_files.py --check` draws the same 300 again. It needs the packages of `workers/geometry`.
 
@@ -31,7 +31,7 @@ The [browser evaluation](../docs/browser-evaluation.md) covers controlled fixtur
 
 ## Page views
 
-`src/lib/analytics.ts` counts page views with [Vercel Web Analytics](https://vercel.com/docs/analytics), only on compair-cad.vercel.app. It lists every page name that can be sent.
+`src/lib/analytics.ts` counts page views with [Vercel Web Analytics](https://vercel.com/docs/analytics), only on compair3d.vercel.app. It lists every page name that can be sent.
 
 - A page is a state with its own address, such as a sample or a pull request. It counts when it starts to open, even if loading fails, and twice in a row counts once.
 - Your own files count once the comparison succeeds. Clicks and windows are not counted. Finished comparisons have their own [counter](#comparisons).
@@ -61,7 +61,7 @@ Or open the store under Storage in the Vercel dashboard and look at the hash `us
 
 `npm run vendor` bundles the worker and copies the unmodified occt-import-js, dwgdxf, rhino3dm and web-ifc readers, WASM and license files into a directory named by a content hash. The manifest is `src/lib/vendor.json`. A change of the reader or the worker gives a new URL.
 
-[Deployment](../docs/development.md#deployment) is described in the development guide. The canonical URL is https://compair-cad.vercel.app/.
+[Deployment](../docs/development.md#deployment) is described in the development guide. The canonical URL is https://compair3d.vercel.app/.
 
 ## Change the logo
 
@@ -75,7 +75,7 @@ Or open the store under Storage in the Vercel dashboard and look at the hash `us
 The samples in the menu come from `scripts/file-samples.json`, which names two public files for each. To add one:
 
 1. Add it to that file. Its license needs a text in `licenses/`.
-2. Run `node scripts/build-file-samples.ts <name>` from `site/`. It fetches both STEP files, compares them as Studio does and writes the sample.
+2. Run `node scripts/build-file-samples.ts <name>` from `site/`. It fetches both STEP files, compares them as Studio does and writes the sample. For a `.7z` archive, as of the RC Race Car, it stops and says where to put the unpacked file.
 3. List it in `src/components/studio/studioSamples.ts` and in `src/lib/analytics.ts`. The first in the list opens by itself, and `DEFAULT_SAMPLE` in `src/lib/site.ts` is the one that the homepage and the documentation link to.
 
 ### Earlier samples
@@ -87,10 +87,10 @@ These use the exact STEP pipeline. Run these commands from the repository root.
 3. Run `make samples`, or `site/scripts/build-samples.sh <name>` for one. It fetches the source files and writes geometry, change reports, source notices and licenses.
 4. List the sample in `site/src/components/studio/studioSamples.ts` and in `site/src/lib/analytics.ts`.
 
-A Go test makes every report except that of the demo gantry again and fails when the engine now says something else. Then renew them:
+A Go test rebuilds every report except the one of the demo gantry, and fails when a result changed. To update the reports:
 
 1. Run `make samples`. If it was stopped, start it again: it goes on where it was.
-2. On a `work/` branch, take back the gantry with `git checkout site/public/samples/gantry-review` and do not add `gantry-review.json.gz`. The check of the pull request refuses its part names, so a person brings it in.
+2. In a pull request from a fork, take back the gantry with `git checkout site/public/samples/gantry-review` and do not add `gantry-review.json.gz`. The pull request guard refuses its part names, because the tests use them too.
 3. Read what changed in the reports. Correct the texts in `site/scripts/samples.json`, then run the command for the index below. It copies them.
 4. Correct what repeats a number: `src/components/Revision.tsx` on the homepage, `scripts/check-review.mjs`, `scripts/visibility.test.mjs` and the picture `docs/screenshots/review.png`.
 

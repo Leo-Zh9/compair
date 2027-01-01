@@ -20,7 +20,7 @@ export async function checkDocs() {
       await page.goto(root);
       await page.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name: "Docs" }).click();
       await page.waitForURL(root + "docs/");
-      await page.getByRole("heading", { level: 1, name: "Review engineering changes." }).waitFor();
+      await page.getByRole("heading", { level: 1, name: "Documentation" }).waitFor();
       const main = page.locator("#docs-main");
       const nav = page.getByRole("navigation", { name: "On this page" });
       const prefix = new URL(root).pathname.replace(/\/$/, "");
