@@ -2654,6 +2654,7 @@ test("an OBJ face with an inward corner keeps its shape", async () => {
   assert.equal(area(await read([[0, 0], [9, 0], [9, 9], [0, 9], [0, 0], [3, 3], [3, 6], [6, 6], [6, 3], [3, 3]])), 72);
   assert.equal(area(await read([[0, 0], [2, 0], [4, 0], [4, 4], [2, 1], [0, 4]])), 10);
   await assert.rejects(compare(file("bad.obj", "v 0 0 0\nv 4 0 0\nv 1 1 0\nv 0 4 0\nf 1 2 3 4 5\n"), triangle(), noCad), /Invalid vertices/);
+  await assert.rejects(compare(triangle(), file("far.obj", "v 0 0 0\nv 4 0 0\nv 0 1.5e32 0\nf 1 2 3\n"), noCad), /Invalid vertices/);
   // A convex face is still a fan from its first corner.
   assert.deepEqual([...(await read([[0, 0], [4, 0], [5, 3], [0, 2]])).positions], [0, 0, 0, 4, 0, 0, 5, 3, 0, 0, 0, 0, 5, 3, 0, 0, 2, 0]);
 });
@@ -2717,6 +2718,14 @@ test("glTF parts keep the names in the file and one node is one part", async () 
     const { parts } = await model(gltf([bracket, bolt(0, "a"), bolt(0.053, "b")], [6, 30], undefined, { scenes, scene }), "mm", noCad);
     assert.deepEqual(parts.map((p) => p.name), expected);
   }
+
+  // A file without a scene, or without nodes too, shows all that it has.
+  const without = { scene: undefined, scenes: undefined };
+  const names = async (nodes, more) => (await model(gltf(nodes, [36], undefined, { ...without, ...more }), "mm", noCad)).parts.map((p) => p.name);
+  assert.deepEqual(await names([{ name: "group", children: [1] }, bolt(0, "a"), bolt(0.053, "b")]), ["a", "b"]);
+  assert.deepEqual(await names([], { nodes: undefined }), ["screw", "bracket"]);
+  await assert.rejects(names([bolt(0, "a"), { name: "b", children: [2] }, { name: "c", children: [1] }]), /places its parts too many times/);
+  await assert.rejects(model(file("old.gltf", JSON.stringify({ asset: { version: "1.0" }, nodes: {}, meshes: {} })), "mm", noCad), /It holds glTF 1\.0/);
 });
 
 test("URDF defaults and the order of shapes are not changes", async () => {
@@ -2983,8 +2992,8 @@ test("the volume finds a sheet that got thicker, and says nothing about a flat o
 });
 
 test("a vertex that no triangle uses does not count", async () => {
-  // A triangle whose corners are the vertices that order names. The other vertices are 300 away.
-  const corners = [[0, 0, 0], [40, 0, 0], [0, 40, 0]], far = [300, 0, 0];
+  // A triangle whose corners are the vertices that order names. The other vertices are farther away than any part can be.
+  const corners = [[0, 0, 0], [40, 0, 0], [0, 40, 0]], far = [1e25, 0, 0];
   const vertices = (count, order) => Array.from({ length: count }, (_, i) => corners[order.indexOf(i)] ?? far);
   const threeMF = (count, order) => file("part.3mf", zipSync({ "3D/3dmodel.model": strToU8(
     `<model unit="millimeter"><resources><object id="1" name="part"><mesh><vertices>${vertices(count, order).map(([x, y, z]) =>

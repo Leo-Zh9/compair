@@ -51,6 +51,13 @@ for (const type of extensions) test(`.${type} passes the shared cases`, async ()
   const clear = [called, /(Export|Download|Save|Choose|Only) .+\.$/i];
   await refuses("an empty file", "", [/^Choose non-empty files\.$/]);
   await refuses("a file that is cut off", all.slice(0, 0.6 * all.length), clear);
+  // Part of a file can be lost in a download or on a disk, and is then a hole of zero bytes. That is never listed as a change.
+  const written = typeof all === "string" ? strToU8(all) : new Uint8Array(all);
+  for (const place of [0.3, 0.5, 0.7]) {
+    const from = Math.floor(place * written.length), holed = written.slice().fill(0, from, from + Math.min(128, 0.2 * written.length));
+    if (!written.includes(0)) await refuses("a file with a hole", holed, clear);
+    else assert.deepEqual((await run(all, holed).catch(() => ({ report: { changes: [] } }))).report.changes, [], "a file with a hole at " + place);
+  }
   await refuses("a web page", page, clear);
   await refuses("a file of another type", type === "obj" ? types.step[0]([pin]) : types.obj[0]([pin]), clear);
 });
