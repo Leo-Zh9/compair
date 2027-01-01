@@ -2,11 +2,25 @@ import { textOf } from "./stepText.ts";
 import { Damaged } from "./unsupported.ts";
 
 const codes = (text: string) => new TextEncoder().encode(text);
-const [HASH, QUOTE, OPEN, COMMA, IS, SEMICOLON, SLASH, STAR] = codes("#'(,=;/*"), END = codes("end-iso-10303-21");
+const [HASH, QUOTE, OPEN, CLOSE, COMMA, IS, SEMICOLON, SLASH, STAR, UNSET] = codes("#'(),=;/*$"), END = codes("end-iso-10303-21");
 
 // What refers to shapes, their places, their units or the tree of the assembly, by the words in its type.
 const SHAPE = /FACE|SHELL|SOLID|BREP|EDGE|VERTEX|LOOP|CURVE|PLANE|LINE|CIRCLE|ELLIPSE|HYPERBOLA|PARABOLA|VECTOR|PLACEMENT|TRANSFORMATION|SHAPE_REPRESENTATION|SHAPE_DEFINITION|DEFINITION_SHAPE|REPRESENTATION_RELATIONSHIP|REPRESENTATION_MAP|MAPPED|GEOMETRIC|LENGTH|CONVERSION|GLOBAL|USAGE|^PRODUCT(?:_DEFINITION(?:_FORMATION.*|_WITH.*)?)?$/;
 const OTHER = /STYLE|(?<!RE)PRESENTATION|ANNOTATION|DRAUGHTING|TOLERANCE|DATUM|DIMENSION|CONSTRUCTIVE/;
+
+// What an entity is written with outside its texts
+const allowed = new Uint8Array(256);
+for (const c of codes("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-+.,()#$*=;'\"/!&@")) allowed[c] = 1;
+const upper = (c: number) => c >= 65 && c <= 90, lower = (c: number) => c >= 97 && c <= 122;
+
+// A letter inside a number that is no exponent. Words such as AXIS2_PLACEMENT_3D hold digits too.
+const digit = (c: number) => c >= 48 && c <= 57;
+function inNumber(bytes: Uint8Array, i: number) {
+  if ((bytes[i] | 32) === 101 || !digit(bytes[i - 1])) return false; // e
+  let from = i - 1;
+  while (digit(bytes[from - 1]) || bytes[from - 1] === 46) from--;
+  return [OPEN, COMMA, HASH, 43, 45].includes(bytes[from - 1]); // + and -
+}
 
 // Where the blanks and comments end that begin here.
 function skip(bytes: Uint8Array, i: number) {
@@ -48,11 +62,13 @@ function untied(bytes: Uint8Array) {
 
 // The CAD kernel drops what it cannot read in a STEP file and says that all is well, so a part would seem to be
 // removed. Entities name each other by number. Where one is named that is nowhere in the file, something is lost.
-// Then the file is refused. When no shape is lost, the text to show beside the result is returned.
+// An entity that is not written by the grammar of the format, or stands there twice, says the same. Then the file is
+// refused. When no shape is lost, the text to show beside the result is returned.
 export function damagedStep(bytes: Uint8Array) {
   if (!/^\s*ISO-10303-21\s*;/i.test(new TextDecoder().decode(bytes.subarray(0, 100)))) return; // the kernel refuses it
   const known = new Set<number>(), missing = new Set<number>();
   let text = false, last = 0;
+  let broken = false, odd = false, depth = NaN, unclear = false; // of this entity. No depth: it is none. Unclear: where its texts end
   for (let i = 0; i < bytes.length; i++) {
     const c = bytes[i];
     if (c <= 32) continue;
@@ -60,17 +76,37 @@ export function damagedStep(bytes: Uint8Array) {
       let id = 0, end = i + 1;
       for (; bytes[end] >= 48 && bytes[end] < 58; end++) id = 10 * id + bytes[end] - 48;
       // A new entity also ends a text, because some programs do not double a quote in a name.
-      if (last === SEMICOLON && bytes[skip(bytes, end)] === IS) known.add(id), missing.delete(id), text = false;
-      else if (!text && end > i + 1 && (last === OPEN || last === COMMA) && !known.has(id)) missing.add(id);
+      if (last === SEMICOLON && bytes[skip(bytes, end)] === IS) {
+        if (known.has(id) && !text) broken = true;
+        known.add(id), missing.delete(id), text = false;
+        odd = unclear = false, depth = 0;
+      } else if (!text) {
+        if (end === i + 1 || (last !== OPEN && last !== COMMA)) odd = true;
+        else if (!known.has(id)) missing.add(id);
+      }
       i = end - 1;
-    } else if (c === QUOTE) text = !text;
-    else if (!text && c === SLASH && bytes[i + 1] === STAR) {
+    } else if (c === QUOTE) {
+      if (text && bytes[i + 1] === QUOTE) i++;
+      else {
+        const beside = text ? bytes[skip(bytes, i + 1)] : last;
+        if (beside !== COMMA && beside !== (text ? CLOSE : OPEN)) unclear = true;
+        text = !text;
+      }
+    } else if (!text && c === SLASH && bytes[i + 1] === STAR) {
       i = skip(bytes, i) - 1;
       continue;
     } else if (last === SEMICOLON && END.every((v, k) => (bytes[i + k] | 32) === v)) { // in small letters, as the kernel reads both
-      if (bytes.subarray(0, i).includes(0) || (missing.size && shapesMissing(bytes, missing)) || untied(bytes.subarray(0, i)))
+      if (bytes.subarray(0, i).includes(0) || broken || (missing.size && shapesMissing(bytes, missing)) || untied(bytes.subarray(0, i)))
         throw new Damaged("This STEP file is damaged, and parts may be missing from it. Download or export it again.");
       return missing.size ? "At least one STEP file is damaged. Data such as a color or a property is missing from it." : undefined;
+    } else if (!text) {
+      if (c === OPEN) depth++;
+      else if (c === CLOSE) depth--;
+      else if (c === SEMICOLON) {
+        if (!unclear && (depth || (depth === 0 && odd))) broken = true;
+        depth = NaN;
+      } else if (!allowed[c] || (c === IS && depth) || ((c === STAR || c === UNSET) && last !== OPEN && last !== COMMA)
+        || (upper(c) && lower(bytes[i - 1])) || (lower(c) && upper(bytes[i - 1])) || ((upper(c) || lower(c)) && inNumber(bytes, i))) odd = true;
     }
     last = c;
   }
