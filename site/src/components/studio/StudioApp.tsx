@@ -3944,7 +3944,7 @@ export function StudioApp() {
                   </button>
                   <details className="studio-comparison-limits">
                     <summary>Comparison limits</summary>
-                    <p>STEP, IGES, BREP, STL, OBJ, 3MF, GLB, glTF, DAE, SVG, URDF, expanded Xacro and basic DXF. {betaLine} Up to 100 MB each, or about 200 MB for binary STL.</p>
+                    <p>{browserFormats.map(({ extensions }) => extensions[0].toUpperCase()).join(", ")}. {betaLine} Up to 100 MB each, or about 200 MB for binary STL.</p>
                     <BrowserLimits formats={LOCAL_FORMATS} />
                   </details>
                   {source.kind === "empty" && intakeSamples}

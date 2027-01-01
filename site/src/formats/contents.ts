@@ -1,5 +1,6 @@
+import { lacksUnit } from "./registry.ts";
 import { PRECISION_PROFILES } from "../approx/flatten.ts";
-import { boundsOf, check, dropUnused, unitless } from "./compare.ts";
+import { boundsOf, check, dropUnused } from "./compare.ts";
 import { drawing, refuseBinary } from "./drawing.ts";
 import { bounds, marks, type Shape } from "./entities.ts";
 import { sizeError } from "./limits.ts";
@@ -52,7 +53,7 @@ export async function contents(file: Input, unit: Unit, reader: Reader): Promise
   return {
     dimensionsMm: box.max.sub(box.min).toArray().map((size) => rounded(size, within)),
     // An STL has no parts, and loose surfaces do not say which part they belong to. The bodies of one part have one number.
-    ...(type !== "stl" && !read.loose && { parts: new Set(read.parts.map((p) => p.partOf ?? p)).size }),
-    ...(unitless.test(file.name) && { assumedUnit: unit }),
+    ...(type !== "stl" && type !== "ply" && !read.loose && { parts: new Set(read.parts.map((p) => p.partOf ?? p)).size }),
+    ...(lacksUnit(file.name) && { assumedUnit: unit }),
   };
 }

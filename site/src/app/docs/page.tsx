@@ -66,7 +66,7 @@ export default function DocsPage() {
           </section>
           <section id="accuracy" aria-labelledby="accuracy-title">
             <h2 id="accuracy-title">Units and accuracy</h2>
-            <p>STL and OBJ files do not declare units; BREP and DXF can need a fallback unit. The surface threshold for models is 0.15 mm unless you change it in the comparison settings. Automatic CAD precision adapts to the files and available memory and does not guarantee measurement accuracy.</p>
+            <p>STL, OBJ and PLY files do not declare units; BREP and DXF can need a fallback unit. The surface threshold for models is 0.15 mm unless you change it in the comparison settings. Automatic CAD precision adapts to the files and available memory and does not guarantee measurement accuracy.</p>
             <div className="docs-note">
               <strong>Check the evidence, not just the change count.</strong>
               <p>Browser comparisons sample tessellated surfaces and can miss small edits. Partial or inconclusive coverage is not proof of unchanged geometry. Use the CLI or GitHub Action for exact STEP checks, and verify critical tolerances separately.</p>

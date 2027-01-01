@@ -132,7 +132,7 @@ async function homeFormats() {
     assert.match(await credit.getByRole("link", { name: "CC BY 4.0", exact: true }).getAttribute("href"), /^https:/);
     const section = p.locator('section[aria-label="Supported formats"]');
     await section.waitFor();
-    const expected = [".step", ".stp", ".iges", ".igs", ".brep", ".stl", ".obj", ".3mf", ".glb", ".gltf", ".dae", ".urdf", ".xacro", ".dxf"];
+    const expected = [".step", ".stp", ".iges", ".igs", ".brep", ".stl", ".obj", ".ply", ".3mf", ".glb", ".gltf", ".dae", ".urdf", ".xacro", ".dxf"];
     const suffixes = section.getByRole("list");
     assert.deepEqual(await suffixes.getByRole("listitem").allTextContents(), expected);
     assert.equal(await suffixes.textContent(), expected.join(""));
@@ -1437,7 +1437,7 @@ async function mainReview() {
     assert.equal(p.url(), root + "studio/?files=1");
     await filesDialog.getByText("Files stay on this device.", { exact: true }).waitFor();
     await filesDialog.getByText("Comparison limits", { exact: true }).click();
-    await filesDialog.getByText(/URDF, expanded Xacro and basic DXF\./).waitFor();
+    await filesDialog.getByText(/^STEP, IGES, .*DXF\. Up to/).waitFor();
     assert.equal(await p.getByRole("button", { name: "Share link", exact: true }).isDisabled(), true);
     await filesDialog.getByRole("button", { name: "Close modal" }).click();
     await p.getByText("Choose files to compare", { exact: true }).waitFor();

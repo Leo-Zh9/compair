@@ -7,8 +7,8 @@ const same = (ext: string) => ({ stp: "step", igs: "iges", gltf: "glb", xacro: "
 const LIMITS: [(formats: string[]) => boolean, string][] = [
   [any(/^(ste?p|ige?s|brep)$/),
     "STEP, IGES and BREP are converted to meshes. Export native CAD as STEP to retain assembly structure. Feature history and constraints are excluded."],
-  [any(/^(stl|obj|brep)$/),
-    "STL, OBJ and BREP default to millimeters. A single mesh loses individual part identities."],
+  [any(/^(stl|obj|ply|brep)$/),
+    "STL, OBJ, PLY and BREP default to millimeters. A single mesh loses individual part identities."],
   [(formats) => new Set(formats.map(same)).size > 1,
     "Check both units and coordinate frames before comparing different formats."],
   [any(/^(glb|gltf|dae)$/),

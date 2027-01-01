@@ -8,14 +8,16 @@ export type BrowserFormat = {
   family: Family;
   group: Group;
   beta?: true; // shown as Beta wherever the formats are listed
+  unitless?: true; // the file does not say its unit, so the visitor does
 };
 
 export const browserFormats: readonly BrowserFormat[] = [
   { name: "STEP", extensions: ["step", "stp"], family: "model", group: "cad" },
   { name: "IGES", extensions: ["iges", "igs"], family: "model", group: "cad" },
-  { name: "Open CASCADE BREP", extensions: ["brep"], family: "model", group: "cad" },
-  { name: "STL", extensions: ["stl"], family: "model", group: "mesh" },
-  { name: "Wavefront OBJ", extensions: ["obj"], family: "model", group: "mesh" },
+  { name: "Open CASCADE BREP", extensions: ["brep"], family: "model", group: "cad", unitless: true },
+  { name: "STL", extensions: ["stl"], family: "model", group: "mesh", unitless: true },
+  { name: "Wavefront OBJ", extensions: ["obj"], family: "model", group: "mesh", unitless: true },
+  { name: "PLY", extensions: ["ply"], family: "model", group: "mesh", unitless: true },
   { name: "3MF", extensions: ["3mf"], family: "model", group: "mesh" },
   { name: "glTF 2.0", extensions: ["glb", "gltf"], family: "model", group: "mesh" },
   { name: "COLLADA", extensions: ["dae"], family: "model", group: "mesh" },
@@ -33,6 +35,8 @@ export function formatForExtension(extension: string) {
 }
 
 export const betaLine = "Beta, still being tested: " + browserFormats.filter(({ beta }) => beta).map(({ name }) => name).join(", ") + ".";
+
+export const lacksUnit = (name: string) => !!formatForExtension(name.split(".").at(-1)!.toLowerCase())?.unitless;
 
 export function formatLabel(format: BrowserFormat) {
   return format.name + (format.beta ? " Beta" : "") + " (" + format.extensions.map((extension) => "." + extension).join(", ") + ")";

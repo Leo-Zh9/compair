@@ -20,6 +20,7 @@ import { damagedStep } from "./damagedStep.ts";
 import { verifyStepSphericalTrim } from "./stepSphericalTrim.ts";
 import { looks } from "./look.ts";
 import { noMesh, noShape } from "./noShape.ts";
+import { ply } from "./ply.ts";
 import { sortLooseFaces } from "./looseFaces.ts";
 import { begun, incomplete, otherForm } from "./incomplete.ts";
 import { shapeIds } from "./shapes.ts";
@@ -225,6 +226,8 @@ export async function model(
       if (!parts.length) say(noShape(type, bytes, text));
       return { parts, warning, besides, unmeasured: objWires(text, scale), unread: used === undefined ? undefined : { what: "Colors and materials", text: used } };
     }
+    case "ply":
+      return ply(bytes, scale);
     case "stl": {
       if (bytes.length < 15) throw new Error("Incomplete STL file.");
       const count = bytes.length >= 84 ? new DataView(bytes.buffer, bytes.byteOffset).getUint32(80, true) : 0;
