@@ -16,7 +16,7 @@ import { addPiece, type Unmeasured } from "./helpers.ts";
 import { freecad, freecadShown } from "./freecad.ts";
 import { repairFaces } from "./faces.ts";
 import { linear, materials } from "./colors.ts";
-import { checkBuffers, checkDae, checkObj } from "./damaged.ts";
+import { checkBuffers, checkDae, checkObj, checkText } from "./damaged.ts";
 import { damagedStep } from "./damagedStep.ts";
 import { verifyStepSphericalTrim } from "./stepSphericalTrim.ts";
 import { looks } from "./look.ts";
@@ -337,7 +337,7 @@ export async function model(
       if (bytes.length > standardBytes) throw new Error("STL files above 100 MB must be valid binary STL.");
       if (!/^\s*solid/i.test(meshText(bytes.subarray(0, 100))))
         throw new Error("This is not an STL file, or it is cut off. Download or export it again.");
-      return { parts: [{ ...part("Mesh", [], asciiStl(meshText(bytes)), undefined, new Matrix4(), scale), unnamed: true }] };
+      return { parts: [{ ...part("Mesh", [], asciiStl(checkText(meshText(bytes), "STL")), undefined, new Matrix4(), scale), unnamed: true }] };
     }
     case "dae": {
       // Without comments, which can lie between the numbers. A CDATA section can hold the signs of one.

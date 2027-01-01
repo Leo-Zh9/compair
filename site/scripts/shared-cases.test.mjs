@@ -320,6 +320,9 @@ for (const type of extensions) test(`.${type} passes the shared cases`, async ()
   const clear = [called, /(Export|Download|Save|Choose|Only) .+\.$/i];
   await refuses("an empty file", "", [/^Choose non-empty files\.$/]);
   await refuses("a file that is cut off", all.slice(0, 0.6 * all.length), clear);
+  // Part of a file can be lost in a download or on a disk, and is then a hole of zero bytes.
+  const written = typeof all === "string" ? strToU8(all) : all, middle = Math.floor(written.length / 2);
+  if (!written.includes(0)) await refuses("a file with a hole", Uint8Array.from(written).fill(0, middle, middle + Math.min(64, middle / 2)), clear);
   await refuses("a web page", page, clear);
   await refuses("a file of another type", type === "obj" ? step([pin]) : obj([pin]), clear);
 });

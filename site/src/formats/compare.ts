@@ -50,6 +50,7 @@ import { areaOf } from "./spread.ts";
 import { changedHoles } from "./holes.ts";
 import { exactFaces, solidsOf, untouched } from "./solids.ts";
 import { CLOSE, surfaces, type Closeness } from "./surface.ts";
+import { checkText } from "./damaged.ts";
 import { drawingText, kicadText, xmlText } from "./text.ts";
 import { laidOut, tellSheet, type Sheet } from "./sheet.ts";
 import { sameDecimals, type Fewer } from "./fewer.ts";
@@ -291,7 +292,7 @@ async function compareOnce(
       async (file, side) => {
         const type = side === "base" ? before : after;
         if (layer) {
-          const again = (type === "Gerber" ? gerberReader : drillReader)(drawingText(file.bytes), toolOf);
+          const again = (type === "Gerber" ? gerberReader : drillReader)(checkText(drawingText(file.bytes), type), toolOf);
           return { drawing: again(), text: "", again };
         }
         if (type === "SVG" || type === "LightBurn") {

@@ -2,12 +2,20 @@
 // A file is refused only for what no sound one holds: zero bytes in a text, a list that is shorter than it says, or
 // a last line without its numbers.
 
+import { Damaged } from "./unsupported.ts";
+
 export const damaged = (type: string) => new Error(`This ${type} file is damaged, and parts may be missing from it. Download or export it again.`);
 
 // Zeros after the end do no harm. In UTF-16 every other byte is one, from the first letter on.
 function zeros(text: string) {
   const first = text.indexOf("\0");
   return first > 3 && /[^\0\s]/.test(text.slice(first));
+}
+
+// The text of a drawing, a board or an STL. What a hole of zero bytes has taken away would be listed as an edit.
+export function checkText(text: string, type: string) {
+  if (zeros(text)) throw new Damaged(damaged(type).message);
+  return text;
 }
 
 function countNumbers(text: string) {
