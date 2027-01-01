@@ -34,12 +34,20 @@ function* records(text: string, type: string) {
 // The text with the control points that AutoCAD would write.
 function withSplines(text: string) {
   const mark = "\r\n  0\r\nSPLINE\r\n", parts = text.split(mark);
-  let i = 0;
+  let i = 0, block = "", placed: Set<string> | undefined;
+  // Shapes on a paper layout are not compared, unless its block is placed in the drawing.
+  const onSheet = (tags: (code: number) => string[]) => {
+    if (!block.startsWith("*PAPER_SPACE")) return !block && Number(tags(67)[0]) === 1;
+    placed ??= new Set([...records(text, "INSERT")].map((insert) => insert(2)[0]?.toUpperCase()));
+    return !placed.has(block);
+  };
   for (const tags of records(text, "SPLINE")) {
-    const points = corrected(tags);
+    const points = corrected(tags), opened = parts[i].split("\r\n  0\r\nBLOCK\r\n");
+    if (opened.length > 1) block = /(?:^|\n)  2\r\n(.*)\r\n/.exec(opened.at(-1)!)?.[1].toUpperCase() ?? "";
+    if (opened.at(-1)!.includes("\r\n  0\r\nENDBLK\r\n")) block = "";
     i++;
-    if (points === "unknown") throw new Unsupported("A spline of this DWG cannot be read exactly. Save the drawing as DXF in AutoCAD and compare that.");
-    if (!points) continue;
+    if (points === "unknown" && !onSheet(tags)) throw new Unsupported("A spline of this DWG cannot be read exactly. Save the drawing as DXF in AutoCAD and compare that.");
+    if (!points || points === "unknown") continue;
     const lines = parts[i].split("\r\n"), at = [0, 0, 0];
     for (let k = 0; k + 1 < lines.length && +lines[k]; k += 2) {
       const axis = [10, 20, 30].indexOf(+lines[k]);

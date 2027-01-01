@@ -112,6 +112,14 @@ test("the corrected points reach the comparison, and a spline that nobody can wo
   const answer = { dxf: new TextEncoder().encode(drawn(entityOf(tags))), skippedRecords: 0, diagnostics: [] };
   const { report } = await compare({ name: "a.dwg", bytes: start("AC1032") }, { name: "a.dxf", bytes: new TextEncoder().encode(drawn(entityOf(asDxf))) }, Object.assign(noCad.bind(), { dwg: async () => () => answer }));
   assert.deepEqual(report.changes, []);
+  // On a paper layout it is not compared, so there it refuses nothing
+  const vague = entityOf({ ...tags, 44: [0.5] }), within = (name, ...placed) => read(dxf(...section("BLOCKS", entity("BLOCK", 2, name, 10, 0, 20, 0), vague, entity("ENDBLK")), ...section("ENTITIES", line, ...placed)));
+  const one = await read(drawn([...vague, " 67", "1"]));
+  assert.deepEqual([one.report.changes, one.scene.base.length], [[], 1]);
+  assert.equal((await within("*Paper_Space8")).scene.base.length, 1);
+  await assert.rejects(within("*Paper_Space8", entity("INSERT", 5, "31", 8, "0", 2, "*PAPER_SPACE8", 10, 0, 20, 0)), refused(/^A spline of this DWG/));
+  await assert.rejects(within("TB"), refused(/^A spline of this DWG/));
+  await assert.rejects(read(dxf(...section("BLOCKS", entity("BLOCK", 2, "*Paper_Space8", 10, 0, 20, 0), entity("ENDBLK")), ...section("ENTITIES", line, vague))), refused(/^A spline of this DWG/));
   for (const bad of [{ ...tags, 44: [0.5] }, { ...tags, 70: [1065] }, { ...tags, 10: [0], 20: [0] }, passing(1065, [...points, points[0]]), passing(1064, [[0, 0], [0, 0], [1, 1]], { 12: [3], 22: [4] })])
     await assert.rejects(read(drawn(entityOf(bad))), refused(/^A spline of this DWG .* as DXF/));
 });
