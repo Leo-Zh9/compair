@@ -22,6 +22,7 @@ const families = [
   { label: "3D meshes", formats: browserFormats.filter(f => f.group === "mesh"), note: "Static surfaces and placements. Use self-contained files. Textures, alternative poses and some slicer or format-specific features are not compared." },
   { label: "Robot descriptions", formats: browserFormats.filter(f => f.family === "robot"), note: "Links, joints and properties. Expand Xacro and SDF includes first; external mesh contents are not read." },
   { label: "2D drawings", formats: browserFormats.filter(f => f.family === "drawing"), note: "ASCII DXF model space, and the outlines of SVG and LightBurn files for laser cutting. Text and images are not visualized; limitations are reported. Cut settings are not compared." },
+  { label: "Circuit boards", formats: browserFormats.filter(f => f.family === "board"), note: "Boards from KiCad 5 or later. Moved and edited footprints, tracks, vias, zones and the outline. Copper fills are not compared; the report says when they differ." },
 ];
 
 export default function DocsPage() {
@@ -44,7 +45,7 @@ export default function DocsPage() {
           <section id="local-review" aria-labelledby="local-title">
             <h2 id="local-title">Compare local files</h2>
             <ol className="docs-steps">
-              <li><strong>Choose the original and revised files.</strong> One base model and up to four CAD or mesh revisions, or one pair of robot descriptions or drawings.</li>
+              <li><strong>Choose the original and revised files.</strong> One base model and up to four CAD or mesh revisions, or one pair of robot descriptions, drawings or KiCad boards.</li>
               <li><strong>Check the settings.</strong> Set units for unitless files. Export both revisions with the same origin and units.</li>
               <li><strong>Inspect the changes.</strong> Select a row to see it in both revisions, then approve or flag it where available.</li>
             </ol>

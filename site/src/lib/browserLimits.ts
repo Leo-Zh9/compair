@@ -27,6 +27,8 @@ const LIMITS: [(formats: string[]) => boolean, string][] = [
     "SVG outlines are sorted by layer and color. Texts and images are left out and counted. Clips, masks and filters are not applied. An SVG without a size in mm or inches is read at 96 units per inch, or 72 from Illustrator."],
   [any(/^lbrn2?$/),
     "LightBurn projects compare rectangles, ellipses, paths and groups by layer. Cut settings such as speed and power are not compared. Texts, images and polygons are left out and counted."],
+  [any(/^kicad_pcb$/),
+    "KiCad boards from version 5 or later are compared as they are written: footprints, pads, tracks, vias, zones, graphics and texts. Copper fills, dimensions, groups and plot settings are left out and counted."],
 ];
 
 // The limits that concern these formats, which are the file extensions of a comparison.

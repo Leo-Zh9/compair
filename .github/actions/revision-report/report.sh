@@ -5,7 +5,7 @@ unset "${!PYTHON@}"
 SCRIPT_DIR="$(cd -- "$(dirname -- "$0")" && pwd)"
 # The formats that can be read. Keep the default of the paths input in action.yml the same, but without svg:
 # most SVG files in a repository are pictures, so a review of them has to be asked for.
-FORMATS="step stp iges igs brep fcstd stl obj ply 3mf gltf glb dae urdf xacro sdf dxf svg lbrn2 lbrn"
+FORMATS="step stp iges igs brep fcstd stl obj ply 3mf gltf glb dae urdf xacro sdf dxf svg lbrn2 lbrn kicad_pcb"
 # Seconds for the whole review, or 0 for no limit. The clock starts in the --plan step.
 # Workflows from before the input time-limit set COMPAIR_TIME_LIMIT.
 # The input comes first, then COMPAIR_TIME_LIMIT.

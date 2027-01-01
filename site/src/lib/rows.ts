@@ -14,6 +14,7 @@ export interface ChangeRow {
   name: string; // the record's full name
   part: string;
   file?: string; // shown for an only part that has no name in its file
+  exact?: boolean; // on a drawing, where R1 and R001 or a_b and a b are different things
   assembly: string;
   volBefore?: number;
   volAfter?: number;
@@ -137,6 +138,7 @@ export function changeRows(report: Report, scene: Scene, file?: string): ChangeR
       name: c.name,
       part,
       file: unnamed ? file : undefined,
+      exact: scene.flat || undefined,
       assembly,
       detail: property ? property.before + " → " + property.after : detail(c),
       placements: once.has(c.level) ? 1 : Math.max(c.occ.base.length, c.occ.head.length),

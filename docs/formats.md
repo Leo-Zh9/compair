@@ -17,8 +17,9 @@ Open [Compare files](https://compair-cad.vercel.app/studio/?files=1) and choose 
 | ASCII DXF | Layer, coordinates, thickness and sizes for lines, circles, arcs, ellipses, splines and lightweight polylines | Model space only. Texts, dimensions, leaders and filled areas are left out and counted. Blocks are compared by the geometry that they place. Other entities, including viewports in model space or a block, are refused. |
 | SVG | Layer, color, coordinates and sizes of paths, rectangles, circles, ellipses, lines, polylines and polygons | For laser cutting. Transforms, `viewBox`, `use` and `symbol` are applied. Texts and images are left out and counted. Clips, masks and filters are not applied, only counted. |
 | LightBurn LBRN2 or LBRN (Beta) | Cut layer, coordinates and sizes of rectangles, ellipses, paths and groups | Cut settings such as speed and power are not compared. Texts, images and polygons are left out and counted. |
+| KiCad board (`.kicad_pcb`) | Footprints with reference, value, library, place, turn and side, their pads and graphics, tracks, vias, zones, graphics, texts, the board outline and board settings | KiCad 5 and later. Copper fills, teardrops, dimensions, groups, tables, pictures, embedded files, net classes, plot settings, hidden texts and schematic links are left out and counted. See [KiCad boards](#kicad-boards). |
 
-Compare two files from the same family. A STEP plate and an STL print can be compared directly. Drawings pair with drawings and robots pair with robots. Local 3D comparisons allow up to 5,000 parts and four million triangles per revision. The browser checks both limits after import. The nodes of a DAE or glTF, with all copies, and the groups of an OBJ are counted before that, and more than 50,000 are refused. Public GitHub previews and ordinary local files are limited to 100 MB each. A local binary STL can reach 200,000,084 bytes (four million 50-byte triangles plus the header). The models in a 3MF must also fit within 200 MB after decompression.
+Compare two files from the same family. A STEP plate and an STL print can be compared directly. Drawings pair with drawings, boards with boards and robots with robots. Local 3D comparisons allow up to 5,000 parts and four million triangles per revision. The browser checks both limits after import. The nodes of a DAE or glTF, with all copies, and the groups of an OBJ are counted before that, and more than 50,000 are refused. Public GitHub previews and ordinary local files are limited to 100 MB each. A local binary STL can reach 200,000,084 bytes (four million 50-byte triangles plus the header). The models in a 3MF must also fit within 200 MB after decompression.
 
 These are upper bounds. Browser memory, tessellation and model structure can limit a comparison first. For a large assembly, export the same affected subassembly from both revisions with the same origin and units. Keep full-resolution CAD for verification. The browser uses an activity-aware watchdog with an idle timeout of 120 seconds for CAD inputs (60 seconds for non-CAD inputs), reset by worker stage progress and heartbeats, bounded by a finite ceiling (`max(120 s + 6 s/MB for CAD, 360 s)` for CAD and `120 s` for non-CAD). The CAD kernel can use 2 GB of memory in the browser.
 
@@ -95,6 +96,20 @@ An SVG, a LightBurn project and a DXF can be compared with each other. Layers an
 A drawing is shown from straight above. Drag or use the arrow keys to move it, and scroll to zoom to the pointer. Lines keep their width at every zoom.
 
 A drawing can have up to 5,000 entities and 325,000 preview points. A circle takes 65 of them. Its blocks can hold 50,000 entities and 325,000 corners of old-style polylines, also those that it does not use. A drawing that defines a block twice, or after its use, is refused.
+
+## KiCad boards
+
+Choose two `.kicad_pcb` files that KiCad 5 or later saved. Older boards are refused. Save them once in a newer KiCad. Places are in millimeters as in the file, and differences up to 0.00001 mm do not count.
+
+Footprints are matched by their id, then by reference. One that moved or turned is one change, such as "C12: Moved 2 mm", whatever number of pads it has. Value, reference, side, footprint name and other properties are listed one by one. The same edit of many footprints is one row, such as "C9, C17, C18 and 54 more". When a footprint was replaced by another one, the differences between their pads and graphics are under `evidence.entities` of the JSON report.
+
+Tracks and vias are matched by place, layer and net. They are listed in groups, such as "3 tracks on F.Cu, GND: Added". A track that was moved or cut is listed as removed and added. A new width is a changed property. A net with another name and the same pads, tracks and zones is one change, and nets that KiCad named itself, such as `Net-(R1-Pad2)`, share one row. Shapes on `Edge.Cuts` are one row with the size of the board.
+
+Saving a file again in another order, with other ids or other net numbers is no change. When the files come from different KiCad versions, settings that only one of them states are not listed. The report counts them. Fields and texts that a new version writes in another way can still be listed.
+
+Copper fills, teardrops, dimensions, groups, tables, text boxes, pictures, embedded files, net classes, plot settings, hidden texts and links to the schematic are left out. The report says how many there are and how many differ. Copper fills usually differ after any edit, because KiCad computes them again. The outline and settings of each zone are compared.
+
+When the whole board moved on the sheet, this is said once, and edits are measured apart from it. The view shows tracks as lines of one width and texts as small crosses.
 
 ## Robotics
 
