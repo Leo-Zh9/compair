@@ -32,6 +32,7 @@ Some details that help with particular formats:
 - 3MF: identify the plate, build item or nested component, and whether the item was enabled for printing.
 - GLB, glTF and DAE: identify the node, transform or mesh, and any relevant animation or export settings.
 - DXF: name the entity type, layer, relevant block and entity handle if known.
+- KiCad boards: name the KiCad version, the reference, net or layer, and whether the zones were filled again.
 - URDF and expanded Xacro: identify the link, joint or property; state whether the macros were expanded and whether an external mesh changed.
 
 ### Make a small example

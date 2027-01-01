@@ -119,7 +119,7 @@ async function homeFormats() {
     assert.match(await credit.getByRole("link", { name: "CC BY 4.0", exact: true }).getAttribute("href"), /^https:/);
     const section = p.locator('section[aria-label="Supported formats"]');
     await section.waitFor();
-    const expected = [".step", ".stp", ".iges", ".igs", ".brep", ".stl", ".obj", ".3mf", ".glb", ".gltf", ".dae", ".urdf", ".xacro", ".dxf"];
+    const expected = [".step", ".stp", ".iges", ".igs", ".brep", ".stl", ".obj", ".3mf", ".glb", ".gltf", ".dae", ".urdf", ".xacro", ".dxf", ".kicad_pcb"];
     const suffixes = section.getByRole("list");
     assert.deepEqual(await suffixes.getByRole("listitem").allTextContents(), expected);
     assert.equal(await suffixes.textContent(), expected.join(""));
@@ -422,7 +422,7 @@ async function homeFormatRow() {
     const row = p.locator(".format-suffixes");
     await p.locator(".format-suffixes[data-looping]").waitFor();
     await row.scrollIntoViewIfNeeded();
-    assert.equal(await p.getByRole("region", { name: "Supported formats" }).getByRole("listitem").count(), 14, "the copy is hidden from screen readers");
+    assert.equal(await p.getByRole("region", { name: "Supported formats" }).getByRole("listitem").count(), 15, "the copy is hidden from screen readers");
     await p.mouse.move(0, 0);
     await moves(p, "the row moves by itself");
     await row.hover();

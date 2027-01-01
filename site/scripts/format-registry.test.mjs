@@ -6,8 +6,8 @@ import { pairError } from "../src/lib/filePair.ts";
 
 const models = ["step", "stp", "iges", "igs", "brep", "stl", "obj", "3mf", "glb", "gltf", "dae"];
 const robots = ["urdf", "xacro"];
-const drawings = ["dxf"];
-const all = [...models, ...robots, ...drawings];
+const drawings = ["dxf"], boards = ["kicad_pcb"];
+const all = [...models, ...robots, ...drawings, ...boards];
 const input = (extension, size = 100) => ({ name: "model." + extension, size });
 
 test("format registry names all accepted suffixes once, preserving picker order", () => {
@@ -21,7 +21,7 @@ test("format registry names all accepted suffixes once, preserving picker order"
 });
 
 test("the workbench's model family and two-file pairing agree with the registry", () => {
-  for (const [family, list] of [["model", models], ["robot", robots], ["drawing", drawings]]) {
+  for (const [family, list] of [["model", models], ["robot", robots], ["drawing", drawings], ["board", boards]]) {
     for (const extension of list) {
       assert.equal(kind("model." + extension), family);
       for (const other of all) {
