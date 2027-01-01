@@ -727,6 +727,20 @@ test("shifted DXF handles do not explain an edit", async () => {
     [center(31, "15, 30", "15, 31"), center(33, "85, 30", "85, 31")]);
 });
 
+test("DXF shapes are paired alike when the files are compared backwards", async () => {
+  const at = (handle, [type, ...codes]) => [type, 5, handle, ...codes];
+  const [first, second, third] = [0, 20, 40].map((y) => line(0, y, 60, y + 5));
+  // In the new file the numbers around the small line have shifted, in the old one they look kept.
+  const old = [at("1", first), at("2", line(80, 0, 99, 0)), at("3", second), at("4", third)];
+  const now = [at("1", first), at("3", second), at("5", third), at("2", line(140, 90, 140.2, 90.2)), at("4", line(200, 0, 200, 50))];
+  assert.deepEqual(await drawn(old, now), [["LINE 2", "removed"], ["LINE 2", "added"], ["LINE 4", "added"]]);
+  assert.deepEqual(await drawn(now, old), [["LINE 2", "removed"], ["LINE 4", "removed"], ["LINE 2", "added"]]);
+  // The last line grew, and the one after it was deleted.
+  const long = [...old, at("5", line(30, 50, 90, 50)), at("6", line(50, 55, 120, 55))], grown = [...old, at("5", line(30, 50, 130, 50))];
+  assert.deepEqual(await drawn(long, grown), [["LINE 5", "point 2 (mm)", "90, 50", "130, 50"], ["LINE 6", "removed"]]);
+  assert.deepEqual(await drawn(grown, long), [["LINE 5", "point 2 (mm)", "130, 50", "90, 50"], ["LINE 6", "added"]]);
+});
+
 test("DXF handles that were kept explain long moves", async () => {
   // Each hole lands close to where the next one was.
   assert.deepEqual(await drawn([plate[0], circle(10, 30), circle(30, 30), circle(50, 30)], [plate[0], circle(28, 30), circle(48, 30), circle(68, 30)]),
