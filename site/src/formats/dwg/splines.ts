@@ -16,11 +16,13 @@ export function corrected(tags: Tags): Vector[] | "unknown" | undefined {
   };
   const flags = Number(tags(70)[0]), points = all(11), control = all(10), knots = tags(40).map(Number);
   if (!points.length) return flags & 2 ? ring(control, knots, tags(41)) : undefined;
-  if (control.length !== points.length + 2 || Number(tags(44)[0]) > 1e-6) return "unknown"; // it passes near the points
+  if (!control.length || Number(tags(44)[0]) > 1e-6) return "unknown"; // it passes near the points
   const ends = [12, 13].map((code) => all(code)[0]).map((v) => (v && long(v) ? v : undefined));
   // The library says closed also when an open one ends where it starts, and AutoCAD draws these two in other ways.
   if (flags & 1 && !(ends[0] && ends[1])) return "unknown";
-  return ends[0] || ends[1] ? (through(points, knots, ends) ?? "unknown") : undefined;
+  if (!ends[0] && !ends[1]) return;
+  // The library takes each direction as one of length 1, so those are right anyway.
+  return (control.length === points.length + 2 && through(points, knots, ends)) || (ends.every((v) => !v || Math.abs(long(v) - 1) <= 1e-6) ? undefined : "unknown");
 }
 
 // The cubic spline through points at these knots: with a direction at an end, or straight there without one.
@@ -66,12 +68,13 @@ function inside(points: Vector[], directions: Vector[], steps: number[]) {
 // The one point that it hides there can be found again from both sides.
 function ring(control: Vector[], knots: number[], weights: string[]) {
   const n = control.length - 1, steps = knots.slice(1).map((knot, i) => knot - knots[i]).filter((step) => step > 0);
-  if (n < 5 || (steps.length === n - 2 && Math.max(...steps) - Math.min(...steps) <= 1e-6 * Math.max(...steps))) return;
-  const size = Math.max(...control.map((p) => long(along(p, control[0], -1))));
+  const even = Math.max(...steps) - Math.min(...steps) <= 1e-6 * Math.max(...steps), size = Math.max(...control.map((p) => long(along(p, control[0], -1))));
+  // Of a ring that is tiny beside its place, rounding leaves too little to tell.
+  const vague = new Set(weights).size > 1 || knots.length !== n + 5 || Math.max(...control.flat().map(Math.abs)) > 1e8 * size;
+  if (n < 5 || (even && (vague || steps.length === n - 2))) return;
+  if (vague) return "unknown";
   const same = (p: Vector, q: Vector) => long(along(p, q, -1)) <= 1e-6 * size;
   const [seam, again] = [[1, 2], [n - 1, n - 2]].map(([i, j]) => between(control[j], control[i], 1.5));
-  // Of a ring that is tiny beside its place, rounding leaves too little to tell.
-  if (new Set(weights).size > 1 || knots.length !== n + 5 || Math.max(...control.flat().map(Math.abs)) > 1e8 * size) return "unknown";
   if (!same(seam, again) || !same(control[0], between(control[1], control[n - 1], 0.5))) return; // it was open in the file
   if (steps.length !== n - 2) return "unknown";
   const last = steps.at(-1)!, first = steps[0];

@@ -105,6 +105,15 @@ test("a ring with uneven knots is the same curve from whichever knot it starts",
   assert.equal(fixed({ ...opened(0), 10: opened(0)[10].map((x, i) => x + +(i === 1)) }), undefined, "one that was open in the file stays as it is");
 });
 
+test("a closed spline with even knots stays as the library gives it, also with weights or of degree 2", () => {
+  const tags = (degree, knots, points, weights = []) => ({ 70: [11], 71: [degree], 40: knots, 41: weights, 10: points.map(([x]) => x), 20: points.map(([, y]) => y) });
+  const circle = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1], [1, 0]], s = Math.SQRT1_2;
+  assert.equal(fixed(tags(2, [0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 4], circle, [1, s, 1, s, 1, s, 1, s, 1])), undefined);
+  assert.equal(fixed(tags(2, [0, 0, 0, 1, 2, 3, 4, 4, 4], [[0.5, 0], [1, 0], [1, 1], [0, 1], [0, 0], [0.5, 0]])), undefined);
+  assert.equal(fixed(tags(3, [0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 3, 3], [...circle.slice(0, 7), [1, 0]], [1, 0.5, 1, 1, 1, 1, 0.5, 1])), undefined);
+  assert.equal(fixed(tags(2, [0, 0, 0, 1, 2, 3, 5, 5, 5], [[0.5, 0], [1, 0], [1, 1], [0, 1], [0, 0], [0.5, 0]])), "unknown");
+});
+
 test("the corrected points reach the comparison, and a spline that nobody can work out is refused", async () => {
   const entityOf = (tags) => entity("SPLINE", 5, "30", 8, "0", ...[70, 71, 40].flatMap((code) => tags[code].flatMap((v) => [code, v])), ...[10, 11, 12, 13].flatMap((code) => (tags[code] ?? []).flatMap((x, i) => [code, x, code + 10, tags[code + 10][i], code + 20, 0])), ...(tags[44] ?? []).flatMap((v) => [44, v]));
   const points = [[0, 0], [11, 7], [24, -4]], tags = passing(1064, points, { 12: [3], 22: [4] }), control = fixed(tags);
