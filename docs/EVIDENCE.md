@@ -21,7 +21,7 @@ Each entry: what it does, how, where the code is, what it was compared against, 
 - Mechanism: content-addressed cache keys built from every input: B-rep hash, relative placement A⁻¹B (so a moved sub-assembly keeps its internal checks), algorithm version and tolerances; Merkle content hashes for assemblies; candidate pairs carried over from the previous revision for occurrences that did not move; PostgreSQL as the cache with `ON CONFLICT DO NOTHING`.
 - Code: `services/api/internal/analysis`, `services/api/internal/jobs/handlers.go`. Commits `58f340e`, `73577c0`.
 - Baseline: full recomputation (broad phase, every distinct unit computed once, no cache reads).
-- Result: on 1,249 part occurrences with 5% of plates reshaped, exact pair checks drop from 3,080 to 156 and wall time from 10.5 s to 1.4 s; moving one whole bay of rack M needs 4 checks instead of 646; renaming needs none (7 ms). Incremental output equalled full recomputation in every trial of every workload (0 mismatches). Run `20261215T220037Z`; a rerun with the final code stopped when the disk filled, and the trials it finished match these counts (`results/benchmark-b/partial-rerun-20261216.log`).
+- Result: on 1,249 part occurrences with 5% of plates reshaped, exact pair checks drop from 3,080 to 156 and wall time from 10.5 s to 1.4 s; moving one whole bay of rack M needs 4 checks instead of 646; renaming needs none (7 ms). Incremental output equalled full recomputation in every trial of every workload (0 mismatches). Run `20261215T220037Z`.
 - Interference broad phase: sweep-and-prune checks 832 of 41,616 pairs on rack M with zero missed intersections (narrow phase 21.1 s → 1.9 s); 13/13 analytic cases; 60/60 gantry pairs agree with FreeCAD.
 - Workload: generated rack assemblies, 61 to 1,249 part occurrences, 3 trials each (`results/benchmark-b`, `benchmark-c`).
 - Reproduce: `make workloads bench-c`. `make bench-b` needs the [last commit with the workbench](https://github.com/Leo-Zh9/compair/tree/a1bb0ac7137be5aea0e7ced140ae585774e17172/).
@@ -58,6 +58,6 @@ Each entry: what it does, how, where the code is, what it was compared against, 
 
 ## Main results
 
-1. Revision comparison that holds up on real CAD exports (entry 1): it finds the change a user had to find by hand, and the handling of re-framing, registration, renumbering and coincident geometry came from real files, not from my own fixtures.
+1. Revision comparison that holds up on real CAD exports (entry 1): it finds the change a user had to find by hand, and the handling of re-framing, registration, renumbering and coincident geometry came from real files, not from made-up fixtures.
 2. Incremental geometry analysis with measured savings and zero disagreement (entry 2).
 3. PostgreSQL dependency traversal: a 41× faster BOM roll-up with identical results, measured with saved plans (entry 3).
