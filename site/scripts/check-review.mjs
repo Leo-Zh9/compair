@@ -11,6 +11,7 @@ import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { BoxGeometry, Euler, Matrix4, PerspectiveCamera, Vector3 } from "three";
 import { SITE_NAME, SITE_TITLE, SOURCE_URL } from "../src/lib/site.ts";
+import { browserFormats } from "../src/formats/registry.ts";
 
 const fixture = (name) => fileURLToPath(new URL("../public/examples/" + name, import.meta.url));
 // Studio's window for files and pull requests, and the state after it has compared.
@@ -79,6 +80,7 @@ const linkOf = async (p) => {
   return link;
 };
 // A plate, 200 x 100, with one hole that grows
+const FORMATS = browserFormats.flatMap(({ extensions, beta }) => extensions.map((extension) => "." + extension + (beta ? " Beta" : "")));
 const drawingPair = (...radii) => (radii.length ? radii : [10, 15]).map((radius, i) => textFile(`plate-${i + 1}.dxf`, ["0", "SECTION", "2", "ENTITIES",
   "0", "LWPOLYLINE", "5", "A", "8", "0", "90", "4", "70", "1", "10", "0", "20", "0", "10", "200", "20", "0", "10", "200", "20", "100", "10", "0", "20", "100",
   "0", "CIRCLE", "5", "B", "8", "0", "10", "50", "20", "50", "40", radius, "0", "ENDSEC", "0", "EOF"].join("\n")));
@@ -132,7 +134,7 @@ async function homeFormats() {
     assert.match(await credit.getByRole("link", { name: "CC BY 4.0", exact: true }).getAttribute("href"), /^https:/);
     const section = p.locator('section[aria-label="Supported formats"]');
     await section.waitFor();
-    const expected = [".step", ".stp", ".iges", ".igs", ".brep", ".fcstd", ".stl", ".obj", ".ply", ".3mf", ".glb", ".gltf", ".dae", ".urdf", ".xacro", ".sdf", ".dxf", ".kicad_pcb"];
+    const expected = FORMATS;
     const suffixes = section.getByRole("list");
     assert.deepEqual(await suffixes.getByRole("listitem").allTextContents(), expected);
     assert.equal(await suffixes.textContent(), expected.join(""));
@@ -437,7 +439,7 @@ async function homeFormatRow() {
     const row = p.locator(".format-suffixes");
     await p.locator(".format-suffixes[data-looping]").waitFor();
     await row.scrollIntoViewIfNeeded();
-    assert.equal(await p.getByRole("region", { name: "Supported formats" }).getByRole("listitem").count(), 15, "the copy is hidden from screen readers");
+    assert.equal(await p.getByRole("region", { name: "Supported formats" }).getByRole("listitem").count(), FORMATS.length, "the copy is hidden from screen readers");
     await p.mouse.move(0, 0);
     await moves(p, "the row moves by itself");
     await row.hover();
@@ -566,7 +568,7 @@ async function touchFiles() {
         assert.equal(await compare.isDisabled(), true);
       };
       await said("notes.txt is unsupported.", textFile("notes.txt", "a"), textFile("new.obj", "a"));
-      await said("Select two 3D models, two robot descriptions or two DXF drawings.", textFile("old.obj", "a"), fixture("arm-v2.urdf"));
+      await said("Select two 3D models, two robot descriptions, two drawings or two KiCad boards.", textFile("old.obj", "a"), fixture("arm-v2.urdf"));
       await p.close();
     }
     console.log("a touch screen offers all files");
