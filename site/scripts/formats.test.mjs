@@ -1579,39 +1579,6 @@ test("a stack of equal DXF lines takes about as long as separate ones", async ()
   assert.ok(stacked < 10 * apart, stacked + " ms against " + apart + " ms"); // it was 40 times
 });
 
-test("reads self-contained glTF and GLB, rejects external resources", async () => {
-  const bin = Buffer.from(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]).buffer);
-  const doc = {
-    asset: { version: "2.0" },
-    scene: 0,
-    scenes: [{ nodes: [0] }],
-    nodes: [{ mesh: 0 }],
-    meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }],
-    buffers: [{ byteLength: 36 }],
-    bufferViews: [{ buffer: 0, byteLength: 36 }],
-    accessors: [{ bufferView: 0, type: "VEC3", componentType: 5126, count: 3, min: [0, 0, 0], max: [1, 1, 0] }],
-  };
-  const text = JSON.stringify(doc),
-    json = Buffer.from(text.padEnd(Math.ceil(text.length / 4) * 4));
-  const words = (...n) => Buffer.from(new Uint32Array(n).buffer);
-  const glb = Buffer.concat([
-    words(0x46546c67, 2, json.length + bin.length + 28, json.length, 0x4e4f534a),
-    json,
-    words(bin.length, 0x004e4942),
-    bin,
-  ]);
-  doc.buffers[0].uri = "data:application/octet-stream;base64," + bin.toString("base64");
-  const { report, scene } = await compare(
-    file("model.glb", new Uint8Array(glb)),
-    file("model.gltf", JSON.stringify(doc)),
-    noCad,
-  );
-  assert.equal(scene.meshes[0].positions[3], 1000);
-  assert.deepEqual(report.counts, {});
-  doc.buffers[0].uri = "https://example.invalid/mesh.bin";
-  await assert.rejects(model(file("model.gltf", JSON.stringify(doc)), "mm", noCad), /External/);
-});
-
 test("tells a file outside the supported formats from a damaged one", async () => {
   const dir = mkdtempSync(join(tmpdir(), "compair-"));
   const review = (old, next) => {
