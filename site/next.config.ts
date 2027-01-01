@@ -1,8 +1,7 @@
 import type { NextConfig } from "next";
 
 // Static export only: every page is an HTML file in out/. The one function, api/used.ts, is not part of it.
-// GitHub Pages serves the site under /compair/, so its workflow sets
-// NEXT_PUBLIC_BASE_PATH=/compair; Vercel serves it at the root and leaves it unset.
+// Vercel serves the site at the root. A host that serves it under a path sets NEXT_PUBLIC_BASE_PATH.
 const basePath = (process.env.NEXT_PUBLIC_BASE_PATH ?? "").replace(/\/$/, "");
 
 const config: NextConfig = {
