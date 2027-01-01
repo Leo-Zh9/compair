@@ -3421,3 +3421,12 @@ test("exact marks change no row, so the comment and the site say the same", asyn
   }
   assert.ok(marked > pairs.length);
 });
+
+test("a small pocket floor that rises above a large plate is measured from where the plate was", async () => {
+  const square = (from, to, z) => [[from, from], [to, from], [to, to], [from, to]].map(([x, y]) => `v ${x} ${y} ${z}`);
+  const ring = (a, b) => [1, 2, 3, 4].map((i) => `f ${a + i} ${a + (i % 4) + 1} ${b + (i % 4) + 1} ${b + i}`);
+  const plate = (floor) => file("plate.obj", [...square(0, 600, 0), ...square(0, 600, 10), ...square(280, 320, 10), ...square(280, 320, floor),
+    "f 4 3 2 1", ...ring(0, 4), ...ring(4, 8), ...ring(8, 12), "f 13 14 15 16"].join("\n") + "\n");
+  const { report } = await compare(plate(5), plate(13), noCad);
+  assert.deepEqual(report.changes.map((c) => [c.category, c.evidence.max_sample_mm.toFixed(1)]), [["geometry_modified", "8.0"]]);
+});
