@@ -5,7 +5,7 @@ import type { ParsedPart } from "../approx/diff.ts";
 import type { Marks } from "../types.ts";
 import { flats } from "../approx/lay.ts";
 import { nearestOn } from "../approx/nearest.ts";
-import { cut, outline } from "./cuts.ts";
+import { cut, NEAR, outline } from "./cuts.ts";
 import { remeshed, SLACK } from "./remeshed.ts";
 import { allTriangles, areaOf, ownTriangles, spread } from "./spread.ts";
 import { samePlane, verifySurface } from "./coverage.ts";
@@ -135,7 +135,7 @@ export type Closeness = {
 export function surfaces(tolerance: number, count: number, area = 0, look: Closeness = { apart: 0, gaps: new Map() }, least = 2000) {
   const budget = Math.max(512, Math.min(100000, Math.floor(500000 / count)));
   // Shared by all parts, so that many edits stay fast.
-  const allowance = { pieces: 40000, looks: 1000000, halves: 40000, checks: 3000000 };
+  const allowance = { near: NEAR, tries: 16000000, pieces: 40000, looks: 1000000, halves: 40000, checks: 3000000 };
   const verification = { remaining: 240000 };
   let planarFaces = 40000; // bounded extra work for the entire comparison
   const v = new Vector3(), t = new Vector3();
