@@ -3,9 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import { asset } from "@/lib/paths";
 import { sampleByName } from "@/lib/samples";
-import { DEFAULT_SAMPLE } from "@/lib/site";
 
-const sample = sampleByName(DEFAULT_SAMPLE);
+const sample = sampleByName("jubilee-groovemount");
 const clamp = (x: number, low: number, high: number) => Math.min(high, Math.max(low, x));
 // Yaw, pitch and zoom of the camera of the still renders.
 const rest = [0, 0, 1];
@@ -213,7 +212,7 @@ export function Revision() {
         </div>
       </div>
       <figcaption>
-        <a className="assembly-review-link" href={asset("/studio/") + "?sample=" + DEFAULT_SAMPLE}>Open this review <span aria-hidden="true">↗</span></a>
+        <a className="assembly-review-link" href={asset("/studio/") + "?sample=" + sample.name}>Open this review <span aria-hidden="true">↗</span></a>
         <small>
           <a href={"https://github.com/" + sample.repo}>Machine Agency</a> · <a href={sample.license_url}>CC BY 4.0</a> · Adapted
         </small>

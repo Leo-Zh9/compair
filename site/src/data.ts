@@ -43,12 +43,20 @@ async function get(url: string, signal?: AbortSignal) {
   return r;
 }
 
-export async function loadSample(name: string, signal?: AbortSignal): Promise<{ scene: Scene; report: Report }> {
-  const dir = asset(`/samples/${name}/`);
+export async function loadSample(name: string, signal?: AbortSignal, onBytes?: (more: number) => void): Promise<{ scene: Scene; report: Report }> {
+  const read = async (file: string) => {
+    const response = await get(asset(`/samples/${name}/${file}`), signal);
+    return new Response(response.body?.pipeThrough(new TransformStream<Uint8Array<ArrayBuffer>, Uint8Array<ArrayBuffer>>({
+      transform(chunk, to) {
+        onBytes?.(chunk.length);
+        to.enqueue(chunk);
+      },
+    })));
+  };
   const [sceneJson, reportJson, bin] = await Promise.all([
-    get(dir + "scene.json", signal).then((r) => r.json()),
-    get(dir + "report.json", signal).then((r) => r.json()),
-    get(dir + "geometry.bin", signal).then((r) => r.arrayBuffer()),
+    read("scene.json").then((r) => r.json()),
+    read("report.json").then((r) => r.json()),
+    read("geometry.bin").then((r) => r.arrayBuffer()),
   ]);
   signal?.throwIfAborted();
   const scene: Scene = {

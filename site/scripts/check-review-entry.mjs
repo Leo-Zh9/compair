@@ -29,15 +29,15 @@ export async function checkReviewEntry() {
     await p.locator(".studio-progress-hud").waitFor({ state: "hidden" });
     await p.locator(".studio-share-btn:enabled").waitFor();
   };
-  const picker = p => p.getByRole("dialog", { name: "Files and versions" });
+  const picker = p => p.getByRole("dialog", { name: /^(New comparison|Change files)$/ });
   const btn = (p, name) => p.getByRole("button", { name, exact: true });
   const pressed = (p, name) => btn(p, name).getAttribute("aria-pressed");
   const rows = p => p.getByRole("group", { name: "Detected changes" }).locator("[data-review-change]");
   const chosen = p => rows(p).and(p.locator("[aria-pressed=true]"));
   const choose = async (p, files) => {
-    await p.locator(".studio-files-trigger").waitFor();
+    await p.locator(".studio-new-btn").waitFor();
     await p.waitForTimeout(300); // an address can open the window itself
-    if (!await picker(p).isVisible()) await p.locator(".studio-files-trigger").click();
+    if (!await picker(p).isVisible()) await p.locator(".studio-new-btn").click();
     for (const [i, file] of files.entries()) {
       if (i > 1 && await picker(p).locator("input[type=file]").count() <= i) await btn(picker(p), "Add version").click();
       await picker(p).locator("input[type=file]").nth(i).setInputFiles(file);
@@ -98,7 +98,8 @@ export async function checkReviewEntry() {
       assert.ok(new URL(p.url()).pathname.endsWith("/studio/"));
     };
     const pick = async index => {
-      await p.locator(".studio-files-trigger").click();
+      await p.locator(".studio-open-trigger").click();
+      await p.getByRole("menuitem", { name: /^(Change files|Choose another file)/ }).click();
       await picker(p).locator("#studio-pr-file").selectOption(String(index));
     };
     const closePicker = () => picker(p).waitFor({ state: "hidden" });
@@ -235,8 +236,8 @@ export async function checkReviewEntry() {
       await picker(p).getByText("Choose the files of this link").waitFor();
       for (const [i, file] of parts.slice(0, 2).entries()) await picker(p).locator("input[type=file]").nth(i).setInputFiles(file);
       await picker(p).locator(".studio-comparison-settings summary").click();
-      assert.equal(await picker(p).getByLabel("Base file units").inputValue(), "cm");
-      assert.equal(await picker(p).getByLabel("v1 file units").inputValue(), "mm");
+      assert.equal(await picker(p).getByLabel("Before file units").inputValue(), "cm");
+      assert.equal(await picker(p).getByLabel("After file units").inputValue(), "mm");
       assert.equal(await picker(p).getByLabel("Surface threshold (mm)").inputValue(), "0.2");
       await compare(p, []);
       await p.waitForTimeout(1000);
@@ -252,7 +253,7 @@ export async function checkReviewEntry() {
       await picker(p).getByText("Choose the files of this link").waitFor();
       for (const [i, file] of files.entries()) await picker(p).locator("input[type=file]").nth(i).setInputFiles(file);
       await picker(p).locator(".studio-comparison-settings summary").click();
-      const labels = ["Base", "v1"].map(name => picker(p).getByLabel(name + " file units (if unspecified)"));
+      const labels = ["Before", "After"].map(name => picker(p).getByLabel(name + " file units (if unspecified)"));
       assert.deepEqual(await Promise.all(labels.map(label => label.inputValue())), units.split(","));
       await compare(p, []);
       await drawing(p).waitFor();

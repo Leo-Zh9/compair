@@ -198,7 +198,7 @@ try {
   live.on("pageerror", error => errors.push(error.message));
   await live.addInitScript(() => localStorage.setItem("compair:prefs:v1", JSON.stringify({ theme: "dark" })));
   await live.goto(root + "compare/?files=1");
-  const picker = live.getByRole("dialog", { name: "Files and versions" });
+  const picker = live.getByRole("dialog", { name: /^(New comparison|Change files)$/ });
   await picker.waitFor();
   assert.equal(live.url(), root + "studio/?files=1", "the earlier address leads to Studio");
   assert.equal(await live.locator("h1").count(), 0);
