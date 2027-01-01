@@ -2,7 +2,7 @@ import { DocsShell } from "./DocsShell";
 import { pageMetadata } from "@/lib/discovery";
 import { asset } from "@/lib/paths";
 import { DEFAULT_SAMPLE, DOCS_URL, SOURCE_URL } from "@/lib/site";
-import { betaLine, browserFormats, formatLabel } from "@/formats/registry";
+import { browserFormats } from "@/formats/registry";
 import "../home.css";
 import "./docs.css";
 
@@ -18,14 +18,14 @@ const sections = [
 ] as const;
 
 const families = [
-  { label: "CAD exports", formats: browserFormats.filter(f => f.group === "cad"), note: "Part, placement, shape and quantity changes. Names and assemblies depend on the export." },
-  { label: "3D meshes", formats: browserFormats.filter(f => f.group === "mesh"), note: "Static surfaces and placements. Use self-contained files. Textures, alternative poses and some slicer or format-specific features are not compared." },
-  { label: "Robot descriptions", formats: browserFormats.filter(f => f.family === "robot"), note: "Links, joints and properties. Expand Xacro and the includes of SDF and MuJoCo files first; external mesh contents are not read." },
-  { label: "2D drawings", formats: browserFormats.filter(f => f.family === "drawing"), note: "Model space of ASCII DXF and AutoCAD DWG, the outlines of SVG and LightBurn files for laser cutting, and single layers of circuit boards. Text and images are not visualized; limitations are reported. 3D solids in a DWG are not read. Cut settings are not compared." },
-  { label: "Circuit boards", formats: browserFormats.filter(f => f.family.endsWith("board")), note: "Boards from KiCad 5 or Eagle 6, or later. Moved and edited footprints, tracks, vias, zones and the outline. Copper fills are not compared; the report says when they differ." },
-  { label: "Schematics", formats: browserFormats.filter(f => f.family.endsWith("schematic")), note: "Schematics from KiCad 6 or Eagle 6, or later. Symbols, fields, labels, wires, and the pins that are connected. In KiCad each sheet is a file of its own, and other sheets are not opened. An Eagle file has all its sheets." },
-  { label: "Chip layouts", formats: browserFormats.filter(f => f.family === "layout"), note: "Shapes, texts and placed cells, for each cell and layer. Attributes are not compared; the report says when they differ. Save OASIS as GDSII first." },
-];
+  ["CAD exports", browserFormats.filter(f => f.group === "cad")],
+  ["3D meshes", browserFormats.filter(f => f.group === "mesh")],
+  ["Robot descriptions", browserFormats.filter(f => f.family === "robot")],
+  ["2D drawings", browserFormats.filter(f => f.family === "drawing")],
+  ["Circuit boards", browserFormats.filter(f => f.family.endsWith("board"))],
+  ["Schematics", browserFormats.filter(f => f.family.endsWith("schematic"))],
+  ["Chip layouts", browserFormats.filter(f => f.family === "layout")],
+] as const;
 
 export default function DocsPage() {
   return (
@@ -55,16 +55,20 @@ export default function DocsPage() {
           </section>
           <section id="formats" aria-labelledby="formats-title">
             <h2 id="formats-title">Supported formats</h2>
-            <p>Compare models with models, robots with robots and drawings with drawings. Export self-contained files and unpack archives first.</p>
-            <dl className="docs-formats">
-              {families.map(({ label, formats, note }) => (
-                <div key={label}>
-                  <dt>{label}</dt>
-                  <dd><div className="docs-extensions">{formats.map(formatLabel).join(" · ")}</div><p>{note}</p></dd>
-                </div>
-              ))}
-            </dl>
-            <p>{betaLine}</p>
+            <p>Compare models with models, robots with robots and drawings with drawings. Export self-contained files and unpack archives first. <span className="docs-beta">Beta</span> types are still being tested, so check important results another way.</p>
+            {families.map(([label, formats]) => (
+              <div className="docs-formats" key={label}>
+                <h3>{label}</h3>
+                <dl>
+                  {formats.map(({ name, extensions, beta, about }) => (
+                    <div key={name}>
+                      <dt>{name}{beta && <> <span className="docs-beta">Beta</span></>}<code>{extensions.map(extension => "." + extension).join(" ")}</code></dt>
+                      <dd>{about}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </div>
+            ))}
             <p><a href={DOCS_URL + "formats.md"}>Full format limits and supported entities</a></p>
           </section>
           <section id="accuracy" aria-labelledby="accuracy-title">

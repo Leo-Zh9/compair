@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { betaLine, browserFormats, extensions, formatLabel } from "../src/formats/registry.ts";
+import { browserFormats, extensions, formatLabel } from "../src/formats/registry.ts";
 import { defaults, kind } from "../src/formats/settings.ts";
 import { pairError } from "../src/lib/filePair.ts";
 
@@ -21,7 +21,7 @@ test("format registry names all accepted suffixes once, preserving picker order"
   assert.equal(new Set(extensions).size, all.length);
   assert.match(labels, /SVG \(\.svg\) LightBurn Beta \(/);
   assert.match(labels, /Rhino Beta \(\.3dm\)/);
-  assert.equal(betaLine, "Beta, still being tested: Rhino, IFC, AutoCAD DWG, LightBurn.");
+  assert.deepEqual(browserFormats.filter(({ beta }) => beta).map(({ name }) => name), ["Rhino", "IFC", "AutoCAD DWG", "LightBurn"]);
   assert.match(labels, /IFC Beta \(\.ifc\)/);
 });
 

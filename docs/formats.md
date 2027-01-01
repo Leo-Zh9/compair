@@ -4,6 +4,8 @@ Open [Compare files](https://compair-cad.vercel.app/studio/?files=1) and choose 
 
 ## Choose the comparison
 
+**Beta** types are still being tested, often because the format is closed or hard to read. Check important results from them another way.
+
 | Input | What reviewers see | Boundaries |
 | --- | --- | --- |
 | STEP or STP | Assembly, placement, shape and quantity changes | The GitHub Action uses the exact STEP pipeline for STEP pairs. Browser comparisons use meshes. |
@@ -12,21 +14,22 @@ Open [Compare files](https://compair-cad.vercel.app/studio/?files=1) and choose 
 | STL, OBJ or PLY | Surface changes across two revisions or different formats | Check units and coordinate axes. Comparing an assembly to one STL or PLY combines the surfaces and drops the parts list. An ASCII STL is read with all its bodies, or refused when it is cut off or a facet cannot be read. Both can be in UTF-8, or in UTF-16 with its mark at the start. Loose lines, points and curves in an OBJ are not measured: the report counts them and says when they differ. Here and for other geometry that is not measured, places within 0.001 mm, or a little more far from the origin, count as equal. OBJ free-form surfaces are refused. A PLY needs faces: point clouds and triangle strips are refused, and colors are not compared. |
 | 3MF | Build items, nested components, transforms and units | Projects from Bambu Studio, OrcaSlicer and PrusaSlicer open too. All plates are compared together, each part where it stands. Build items disabled for printing are counted separately and excluded from the view and printed quantities. In such projects, negative parts, modifiers and volumes for supports are no bodies. They are left out of the view and the list of changes, and the report says how many there are and how many differ. Slicer settings are not compared. Beam lattices are not measured: the report counts their elements and says when they differ. A file that needs another extension than the one for models in several files is refused. |
 | GLB, glTF or COLLADA DAE | Static meshes and node transforms | A DAE with a Z up axis keeps the coordinates that it is written in beside a file that is written Z-up too: STL, 3MF, IFC, STEP, IGES, BREP or another such DAE. Beside any other file it is stood upright, with Y up as in glTF. Each glTF node with a mesh is one part, whatever its materials. Lines and points are not measured: the report counts them and says when they differ. For a multi-scene glTF or GLB, only the default scene is compared and the report marks coverage as partial. Embed buffers. A model with bones or animations is compared at rest, where its nodes stand in the file, and the report says so. More than four bones for one corner are refused. Textures and materials of a glTF are left out of the comparison of shapes, and the result says on how many parts they differ or could not be compared. An image in a separate file is not opened. Quantized and meshopt files are read, up to 100 MB when unpacked. Draco files are refused. For glTF 2.0 and GLB, triangle meshes with morph targets are compared at their stored initial pose, also with bones and with sparse accessors. Node weights override mesh weights; alternative poses, inactive target shapes and morph animations are not evaluated. Only positions are compared, so normal and tangent targets move nothing. Color targets and other primitive modes are refused in a mesh with morph targets, and so are sparse accessors over interleaved data in any glTF. DAE morph targets are refused. A glTF with an extension that can change the shape, place or visibility of parts is refused, also when the extension is optional, and so is one with an unknown extension. A DAE needs triangles or polylists. When it has textures, its colors and textures are not compared, and the report says so. Strips, fans and `polygons` elements with more than one polygon are refused. |
-| Rhino 3DMIFC (Beta) | Objects, layers, block instances, shape, placement and display colors | Surfaces, solids and extrusions are compared by the meshes that Rhino saved with them of a building model with their storey, type, shape, placement, display color and properties | The route for Revit, ArchiCAD and other building programs. See [RhinoIFC files](#rhino-files#ifc-files). |
+| Rhino 3DM (Beta) | Objects, layers, block instances, shape, placement and display colors | Surfaces, solids and extrusions are compared by the meshes that Rhino saved with them. See [Rhino files](#rhino-files). |
+| IFC (Beta) | Objects of a building model with their storey, type, shape, placement, display color and properties | The route for Revit, ArchiCAD and other building programs. See [IFC files](#ifc-files). |
 | URDF or expanded Xacro | Changes to links, joints, limits, axes, mass, inertia, visual and collision declarations | External mesh paths and scales are compared. Use a separate mesh comparison for their contents. Default values and the order of visual and collision elements do not count as changes, and neither does rounding: lengths and angles that differ by up to 0.0000005 m or rad are equal, and other numbers, such as masses and mesh scales, by up to a billionth of their value. A joint with a new name between the same two links is listed as renamed. |
 | Gazebo SDF | The same as for URDF, and poses, frames, nested models and the second axis of a joint | SDFormat 1.3 to 1.12, with one model or one world. A pose is compared in the frame that it is written in, so only the element that was edited is listed. The same pose in another frame, in degrees or as a quaternion is no change, up to 0.000001. Expand includes first, for example with `gz sdf -p`. A template, a DOCTYPE or a pose that cannot be worked out is refused. Materials, sensors, plugins, lights, contact, physics and world settings are counted, and the report says when they differ. Compare an SDF only with an SDF. |
 | MuJoCo MJCF (.xml) | Bodies, joints, limits, axes, mass, inertia, geoms, sites, and the paths and scales of meshes | Values from default classes are worked out first, so moving a value into a class is no change. The same pose as another kind of angle, as a quaternion or as two end points is no change, up to 0.000002. A geom that collides with nothing is listed as visual, a colliding one in a group from 3 as collision, and any other as geom. Without names, bodies and joints are paired by what they hold and by their order. Planes, meshes and height fields are compared, but not drawn. Actuators, sensors, tendons, contact, colors, cameras, lights, flexible, composite and replicated bodies, plugins and all settings are counted, and the report says when they differ. Expand includes first. A template, a DOCTYPE, global coordinates or a scaled frame is refused, and so is an XML file that is neither a MuJoCo model nor a URDF. Compare a MuJoCo model only with a MuJoCo model. |
 | ASCII DXF | Layer, coordinates, thickness and sizes for lines, circles, arcs, ellipses, splines and lightweight polylines | Model space only. Texts, dimensions, leaders and filled areas are left out and counted. Blocks are compared by the geometry that they place. Other entities, including viewports in model space or a block, are refused. |
+| AutoCAD DWG (Beta) | The same as DXF | Saved in the format of AutoCAD 2000, 2004, 2007, 2010, 2013 or 2018, up to 20 MB. 3D solids are refused. See [AutoCAD DWG](#autocad-dwg). |
 | SVG | Layer, color, coordinates and sizes of paths, rectangles, circles, ellipses, lines, polylines and polygons | For laser cutting. Transforms, `viewBox`, `use` and `symbol` are applied. Texts and images are left out and counted. Clips, masks and filters are not applied, only counted. |
 | LightBurn LBRN2 or LBRN (Beta) | Cut layer, coordinates and sizes of rectangles, ellipses, paths and groups | Cut settings such as speed and power are not compared. Texts, images and polygons are left out and counted. |
+| Gerber RS-274X, X2 and X3 | Place, shape and size of pads, tracks and areas in one layer of a circuit board | Apertures, macros, arcs, areas, step and repeat, block apertures and polarity are read. Names of nets and parts are not compared. |
+| Excellon DRL or XLN | Place and diameter of holes, and the ends and width of slots | The file has to say its unit, and where the decimal point is. Tool numbers, speeds and plating are not compared. |
 | KiCad board (`.kicad_pcb`) | Footprints with reference, value, library, place, turn and side, their pads and graphics, tracks, vias, zones, graphics, texts, the board outline and board settings | KiCad 5 and later. Copper fills, teardrops, dimensions, groups, tables, pictures, embedded files, net classes, plot settings, hidden texts and schematic links are left out and counted. See [KiCad boards](#kicad-boards). |
-| AutoCAD DWG (Beta) | The same as DXF | Saved in the format of AutoCAD 2000, 2004, 2007, 2010, 2013 or 2018, up to 20 MB. 3D solids are refused. See [AutoCAD DWG](#autocad-dwg). |
 | KiCad schematic (`.kicad_sch`) | Symbols with reference, value, footprint and other fields, place, turn and unit, library symbols, labels, sheets and their pins, wires, buses, junctions, graphics and texts, and which pins are connected on the sheet | KiCad 6 and later. One sheet at a time: other sheets are listed by name and file, and not opened. Pictures, tables, groups, rule areas and embedded files are left out and counted. See [KiCad schematics](#kicad-schematics). |
 | Eagle board (`.brd`) | Parts with value, package, place, turn, side and attributes, their pads and graphics, tracks, vias, polygons, graphics, texts, the board outline, net classes and design rules | Eagle 6 and later, and Fusion. Airwires, dimensions, unused packages, approved errors, autorouter and view settings are left out and counted. See [Eagle boards and schematics](#eagle-boards-and-schematics). |
 | Eagle schematic (`.sch`) | Symbols with value, device, package, attributes, place and turn, library symbols, labels, modules, wires, buses, junctions, graphics and texts on all sheets, and which pins are on each net | Eagle 6 and later, and Fusion. Dimensions, library packages, unused devices, approved errors and view settings are left out and counted. See [Eagle boards and schematics](#eagle-boards-and-schematics). |
 | GDSII (`.gds`, `.gdsii`, `.gds2`) | Shapes, paths, texts and placed cells, for each cell and layer | Attributes, element flags, node records, library settings and dates are not compared. OASIS and packed files are refused. See [Chip layouts](#chip-layouts). |
-| Gerber RS-274X, X2 and X3 | Place, shape and size of pads, tracks and areas in one layer of a circuit board | Apertures, macros, arcs, areas, step and repeat, block apertures and polarity are read. Names of nets and parts are not compared. |
-| Excellon DRL or XLN | Place and diameter of holes, and the ends and width of slots | The file has to say its unit, and where the decimal point is. Tool numbers, speeds and plating are not compared. |
 
 Compare two files from the same family. A STEP plate and an STL print can be compared directly. Drawings pair with drawings, boards with boards, schematics with schematics, chip layouts with chip layouts and robots with robots. Local 3D comparisons allow up to 5,000 parts and four million triangles per revision. The browser checks both limits after import. The nodes of a DAE or glTF, with all copies, and the groups of an OBJ are counted before that, and more than 50,000 are refused. Public GitHub previews and ordinary local files are limited to 100 MB each. A local binary STL can reach 200,000,084 bytes (four million 50-byte triangles plus the header). The models in a 3MF must also fit within 200 MB after decompression.
 
@@ -90,6 +93,25 @@ Letters are read as UTF-8, or else in the code page that the drawing names. Heig
 
 A program that writes fewer decimals moves every corner by up to half of the last one. When rounding the longer numbers gives exactly the shorter ones, this is said in one sentence with the number of shapes and the largest distance, and these shapes are not listed. A rounded angle or bulge can take a long arc much further. So a shape with any point more than 0.005 mm away stays in the list. Every other number is an edit and is listed. This holds for three or more decimals of a millimeter, or four of an inch, and when at least eight different numbers were rounded. In a drawing in micrometers the limits are a thousandth, so there a rounding that moves a shape by more than 0.0001 mm is listed. When the new file has more decimals, at least half of the drawing has to differ in this way, and not as if it was moved, turned or stretched. Otherwise the shapes are listed one by one. Numbers that were cut off instead of rounded are listed too.
 
+### AutoCAD DWG
+
+DWG is in beta and still being tested. Its format has no public specification. A library, [dwgdxf](https://github.com/ducflair/dwgdxf), turns the file into DXF on your device, and the drawing is then compared as described above. Units, blocks, texts, layouts and limits are the same. The library is loaded only for a DWG.
+
+AutoCAD 2018 and later save in the 2018 format, which is read, and so are the formats of 2000 to 2013. Older drawings, such as R14, are refused. Save them in a newer format.
+
+A DWG can be compared with a DXF, or with a DWG of another version. Each writes texts, dimensions and filled areas in its own way, so these are then only counted, not compared.
+
+These are refused with a message, not left out:
+
+- 3D solids. Export them as STEP. Regions, meshes, images, multileaders, construction lines, blocks from another file and objects of other programs are refused as in a DXF.
+- A drawing that can hold objects of AutoCAD Architecture or Civil 3D, because the library can leave them out without saying so.
+- A file with a password, or in which the library finds a part that it cannot read.
+- A spline that is stored as points with a fit tolerance, as a closed loop without tangents, or with tangents of another length than 1, and a ring with uneven knots. The library draws these in another way than AutoCAD. A DXF from AutoCAD has their exact course.
+
+Damage inside a DWG of AutoCAD 2000 is not always noticed, because that format has fewer checksums.
+
+To have the Action run on pull requests that only change a DWG, add `- "**/*.[dD][wW][gG]"` to the `paths` of the workflow.
+
 ### Laser cutting files
 
 SVG and LightBurn files are compared like other drawings. Equal outlines match, whatever commands, first corner or direction they are written with. Each outline of a path is a shape of its own. One made only of lines and circular arcs is listed by its corners, and one with a Bézier curve or a part of an ellipse as a curve. A circle that is drawn with Bézier curves is only nearly round, so it is a curve as well. Line widths, dashes, opacity and fill rules are not compared.
@@ -131,25 +153,6 @@ Saving a file again in another order, with other ids or other net numbers is no 
 Copper fills, teardrops, dimensions, groups, tables, text boxes, pictures, embedded files, net classes, plot settings, hidden texts and links to the schematic are left out. The report says how many there are and how many differ. Copper fills usually differ after any edit, because KiCad computes them again. The outline and settings of each zone are compared.
 
 When the whole board moved on the sheet, this is said once, and edits are measured apart from it. The view shows tracks as lines of one width and texts as small crosses.
-
-### AutoCAD DWG
-
-DWG is in beta and still being tested. Its format has no public specification. A library, [dwgdxf](https://github.com/ducflair/dwgdxf), turns the file into DXF on your device, and the drawing is then compared as described above. Units, blocks, texts, layouts and limits are the same. The library is loaded only for a DWG.
-
-AutoCAD 2018 and later save in the 2018 format, which is read, and so are the formats of 2000 to 2013. Older drawings, such as R14, are refused. Save them in a newer format.
-
-A DWG can be compared with a DXF, or with a DWG of another version. Each writes texts, dimensions and filled areas in its own way, so these are then only counted, not compared.
-
-These are refused with a message, not left out:
-
-- 3D solids. Export them as STEP. Regions, meshes, images, multileaders, construction lines, blocks from another file and objects of other programs are refused as in a DXF.
-- A drawing that can hold objects of AutoCAD Architecture or Civil 3D, because the library can leave them out without saying so.
-- A file with a password, or in which the library finds a part that it cannot read.
-- A spline that is stored as points with a fit tolerance, as a closed loop without tangents, or with tangents of another length than 1, and a ring with uneven knots. The library draws these in another way than AutoCAD. A DXF from AutoCAD has their exact course.
-
-Damage inside a DWG of AutoCAD 2000 is not always noticed, because that format has fewer checksums.
-
-To have the Action run on pull requests that only change a DWG, add `- "**/*.[dD][wW][gG]"` to the `paths` of the workflow.
 
 ## KiCad schematics
 

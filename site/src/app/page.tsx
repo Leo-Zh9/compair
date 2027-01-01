@@ -147,7 +147,7 @@ export default function Home() {
             <HeroLight />
             <div className="pitch-copy">
               <h1>Review changes<br />in 3D files.</h1>
-              <p>Compare CAD and mesh revisions locally in your browser or on GitHub.</p>
+              <p>Compare 3D models, drawings and circuit boards locally in your browser or on GitHub.</p>
               <div className="pitch-links">
                 <a className="home-btn home-btn-primary" href={studio + "?files=1"}>
                   Compare files <Arrow />

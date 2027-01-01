@@ -1,4 +1,4 @@
-import { formatForExtension } from "../formats/registry.ts";
+import { browserFormats, formatForExtension } from "../formats/registry.ts";
 import { extensions, kind } from "../formats/settings.ts";
 
 const any = (format: RegExp) => (formats: string[]) => formats.some((x) => format.test(x));
@@ -6,6 +6,8 @@ const any = (format: RegExp) => (formats: string[]) => formats.some((x) => forma
 const same = (ext: string) => formatForExtension(ext === "xacro" ? "urdf" : ext)?.name ?? ext;
 
 const LIMITS: [(formats: string[]) => boolean, string][] = [
+  [(formats) => formats.some((x) => formatForExtension(x)?.beta),
+    "Beta types are still being tested: " + browserFormats.filter(({ beta }) => beta).map(({ name }) => name).join(", ") + ". Check important results another way."],
   [any(/^(ste?p|ige?s|brep|fcstd)$/),
     "STEP, IGES, BREP and FreeCAD files are converted to meshes. Export native CAD as STEP to retain assembly structure. Feature history and constraints are excluded."],
   [any(/^fcstd$/),
