@@ -42,7 +42,7 @@ services/api/bin/compair analyze -exhaustive assembly.step
 | Command | What it does |
 | --- | --- |
 | `make test` | Go and Python checks |
-| `make samples` | Rebuild the samples of the site |
+| `make samples` | Rebuild the earlier samples with the exact STEP engine. For those in the menu see the [site guide](../site/README.md) |
 | `make datasets` | Fetch the public revision pairs |
 | `make fixtures` | Rebuild the controlled cases, needs FreeCAD |
 | `make workloads` | Build the benchmark assemblies, needs FreeCAD |

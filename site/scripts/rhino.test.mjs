@@ -90,6 +90,23 @@ test("a surface without a mesh is counted, or the file is refused", async () => 
   assert.deepEqual(kinds(await diff(fresh(box(0), box(50)), fresh(box(0), box(50, 10, 0)))), []);
 });
 
+test("a solid that is broken inside is not called unchanged", async () => {
+  const whole = boxes(box(0)), first = (bytes) => [...(r.File3dm.fromByteArray(bytes)?.objects ?? [])][0]?.geometry;
+  const sum = first(whole).dataCRC(0), view = new DataView(whole.buffer, whole.byteOffset);
+  let at = 32, broken;
+  while (view.getUint32(at, true) !== 0x10000013) at += 12 + Number(view.getBigInt64(at + 4, true));
+  for (at += 60; !broken && at < whole.length; at++) {
+    const bytes = whole.slice();
+    bytes[at] ^= 1;
+    const brep = first(bytes);
+    if (brep && !brep.isValid && brep.dataCRC(0) === sum) broken = bytes;
+  }
+  const report = await diff(whole, broken);
+  assert.deepEqual(kinds(report), []);
+  assert.match(said(report), /The surface data of 1 object differs/);
+  assert.equal(said(await diff(broken, broken)), "");
+});
+
 test("what is hidden or has no surface is said", async () => {
   const make = (mode, to) => file((f) => {
     f.objects.add(box(0), attributes({ objectId: ids[0], mode }));
@@ -122,8 +139,15 @@ test("old, cut off and other files", async () => {
   let table = 32;
   while (view.getUint32(table, true) !== 0x10000015) table += 12 + Number(view.getBigInt64(table + 4, true));
   long[table + 23] = 0x53;
+  // The class in the first object says it is longer than the object.
+  const inner = whole.slice(), inside = new DataView(inner.buffer, inner.byteOffset);
+  let object = 32;
+  while (inside.getUint32(object, true) !== 0x10000013) object += 12 + Number(inside.getBigInt64(object + 4, true));
+  object += 12;
+  while (inside.getUint32(object, true) !== 0x27ffa) object++;
+  inner[object + 11] = 0x55;
   const unread = { rhino: async () => ({ File3dm: { fromByteArray: () => assert.fail("openNURBS reads it") } }) };
-  await assert.rejects(model({ name: "a.3dm", bytes: long }, "mm", unread), /not a Rhino file, or it is incomplete/);
+  for (const bytes of [long, inner]) await assert.rejects(model({ name: "a.3dm", bytes }, "mm", unread), /not a Rhino file, or it is incomplete/);
   for (const bytes of [whole.slice(0, -1), whole.slice(0, whole.length / 2), new TextEncoder().encode("3dm 2 1\ncone.png")]) await assert.rejects(read(bytes), /not a Rhino file, or it is incomplete/);
   const { warning } = await read(file((f) => { f.settings.modelUnitSystem = r.UnitSystem.None; f.objects.add(box(0), null); }));
   assert.match(warning, /read in millimeters/);

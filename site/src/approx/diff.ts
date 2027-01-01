@@ -300,12 +300,27 @@ function together(a: Part, b: Part, bodies: number[], pose: Pose, shift: number[
   return moved > 1 && astray <= 1 && (moved - astray >= 2 || (moved === 2 && astray === 1 && astrayCloser));
 }
 
+// Whether more than half of the corners of two small sheets are where they were, and the pose brings no more of them to
+// one of the other sheet. Then a corner was edited: a turn that fits well would say that the whole sheet went.
+function pinned(a: Part, b: Part, pose: Pose, shift: number[]) {
+  // The corners of a round body can land on each other in a true turn, and with few triangles the count is quick.
+  if ([a, b].some(({ d, index }) => d.vol !== undefined || index.length > 48)) return false;
+  const near = 1e-3 + 1e-5 * Math.max(a.d.size, b.d.size);
+  const listed = ({ positions: p, index }: Part) =>
+    [...new Map(Array.from(index, (i) => [p[3 * i], p[3 * i + 1], p[3 * i + 2]]).map((at) => [at.join(), at])).values()];
+  const old = listed(a), now = listed(b), half = Math.max(old.length, now.length) / 2;
+  const count = (where: (at: number[]) => number[]) => old.filter((at) => now.some((other) => dist(where(at), other, [0, 0, 0]) <= near)).length;
+  const stayed = count((at) => at.map((v, i) => v + shift[i]));
+  return stayed > half && count((at) => apply(pose, at)) <= stayed;
+}
+
 // Whether a part can have moved to this place as a whole. When one of several bodies moved, a slight turn
 // takes that one along and hardly moves the others, and it hides in round bodies. A half turn can swap two
 // equal ones. But then other bodies still are where they were. It is sure when several bodies went along.
 function carried(a: Part, b: Part, pose: Pose, shift: number[]): false | "maybe" | "sure" {
   const box = corners(a), size = dist(box.slice(0, 3), box.slice(3), [0, 0, 0]), slight = angleOf(pose) <= 10 * TURN + 1e-6;
   if (angleOf(pose) * size <= DEFAULT_TOL.posMM) return "maybe";
+  if (pinned(a, b, pose, shift)) return false;
   const bodies = bodiesOf(a), one = bodies.every((body) => body === bodies[0]);
   const own = shift.some(Boolean) ? null : ownTriangles(a, b)[0]; // the triangles that are not where they were
   if (own && slight && own.length < 0.95 * bodies.length) return false;

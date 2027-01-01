@@ -933,7 +933,7 @@ async function drawings() {
 
       for (const [mode, panes] of [["Standard", 1], ["Overlay", 1], ["Side by side", 2]]) {
         await btn(mode).click();
-        await p.waitForFunction((n) => document.querySelectorAll(".studio-drawing canvas").length === n, panes);
+        await p.waitForFunction((n) => document.querySelectorAll(".studio-drawing canvas[style*=width]").length === n, panes); // it gets its size a moment later
         for (let i = 0; i < panes; i++) {
           const { left, right, line, place } = await drawn(canvas.nth(i));
           near(right - left, place.width / 1.06, 4);
@@ -3632,7 +3632,8 @@ async function studioTooltips() {
       await names.nth(i).scrollIntoViewIfNeeded();
       await rest();
       await names.nth(i).hover();
-      await p.waitForTimeout(700);
+      if (shown) await tip.waitFor();
+      else await p.waitForTimeout(700);
       assert.equal(await tip.isVisible(), shown, `${await names.nth(i).textContent()}: ${shown ? "cut off" : "in full"}`);
     }
     await rest();
@@ -3678,8 +3679,11 @@ async function studioPanelResize() {
         await send("move", x + by / 2);
         await send("move", x + by);
         await send("up", x + by);
-        // It glides to where it was let go.
-        await p.waitForFunction(() => !document.querySelector("[data-panel-settling]"));
+        // It glides to where it was let go, and is drawn again with its new width.
+        await p.waitForFunction(() => {
+          const shown = document.querySelector(".studio-panel"), edge = document.querySelector(".studio-panel-resizer");
+          return !document.querySelector("[data-panel-settling]") && (!shown || +edge.ariaValueNow === shown.offsetWidth);
+        });
         return await panel.count() ? size() : 0;
       };
       await p.goto(root + "studio/?sample=jubilee-groovemount");
@@ -3699,7 +3703,8 @@ async function studioPanelResize() {
       assert.equal(await size(), 360, "the tab brings the inspector back at its smallest width");
       await p.waitForFunction(() => !document.querySelector("[data-panel-settling]"));
       assert.equal(await drag(100), 0);
-      assert.equal(await drag(-60), 360, "the tab can be dragged back too");
+      await drag(-60);
+      assert.equal(await size(), 360, "the tab can be dragged back too");
       if (!touch) {
         const edge = p.getByRole("separator", { name: "Resize inspector" });
         await edge.press("ArrowLeft");
@@ -4895,7 +4900,8 @@ async function studioChangeGroups() {
     const phone = await browser.newPage({ viewport: { width: 360, height: 780 }, hasTouch: true, isMobile: true, reducedMotion: "reduce" });
     phone.setDefaultTimeout(30000);
     await phone.goto(root + "studio/?sample=gantry-review");
-    await phone.locator(".studio-stage canvas").waitFor();
+    await ready(phone);
+    await still(phone); // before that, a drag moves nothing
     assert.equal(await phone.getByRole("button", { name: "Pan", exact: true }).count(), 0);
     const touch = await phone.context().newCDPSession(phone);
     const drag = async (...fingers) => {

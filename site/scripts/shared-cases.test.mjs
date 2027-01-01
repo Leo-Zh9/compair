@@ -330,3 +330,12 @@ for (const type of extensions) test(`.${type} passes the shared cases`, async ()
   await refuses("a web page", page, clear);
   await refuses("a file of another type", type === "obj" ? step([pin]) : obj([pin]), clear);
 });
+
+test("an IGES file in inches has the same size as one in millimeters", async () => {
+  const inches = (part) => ({ ...part, at: part.at.map((x) => x / 25.4), size: part.size.map((x) => x / 25.4) });
+  const text = iges([plate, pin].map(inches)), changed = text.replace("1.,2,2HMM", "1.,1,2HIN");
+  assert.notEqual(changed, text);
+  const list = async (...pair) => (await compare(...pair.map((data) => ({ name: "part.iges", bytes: strToU8(data) })), reader)).report.changes.map(listed);
+  assert.deepEqual(await list(iges([plate, pin]), changed), []);
+  assert.ok((await list(iges([plate, pin]), text)).length, "the unit is read from the file");
+});
