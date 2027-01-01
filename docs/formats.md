@@ -32,13 +32,13 @@ Compare two files of the same kind. 3D models of different formats can be compar
 - A file can have up to 100 MB. A binary STL on your device can have up to four million triangles, about 200 MB. A DWG can have up to 20 MB, and the models in a 3MF up to 200 MB when unpacked.
 - A 3D model can have up to 5,000 parts and four million triangles.
 - The CAD kernel can use 2 GB of memory in the browser. A large assembly can reach that first. Then export the same part of it from both versions, with the same origin and units.
-- A comparison stops when it makes no progress for two minutes, or for one minute when no CAD file is in it. It stops after two minutes in all, or after six for CAD files. CAD files above 40 MB get more time.
+- With a CAD file, a comparison stops after six minutes, or after two without progress. Without one, it stops after two minutes, or after one without progress. CAD files of more than 40 MB together get more time.
 
 For STEP, IGES, BREP and FreeCAD you can set how finely the browser draws curved faces: Ultra (0.01 mm), High (0.02 mm), Standard (0.1 mm) or Coarse (0.25 mm). Auto, the default, picks one by the size of the files and the free memory. `review.mjs` and the Action use Standard.
 
 ## Damaged files
 
-A file that is cut off or damaged is refused when its content shows it. Otherwise the missing parts would seem to be removed. When a STEP file only lacks other data, such as a color, the files are compared and the report says that one is damaged. Not every cut can be seen, for example one between two faces of an OBJ.
+A file that is visibly cut off or damaged is refused, because its missing parts would look removed. When a STEP file only lacks other data, such as a color, the files are compared and the report says that one is damaged. Not every cut can be seen, for example one between two faces of an OBJ.
 
 ## Read the result
 
@@ -47,9 +47,9 @@ Orange marks where sampled surfaces differ by more than the threshold, 0.15 mm b
 - **Smaller differences** are not listed, but the result says how large they are. Very small ones are left out as rounding: 0.001 mm at 100 mm, 0.01 mm at 1 m and 0.1 mm at 10 m from the origin.
 - **Small holes.** Points are about 1 mm apart, so a hole of about 2 mm or smaller can be missed. When the parts have more than about 0.7 m² of surface, the points can be further apart. The report then says how large a hole could be missed.
 - **Curved faces.** A mesh cuts a curve into flat facets, and an export with other settings has other facets. When that could explain a difference, the result says so. When a small edit could hide between coarse facets, the part is listed as **Shape inconclusive**. Export both versions with the same settings.
-- **Not known.** For a curved face of a STEP, IGES or BREP file, the result can say that it is not known whether the difference is above the threshold (`cad_threshold_unverified`). The coverage is then inconclusive. Choose a finer precision or use `compair diff` or the GitHub Action, which check STEP files exactly.
+- **Not certain.** On a curved face of a STEP, IGES or BREP file, the browser sometimes cannot tell whether the difference is above the threshold (`cad_threshold_unverified`). The coverage is then inconclusive. Choose a finer precision. For STEP you can also use `compair diff` or the GitHub Action, which check exactly.
 - **Distances.** The largest distance describes the sampled points, not how far a feature moved. The distance of a part that moved is that of its centre of mass. A volume is only shown when both meshes are closed.
-- **Colors.** A part with other colors is listed in STEP, IGES, DAE, 3DM and IFC. Of a reshaped part no color is compared.
+- **Colors.** A part with other colors is listed in STEP, IGES, 3DM, IFC and DAE without textures. Of a reshaped part no color is compared.
 - **Another size.** A hint says when one file is 10, 25.4 or 1,000 times as large, which usually means another unit, and when two parts share almost no surface.
 
 Use the threshold to look for changes. It does not check tolerances.
@@ -89,7 +89,7 @@ Projects from Bambu Studio, OrcaSlicer and PrusaSlicer open too. All plates are 
 Each glTF node with a mesh is one part, whatever its materials. Only the default scene is compared, and the report says so when there are more.
 
 - Put everything in one file. A glTF with a second file is refused, and an image in another file is not opened.
-- A model with bones or animations is compared at rest, and one with morph targets in its first pose. The report says so. More than four bones for one corner are refused, and so are morph targets in a DAE.
+- A model with bones or animations is compared at rest, and one with morph targets in the pose that the file stores. The report says so. More than four bones for one corner are refused, and so are morph targets in a DAE.
 - Textures and materials are not part of the comparison of shapes. The report says on how many parts they differ.
 - Quantized and meshopt files are read, up to 100 MB when unpacked. Draco files are refused, and so is a file with an extension that is unknown or can change shape or place.
 - Lines and points are counted, and the report says when they differ.
@@ -101,7 +101,7 @@ Each glTF node with a mesh is one part, whatever its materials. Only the default
 Choose two robot descriptions, such as [arm-v1.urdf](../site/public/examples/arm-v1.urdf) and [arm-v2.urdf](../site/public/examples/arm-v2.urdf). The preview shows simple shapes and the joints at zero. Meshes are not opened: their paths and scales are compared. Compare the meshes themselves separately.
 
 - **No change:** default values, another order of visual and collision elements, and rounding, such as 0.0000005 m or rad.
-- **Counted only:** materials, sensors, plugins, transmissions, lights, contact, physics and world settings. The report says when they differ.
+- **Counted only:** materials, sensors, plugins, transmissions, lights, contact, physics and world settings. The report says when they differ. Materials in URDF and Xacro are not compared or counted.
 - **URDF and Xacro.** A joint with a new name between the same two links is listed as renamed.
 - **SDF.** SDFormat 1.3 to 1.12, with one model or one world. Poses, frames, nested models and the second axis of a joint are compared too. The same pose in another frame, in degrees or as a quaternion is no change.
 - **MuJoCo.** Values from default classes are worked out first. Geoms, sites, and the paths and scales of meshes are compared too. Planes, meshes and height fields are compared, but not drawn. Actuators, tendons, cameras, flexible, composite and replicated bodies are only counted. Global coordinates and scaled frames are refused.
@@ -127,7 +127,7 @@ A 3DM file is read with openNURBS, the library of the makers of Rhino. It can re
 - **Counted only.** Curves, points, annotations, hatches, lights, clipping planes and objects on a layout are counted, and the report says when they differ. So are blocks that are linked to another file: that file is not opened.
 - **Units.** Lengths are converted from the unit of the file. A file without a unit is read in millimeters, and the report says so. A custom unit is refused.
 
-Display colors are compared. Materials, textures, user text, views and the history of an object are not. A file that is cut off or damaged is refused, also when openNURBS would only skip the objects that it cannot read. Blocks are counted with all their copies, and more than 50,000 objects are refused. On `main`, the GitHub Action reads Rhino files in the same way.
+Display colors are compared. Materials, textures, user text, views and the history of an object are not. A file that is cut off or damaged is refused, also when openNURBS would only skip the objects that it cannot read. Blocks are counted with all their copies, and more than 50,000 objects are refused. On `main`, the GitHub Action reads Rhino files in the same way. Add their extension to the `paths` of the workflow.
 
 ## IFC files
 
@@ -139,7 +139,7 @@ Revit, ArchiCAD, Tekla and most other building programs export it. Export both v
 - **Counted only.** Spaces, grids, annotations, alignments, ports, virtual elements, map references and objects without a shape are counted, and the report says when they differ. So are objects, faces and placements that cannot be read, such as some free-form surfaces and places along an alignment. The coverage is then marked as partial.
 - **Refused.** Compressed files and the XML form, drafts of the IFC standard, files that are cut off or lack data of a shape, files where nothing can be drawn, and files with more than 5,000 drawn objects. Export one storey or one discipline then.
 
-Textures, layers, schedules, costs and classifications are not compared. On `main`, the GitHub Action reads IFC files in the same way.
+Textures, layers, schedules, costs and classifications are not compared. On `main`, the GitHub Action reads IFC files in the same way. Add their extension to the `paths` of the workflow.
 
 ## Command line
 

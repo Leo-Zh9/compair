@@ -8,7 +8,7 @@ Compare two versions of a 3D model, drawing or circuit board in the browser, and
 
 ## In the browser
 
-[Studio](https://compair3d.vercel.app/studio/?files=1) compares a 3D model with up to four later versions, or two drawings, robots, boards or chip layouts. It also opens the files of a public pull request. Check the units for STL, OBJ, PLY and BREP. To look around first, open a sample: Satellite Circuit, RC Race Car, Blade Server or Bionic Hand.
+[Studio](https://compair3d.vercel.app/studio/?files=1) compares a 3D model with up to four later versions, or two drawings, robots, boards or chip layouts. It also opens the files of a public pull request. STL, OBJ, PLY and BREP files do not say their unit, so choose it yourself. To look around first, open a sample: Satellite Circuit, RC Race Car, Blade Server or Bionic Hand.
 
 Files you open are not uploaded. A copied link never holds a file. [What a link holds](https://compair3d.vercel.app/docs/#sharing)
 
@@ -16,7 +16,9 @@ A file can have up to 100 MB, 5,000 parts and four million triangles. [More on l
 
 ## On pull requests
 
-Add this workflow as `.github/workflows/cad-review.yml` in a pull request (no draft, those are skipped). The first comment says how many of your files can be reviewed. After that, a pull request that changes a CAD file gets one comment that lists what changed. Do not make it a required check.
+The check reviews STEP, IGES, BREP, STL, OBJ, 3MF, GLB, glTF, DAE, URDF, expanded Xacro and ASCII DXF files.
+
+Add this workflow as `.github/workflows/cad-review.yml` in a pull request that is not a draft. The first comment says how many of your files can be reviewed. After that, each pull request that changes one of them gets a comment that lists what changed. Do not make it a required check.
 
 <details>
 <summary>Show workflow</summary>
@@ -74,7 +76,12 @@ Add optional settings to the same `with:` block:
           stl-dir: prints
 ```
 
-STL, OBJ, BREP and DXF files without a unit are read as millimetres, unless you set `unit` to `cm`, `m` or `in`. With `stl-dir`, the job summary also lists the STL files in that folder that may belong to a changed STEP part. Pull requests from forks get only the job summary. In a private repository, runs use your Actions minutes. Lower `timeout-minutes` and `time-limit` to cap them. The [review guide](docs/github-review.md) has every setting.
+- **Units.** STL, OBJ, BREP and DXF files without a unit are read as millimetres, unless you set `unit` to `cm`, `m` or `in`.
+- **Prints.** With `stl-dir`, the job summary also lists the STL files in that folder that may belong to a changed STEP part.
+- **Forks.** Pull requests from forks get only the job summary.
+- **Cost.** In a private repository, runs use your Actions minutes. Lower `timeout-minutes` and `time-limit` to cap them.
+
+The [review guide](docs/github-review.md) has every setting.
 
 ## With a coding agent
 
@@ -88,7 +95,7 @@ To compare files instead, ask it to compare them and give it the same link. [AGE
 
 ## Formats
 
-Studio reads all of these. The workflow above reviews only the ones marked in the last column.
+Studio reads all of these. The last column marks the ones that the workflow above reviews.
 
 | Files | What is compared | On pull requests |
 | --- | --- | --- |
@@ -110,11 +117,11 @@ Studio reads all of these. The workflow above reviews only the ones marked in th
 
 **Beta** types are still being tested, so also check important results yourself. Export SolidWorks, Fusion and Onshape designs as STEP. The [format guide](docs/formats.md) lists the limits.
 
-The Action compares STEP pairs with exact geometry checks. Other shapes, and all shapes in the browser, are sampled, which can miss small edits. A result can be inconclusive.
+The Action compares STEP pairs with exact geometry checks. Other shapes, and all shapes in the browser, are sampled, which can miss small edits. A result can be inconclusive. There are [reports on real files](results/real/README.md).
 
 ## Run locally
 
-Install the [`compair` command](docs/integrations/step-cli.md) for exact STEP comparisons in a terminal. It is tested on Linux x86-64 only. There are also [reports on real files](results/real/README.md).
+Install the [`compair` command](docs/integrations/step-cli.md) for exact STEP comparisons in a terminal. It is tested on Linux x86-64 only.
 
 ## Report a problem
 
@@ -126,4 +133,4 @@ The site counts page views and finished comparisons, without file names or conte
 
 ## License
 
-The code is [MIT licensed](LICENSE). Sample CAD data keeps the license of its design, with source and attribution beside each sample. The hand in the picture is [OpenHand](https://github.com/AleksaHeler/OpenHand) by AleksaHeler (MIT). The browser loads occt-import-js and Open CASCADE (LGPL-2.1) as separate, unmodified files, for a DWG also dwgdxf (MIT) with acadrust (MPL-2.0), for Rhino files rhino3dm (MIT), and for IFC files web-ifc (MPL-2.0).
+The code is [MIT licensed](LICENSE). Sample CAD data keeps the license of its design, with source and attribution beside each sample. The hand in the picture is [OpenHand](https://github.com/AleksaHeler/OpenHand) by AleksaHeler (MIT). The browser loads these as separate files: occt-import-js and Open CASCADE (LGPL-2.1, unmodified), dwgdxf (MIT) with acadrust (MPL-2.0) for DWG, rhino3dm (MIT) for Rhino, and web-ifc (MPL-2.0) for IFC.

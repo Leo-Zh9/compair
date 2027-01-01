@@ -10,10 +10,10 @@ The [development guide](../docs/development.md#site) has the setup and the check
 
 The homepage draws both revisions of the [Jubilee extruder](https://github.com/machineagency/jubilee) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)) from one display mesh, with its own materials and the hotend fan highlighted. `node scripts/build-hero.mjs` rebuilds it from the sample. With the site running, `node scripts/capture-hero.mjs` saves the two still images shown while it loads, and `node scripts/capture-review.mjs` takes the picture of the main README.
 
-### Scorecard
+### Test on public files
 
 - `node scripts/scorecard/run.mjs OUT` compares public files with known changes in the page and records what it says, with a picture.
-- `node scripts/scorecard/table.mjs NAME OUT` holds that against `scripts/scorecard/pairs.json`, which names the source, the license and the real change of each pair. The files are downloaded for the run and are not in this repository.
+- `node scripts/scorecard/table.mjs NAME OUT` compares that with `scripts/scorecard/pairs.json`, which names the source, the license and the real change of each pair. The files are downloaded for the run and are not in this repository.
 - `python scripts/scorecard/made.py FOLDER` makes 710 more pairs: small edits, parts that were only exported another way, and chip packages. Both scripts take them with `--made FOLDER`. `broken.py FOLDER` makes damaged, hostile and huge files in the same way.
 - `--files` compares each of the 300 public files in `files.json` with itself. `pick_files.py --check` draws the same 300 again. It needs the packages of `workers/geometry`.
 
@@ -87,7 +87,7 @@ These use the exact STEP pipeline. Run these commands from the repository root.
 3. Run `make samples`, or `site/scripts/build-samples.sh <name>` for one. It fetches the source files and writes geometry, change reports, source notices and licenses.
 4. List the sample in `site/src/components/studio/studioSamples.ts` and in `site/src/lib/analytics.ts`.
 
-A Go test makes every report except that of the demo gantry again and fails when the engine now says something else. Then renew them:
+A Go test rebuilds every report except the one of the demo gantry, and fails when a result changed. To update the reports:
 
 1. Run `make samples`. If it was stopped, start it again: it goes on where it was.
 2. In a pull request from a fork, take back the gantry with `git checkout site/public/samples/gantry-review` and do not add `gantry-review.json.gz`. The pull request guard refuses its part names, because the tests use them too.

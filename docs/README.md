@@ -22,6 +22,6 @@
 
 - [Browser comparison](browser-evaluation.md): test pairs and limits
 - [Accuracy on known edits](accuracy-benchmark.md), by format
-- [Exact STEP engine](benchmarks.md): benchmark summary, with the [protocol](evaluation.md) and [recorded evidence](EVIDENCE.md)
+- [Exact STEP engine](benchmarks.md): results, [how they were measured](evaluation.md) and [recorded runs](EVIDENCE.md)
 
 `results/` holds recorded runs. They describe the versions they were made with.

@@ -14,6 +14,7 @@ const sections = [
   ["accuracy", "Units and accuracy"],
   ["github-review", "GitHub reviews"],
   ["sharing", "Share and export"],
+  ["counted", "What is counted"],
   ["integration", "Integrations"],
 ] as const;
 
@@ -32,8 +33,8 @@ export default function DocsPage() {
     <DocsShell>
       <main className="docs-layout" id="docs-main" tabIndex={-1}>
         <header className="docs-intro">
-          <h1>Review engineering changes.</h1>
-          <p>Compare two versions of a 3D file in your browser, look at the differences and share the result. Free, open source, no signup.</p>
+          <h1>Documentation</h1>
+          <p>How to compare two versions of a 3D model, drawing or circuit board, and what the result can miss. Free, open source, no signup.</p>
           <div className="docs-actions">
             <a className="home-btn home-btn-primary" href={asset("/studio/?files=1")}>Compare files</a>
             <a className="home-btn home-btn-secondary" href={asset("/studio/?sample=" + DEFAULT_SAMPLE)}>Explore sample</a>
@@ -76,7 +77,7 @@ export default function DocsPage() {
             <p>STL, OBJ, PLY and BREP files have no unit. DXF and DWG files can lack one. The surface threshold for models is 0.15 mm unless you change it in the comparison settings. Automatic CAD precision adapts to the files and available memory and does not guarantee measurement accuracy.</p>
             <div className="docs-note">
               <strong>A short list of changes does not prove that nothing else changed.</strong>
-              <p>The browser samples surfaces and can miss small edits. When coverage is partial or inconclusive, something was not compared. Use the CLI or GitHub Action for exact STEP checks, and verify critical tolerances separately.</p>
+              <p>The browser samples surfaces and can miss small edits. Partial coverage means that something was not compared, inconclusive coverage that a result is not certain. Use the CLI or GitHub Action for exact STEP checks, and verify critical tolerances separately.</p>
             </div>
             <p><a href={DOCS_URL + "browser-evaluation.md"}>Comparison evaluation and known limits</a></p>
           </section>
@@ -92,7 +93,10 @@ export default function DocsPage() {
             <p>Export a Markdown or JSON report from Share. It covers the base and the revision that is open, not all revisions. Reports can contain file names and other source details, so check what you share.</p>
             <p>View links do not include the contents of local files, so teammates need their own copies. Links to local files contain a fingerprint of each file (SHA-256), the units, the surface threshold, the CAD precision, the view and an issue or pull request you linked. Whoever has the link can check whether a file they already own is the same one. Public PR links include the repository and revisions. Studio links to samples and public pull requests also include version names you typed, which our host receives when the link is opened.</p>
             <p>Recent comparisons of your own files are kept in this browser, files included, so that they open again. Remove one of them or clear the list to delete them; the oldest go when newer ones need the room. They are not uploaded.</p>
-            <p>Review decisions stay on your device. They come back when you open the same files with the same settings.</p>
+            <p>Review decisions stay on your device. They come back when the same files and settings give the same report.</p>
+          </section>
+          <section id="counted" aria-labelledby="counted-title">
+            <h2 id="counted-title">What is counted</h2>
             <p>This site counts page views with Vercel Web Analytics, without cookies. It records the page, the site you came from, browser and device type, and approximate location. It does not record file contents or names.</p>
             <p>The site also counts finished comparisons of your own files, samples and public pull requests. A comparison counts after you click, scroll or press a key, and a sample after you do so on the model or its changes, once per browser tab and day. The counter stores only the kind, the day and a number: no file or repository names, IP addresses, identifiers or cookies. The IP address and browser type are used only to filter out automated requests. The tab remembers what it counted until it closes, and that list is not sent.</p>
             <p>The GitHub Action, the command line tool and <code>review.mjs</code> add one to the same counter for each finished run. They send only the word <code>action</code> or <code>command-line</code>. Set the environment variable <code>DO_NOT_TRACK=1</code> to turn that off.</p>

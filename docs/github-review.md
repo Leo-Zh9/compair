@@ -2,19 +2,19 @@
 
 [See a review](https://github.com/Leo-Zh9/compair/pull/440#issuecomment-8148359895) · [Copy the workflow](../README.md#on-pull-requests) · [Supported formats](formats.md)
 
-This guide describes `main`. The workflow in the README pins commit `b3982fe`. It does not read FreeCAD, PLY, 3DM, IFC, SDF, MuJoCo, LightBurn, KiCad, Eagle, DWG, SVG, Gerber, drill or GDSII files.
+This guide describes `main`. The workflow in the README uses the older commit `b3982fe`, which does not read FreeCAD, PLY, 3DM, IFC, SDF, MuJoCo, LightBurn, KiCad, Eagle, DWG, SVG, Gerber, drill or GDSII files.
 
 To update a workflow, replace the commit after `Leo-Zh9/compair@` with the one in the [README](../README.md#on-pull-requests) and compare the rest of your workflow with it.
 
 ## Look at a pull request without the Action
 
-Open [New comparison](https://compair3d.vercel.app/studio/?files=1), choose **Pull request** and paste the link of a public pull request. Studio lists the pairs of supported files among the first 300 changed files. Files that were only added or deleted have no pair and are not listed. STL, OBJ, PLY and BREP files are read in millimetres.
+Open [New comparison](https://compair3d.vercel.app/studio/?files=1), choose **Pull request** and paste the link of a public pull request. Studio lists the pairs of supported files among the first 300 changed files. Files that were only added or deleted have no pair and cannot be opened here. STL, OBJ, PLY and BREP files are read in millimetres.
 
 ## Read the comment
 
-A table lists what changed, with the old and the new value. Lengths are in millimetres. Values computed from a shape, such as positions, areas and volumes, have at most three decimals. Bold numbers mark what changed. Files that were not compared and results that are not certain are named as well.
+A table lists what changed, with the old and the new value. Lengths are in millimetres, unless the row names another unit, such as m for robots. Values computed from a shape, such as positions, areas and volumes, have at most three decimals. Bold numbers mark what changed. Files that were not compared and results that are not certain are named as well.
 
-Below the table, **before** opens the old file on GitHub and the filename or **after** the new one. **Full report** opens the run with the exact STEP results.
+Under each filename, **before** and **after** open the old and the new file on GitHub. Below the table, **Full report** opens the run with the exact STEP results.
 
 **🔗 Preview in browser** opens the files in Studio.
 
@@ -34,19 +34,19 @@ On the [homepage](https://compair3d.vercel.app/), open **GitHub setup**, choose 
 | Style | Input | Pull request |
 | --- | --- | --- |
 | Off | `comment: "false"` | Job summary and JSON only. Remove `pull-requests: write`. |
-| Brief | `comment-detail: brief` | Counts, warnings, commits and a link to the report |
+| Brief | `comment-detail: brief` | Counts, warnings, the new commit and a link to the report |
 | Standard (default) | `comment-detail: standard` | One table with up to 12 rows. Every file with changes gets a row before any gets a second one. A line below counts what is left out. |
 | Full | `comment-detail: full` | One table across all files, up to the size limit of a comment |
 
 ### The first comment
 
-A pull request that adds the workflow, and no file to review, gets a comment that says how many files of the repository can be reviewed. Below it is an example: the review of an earlier commit that changed such files, if one is found among the last five. For this the workflow lists its own path under `on.pull_request.paths`, as the one in the README does. The review of a CAD file later replaces this comment.
+When a pull request adds the workflow but no CAD file, the comment says how many files of the repository can be reviewed. Below that it shows an example: the review of an earlier commit, if one of the last five changed such files. For this the workflow lists its own path under `on.pull_request.paths`, as the one in the README does. The review of a CAD file later replaces this comment.
 
 ### What to print again
 
-When STL, 3MF or OBJ files changed, the comment and the job summary start with a list by file name that you can paste into release notes.
+When STL, 3MF or OBJ files changed, the comment and the job summary start with a list by file name that you can paste into release notes. With **Brief**, the comment only has the numbers.
 
-- **Print again.** The shape changed, or bodies in the file came or went.
+- **Print again.** The shape changed, or bodies in the file came or went. Items that were only switched on or off for printing are under **May have changed**.
 - **May have changed, check yourself before printing.** No change was found, but the files are not proven to hold the same shape. Files that were not compared, inconclusive results and parts that moved or turned are here too.
 - **Not compared, the run was stopped.** The review ended before these files.
 - **New** and **Removed.** Files that this pull request adds or deletes.
@@ -70,7 +70,7 @@ In a private repository, runs use your Actions minutes. Lower `timeout-minutes` 
 
 ### Files that are added
 
-An added file has nothing to be compared with. One line gives its size and number of parts, such as **Added · 120 × 80 × 40 mm · 12 parts**, and says when it is an exact copy of another file. When the file has no unit, the line names the unit that it was read in. When the file cannot be measured in full, the line only says **Added**. This does not change the check.
+An added file has nothing to be compared with. One line gives its size and number of parts, such as **Added · 120 × 80 × 40 mm · 12 parts**, and says when it is an exact copy of an unchanged file. When the file has no unit, the line names the unit that it was read in. When the file cannot be measured in full, the line only says **Added**. This does not change the check.
 
 ### Files that cannot be read
 
@@ -84,11 +84,11 @@ A file can be sound and still be outside the [supported formats](formats.md), su
 | One file | 30 minutes for a pair of STEP files, 10 minutes for other formats. Less when `time-limit` leaves less | It is reported as not compared, with the reason. The same happens when it needs too much memory. |
 | The whole review | `time-limit` | The report has the files that were compared and names the others. |
 
-Files are compared from the smallest to the largest.
+Files are compared from the smallest to the largest. A review shows at most 50,000 changes in all files together. Files after that are listed as not compared.
 
 ### Give a review more time
 
-Without `time-limit` a review goes on until `timeout-minutes` ends the job. The job then goes red and leaves no job summary and no JSON report. Set both, so that the review ends by itself first. Give the job an hour and the review 55 minutes of it:
+Without `time-limit`, a review that takes longer than `timeout-minutes` is stopped with the job, which goes red and leaves no job summary and no JSON report. Set both, and leave about five minutes between them for the installation and the report:
 
 ```yaml
     timeout-minutes: 60
@@ -99,7 +99,7 @@ Without `time-limit` a review goes on until `timeout-minutes` ends the job. The 
           time-limit: 3300
 ```
 
-`time-limit` is an input of the Action, so it goes under `with:`, beside `paths`. Under `env:` it does nothing. It is a number of seconds. Leave about five minutes between it and the job limit for the installation and the report. 0, the default, means no limit.
+`time-limit` is in seconds and goes under `with:`. Under `env:` it does nothing. The default, 0, means no limit.
 
 ## Tune the comparison
 
@@ -114,10 +114,10 @@ Without `time-limit` a review goes on until `timeout-minutes` ends the job. The 
 
 - **`unit`** (`mm`, `cm`, `m` or `in`) is the unit of files without one. The default is `mm`. Robot meshes are often drawn in metres. Read as millimetres, an edit of 60 mm is then 0.06 mm and stays below the threshold.
 - **`surface-threshold`** (0.001 to 100) is for sampled comparisons, in millimetres. The default is 0.15. Exact STEP checks ignore it.
-- **`fail-on`** turns the check red for the changes that you name, separated by commas, such as `geometry_modified,removed`. It also turns red when something could not be compared, so that the rule could not be checked. The categories are `added`, `removed`, `geometry_modified`, `geometry_inconclusive`, `position_modified`, `hierarchy_changed`, `quantity_changed`, `property_changed`, `metadata_changed` and `unresolved_identity`. A deleted CAD file counts as `removed` and an added one as `added`. What was left out, such as a text in a drawing, matches no category.
+- **`fail-on`** turns the check red for the changes that you name, separated by commas, such as `geometry_modified,removed`. It also turns red when something could not be compared, so that the rule could not be checked. The categories are `added`, `removed`, `geometry_modified`, `geometry_inconclusive`, `position_modified`, `hierarchy_changed`, `quantity_changed`, `property_changed`, `metadata_changed` and `unresolved_identity`. A deleted CAD file counts as `removed` and an added one as `added`, unless it is an exact copy of an unchanged file. What was left out, such as a text in a drawing, matches no category.
 - **Files that moved.** A file that moved to another folder and was exported again is compared with the old one when it kept its name and the match is clear. Otherwise the files are listed as deleted and added, and the job summary says why.
 
-A green check says that the comparison ran. Whether the change is right remains your decision.
+A green check says that the review ran. It does not say that every file was compared, or that the change is right.
 
 ## Check prints against the STEP files
 
@@ -128,7 +128,7 @@ Many projects keep STL files for printing beside the STEP design. Set `stl-dir` 
           stl-dir: prints
 ```
 
-For each STEP file that the pull request changed, the job summary lists the STL files that may belong to a changed or new part: those within 2% of its volume and 3% of its surface area.
+For each STEP file that the pull request modified or renamed, the job summary lists the STL files that may belong to a changed or new part: those within 2% of its volume and 3% of its surface area. A pull request that changes only STL files gets no such list.
 
 - **A changed STL** is also compared with the surface of the new part. A match means that no checked point was more than 0.15 mm away. Mirrored prints are named.
 - **An unchanged STL** is listed by size only. A moved hole or a mirrored part can keep both measurements, so open both files in Studio before printing.

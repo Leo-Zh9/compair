@@ -4,7 +4,7 @@ The `compair` command compares two STEP files with the same exact geometry check
 
 ## Install
 
-You need Linux, Git, Bash, Python 3.12 and the Go version in [go.mod](../../services/api/go.mod). It is tested on Linux x86-64 only. Clone the repository outside your own project.
+You need Git, Bash, Python 3.12 and the Go version in [go.mod](../../services/api/go.mod). It is tested on Linux x86-64 only. Clone the repository outside your own project.
 
 ```sh
 git clone https://github.com/Leo-Zh9/compair.git
@@ -16,7 +16,7 @@ export PATH="$HOME/.local/opt/compair/bin:$PATH"
 
 The script builds the command from the checkout and downloads its dependencies. It does not change your shell configuration. Your files stay on your computer.
 
-Do not move the folder afterwards, as the Python environment in it holds its path. To change versions, install into another new folder. `source-revision.txt`, `worker-version.json` and `python-versions.txt` in it say what was installed. When an install stops halfway, its folder stays and has no `compair` command.
+The install folder must not exist yet, and it cannot be moved later. To change versions, install into another new folder. `source-revision.txt`, `worker-version.json` and `python-versions.txt` in it say what was installed. When an install stops halfway, its folder stays and has no `compair` command.
 
 The command keeps computed geometry in the cache folder of your system, or in `COMPAIR_CACHE`. It can hold part names and dimensions, so use a private folder for confidential files.
 
@@ -41,7 +41,7 @@ compair diff -time-limit 90s -format json old.step new.step > report.json
 compair diff -time-limit 90s -json-output report.json old.step new.step
 ```
 
-The second command writes Markdown to the terminal and JSON to the file. `-format` takes `md` (the default), `json` or `csv`. Use a new file for each run, so that the report of an earlier run is not taken for a new one.
+The second command writes Markdown to the terminal and JSON to the file. `-format` takes `md` (the default), `json` or `csv`. Use a new file for each run, so that the report of an earlier run is not taken for a new one. When a file is damaged, standard output has a sentence about it instead of a report.
 
 To compare two commits, run this in your own repository:
 
