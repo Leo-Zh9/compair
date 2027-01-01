@@ -5,7 +5,7 @@ import { defaults, kind } from "../src/formats/settings.ts";
 import { pairError } from "../src/lib/filePair.ts";
 
 const models = ["step", "stp", "iges", "igs", "brep", "stl", "obj", "3mf", "glb", "gltf", "dae"];
-const robots = ["urdf", "xacro", "sdf"];
+const robots = ["urdf", "xacro", "sdf", "xml"];
 const drawings = ["dxf"];
 const all = [...models, ...robots, ...drawings];
 const input = (extension, size = 100) => ({ name: "model." + extension, size });

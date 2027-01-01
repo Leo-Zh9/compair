@@ -229,6 +229,7 @@ test("names the files of a pull request that are not shown", async (t) => {
   for (const [previous_filename, filename] of [["../a.step", "a.step"], ["a.step", "a\\b.step"]])
     assert.match(await note({ status: "renamed", previous_filename, filename }, edit("c.step")), /^Showing 1 of 2 CAD files\./);
   assert.equal(await note(edit("a.step")), "");
+  assert.equal((await find(t, json(pull), json(diff(edit("package.xml"), edit("arm.urdf"))))).preview.index, 1);
   const { preview } = await find(t, json(pull), json(diff(edit("a.step"), edit("b.step"), removed, added)));
   const link = previewParams(preview);
   assert.equal(link.get("total"), "4");

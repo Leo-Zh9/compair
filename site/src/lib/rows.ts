@@ -71,7 +71,7 @@ export function roundWords(faces: RoundFaces[], others: boolean) {
   return list.length > 1 ? list.slice(0, -1).join(", ") + " and " + list[list.length - 1] : list[0];
 }
 
-const once = new Set(["block", "joint", "link", "model", "frame"]); // drawn in several pieces, but there only once
+const once = new Set(["block", "joint", "link", "body", "model", "frame"]); // drawn in several pieces, but there only once
 
 function detail(c: Change): string {
   const ev = (c.evidence ?? {}) as Record<string, unknown>;

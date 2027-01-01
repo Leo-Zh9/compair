@@ -9,6 +9,7 @@ import { records } from "./records.ts";
 import { belowThreshold, byName, comparePieces, count, notCompared, perPart, remark, type Gap } from "./remarks.ts";
 import { matchJoints, matchShapes, robot } from "./robot.ts";
 import { matchSdf, sdf } from "./sdf.ts";
+import { isMjcf, matchMjcf, mjcf } from "./mjcf.ts";
 import { drawing, refuseBinary } from "./drawing.ts";
 import { matchDrawings } from "./placements.ts";
 import { tolerance } from "./entities.ts";
@@ -193,9 +194,9 @@ export async function compare(
       setCoverage(result.report, family);
       return { ...result, timing: { readMs: parsed - start, diffMs: performance.now() - parsed } };
     };
-    const gazebo = ext(base.name) === "sdf";
-    if (family === "robot") return run((bytes) => (gazebo ? sdf : robot)(xmlText(bytes)), (a, b) => {
-      const result = records(a, gazebo ? matchSdf(a, b) : matchShapes(a, matchJoints(a, b))), other = compareUnmeasured(a.unmeasured, b.unmeasured);
+    if (family === "robot") return run((bytes, side) => ({ sdf, xml: mjcf }[ext({ base, head }[side].name)] ?? robot)(xmlText(bytes)), (a, b) => {
+      const matched = ext(base.name) === "sdf" ? matchSdf(a, b) : isMjcf(a) || isMjcf(b) ? matchMjcf(a, b) : matchShapes(a, matchJoints(a, b));
+      const result = records(a, matched), other = compareUnmeasured(a.unmeasured, b.unmeasured);
       if (other) remark(result.report, other);
       return result;
     });
