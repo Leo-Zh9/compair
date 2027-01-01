@@ -43,6 +43,10 @@ function createKernelLoader(vendor: string, kernel?: WebAssembly.Module): Reader
     if (!self.rhino3dm) importScripts(vendor + "rhino3dm.min.js");
     return self.rhino3dm({ locateFile: (file: string) => vendor + file });
   };
+  load.ifc = async () => {
+    if (!self.WebIFC) importScripts(vendor + "web-ifc-api-iife.js");
+    return { api: new self.WebIFC.IfcAPI(), locate: (file: string) => vendor + file };
+  };
   return load;
 }
 

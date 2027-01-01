@@ -139,7 +139,7 @@ test("the export does not say that nothing changed when the threshold hides a di
 
 test("the limits are those of the open formats", () => {
   const firstWords = (...formats) => browserLimits(...formats).map((text) => text.split(/[ ,]/)[0]);
-  const all = ["STEP", "FreeCAD", "STL", "Check", "Use", "Rhino", "Surface", "URDF", "SDF", "MuJoCo", "ASCII", "SVG", "LightBurn", "KiCad", "DWG", "KiCad", "Gerber"];
+  const all = ["STEP", "FreeCAD", "STL", "Check", "Use", "Rhino", "IFC", "Surface", "URDF", "SDF", "MuJoCo", "ASCII", "SVG", "LightBurn", "KiCad", "DWG", "KiCad", "Gerber"];
   assert.deepEqual(firstWords(), all);
   assert.deepEqual(firstWords(["stl", "stl"]), ["STL", "Surface"]);
   assert.deepEqual(firstWords(["step", "stl"]), ["STEP", "STL", "Check", "Surface"]);

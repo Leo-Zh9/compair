@@ -11,7 +11,8 @@ const START = 30, FOR_FACE = 0.1, FOR_RECORD = 0.0004;
 // IGES and BREP have only their size. In the 57 files that were measured, all under 5 MB, a MB took up to about this
 // much. The low end is a guess, so that such a pair is seldom refused.
 // Both Rhino files are read at once. In real files over 1 MB the reader took up to 6 times the size of one.
-const FOR_MB: Record<string, number> = { igs: 30, iges: 30, brep: 120, fcstd: 40, "3dm": 8 }, LEAST_FOR_MB = 4;
+// IFC files have their own reader. In 180 of them it took 2 to 8 MB for each MB, and 33 in one with 1,500 steel parts.
+const FOR_MB: Record<string, number> = { igs: 30, iges: 30, brep: 120, fcstd: 40, "3dm": 8, ifc: 8 }, LEAST_FOR_MB = 4;
 // A FreeCAD file is packed, and one detailed part can fill it. In 59 real files up to 12 MB the kernel took up to 530 MB
 // for 1.4 MB, and never more than 656 MB.
 const FIRST_MB = 400, FIRST = 2;

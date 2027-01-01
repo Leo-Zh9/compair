@@ -4,7 +4,7 @@ import { betaLine, browserFormats, extensions, formatLabel } from "../src/format
 import { defaults, kind } from "../src/formats/settings.ts";
 import { pairError } from "../src/lib/filePair.ts";
 
-const models = ["step", "stp", "iges", "igs", "brep", "fcstd", "stl", "obj", "ply", "3mf", "glb", "gltf", "dae", "3dm"];
+const models = ["step", "stp", "iges", "igs", "brep", "fcstd", "stl", "obj", "ply", "3mf", "glb", "gltf", "dae", "3dm", "ifc"];
 const robots = ["urdf", "xacro", "sdf", "xml"];
 const drawings = ["dxf", "dwg", "svg", "lbrn2", "lbrn", "gbr", "ger", "gtl", "gbl", "gts", "gbs", "gto", "gbo", "gtp", "gbp", "gko", "gm1", "g1", "g2", "g3", "g4", "drl", "xln"], boards = ["kicad_pcb"], schematics = ["kicad_sch"];
 const all = [...models, ...robots, ...drawings, ...boards, ...schematics];
@@ -21,7 +21,8 @@ test("format registry names all accepted suffixes once, preserving picker order"
   assert.equal(new Set(extensions).size, all.length);
   assert.match(labels, /SVG \(\.svg\) LightBurn Beta \(/);
   assert.match(labels, /Rhino Beta \(\.3dm\)/);
-  assert.equal(betaLine, "Beta, still being tested: Rhino, AutoCAD DWG, LightBurn.");
+  assert.equal(betaLine, "Beta, still being tested: Rhino, IFC, AutoCAD DWG, LightBurn.");
+  assert.match(labels, /IFC Beta \(\.ifc\)/);
 });
 
 test("the workbench's model family and two-file pairing agree with the registry", () => {

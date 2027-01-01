@@ -36,6 +36,7 @@ export async function contents(file: Input, unit: Unit, reader: Reader): Promise
   if (error) throw new Error(error);
   const type = ext(file.name), cad = /^(ste?p|ige?s|brep|fcstd)$/.test(type), family = kind(file.name);
   if (family !== "model" && family !== "drawing") return; // its meshes are in other files, and a board is more than its size
+  if (family === "drawing" && type !== "dxf" && type !== "dwg") return; // only these are read here
   if (family === "drawing") {
     const text = await sourceText(file, reader), { items, left, skipped } = drawing(text, unit);
     const shapes = [...items.values()];

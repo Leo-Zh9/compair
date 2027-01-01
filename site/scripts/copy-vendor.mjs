@@ -1,6 +1,7 @@
 // Copies the STEP reader into public/vendor/<dir>/ before every dev run and build:
 // occt-import-js unmodified, with its licences, so it is served as separate,
-// replaceable files (LGPL-2.1), dwgdxf and rhino3dm, which are loaded only for DWG and Rhino files, and
+// replaceable files (LGPL-2.1), dwgdxf, rhino3dm
+// and web-ifc, which are loaded only for DWG, Rhino and IFC files, and
 // the worker that drives them (scripts/parse-worker.ts).
 //
 // <dir> carries the library version and a hash of the worker and reader files, so a change to
@@ -23,13 +24,14 @@ const files = [
     join(site, "node_modules", name, "LICENSE"),
     "license." + name + ".txt",
   ]),
-  ...["saxes", "meshoptimizer", "acadrust", "rhino3dm"].map((name) => [join(site, "licenses", name + ".txt"), "license." + name + ".txt"]),
+  ...["saxes", "meshoptimizer", "acadrust", "rhino3dm", "web-ifc"].map((name) => [join(site, "licenses", name + ".txt"), "license." + name + ".txt"]),
   ...["occt-import-js.js", "occt-import-js.wasm", "license.occt-import-js.txt", "license.occt.txt"].map((f) => [
     join(lib, "dist", f),
     f,
   ]),
   ...["dwgdxf.js", "dwgdxf_bg.wasm"].map((f) => [join(site, "node_modules/dwgdxf/dist/wasm", f), f]),
   ...["rhino3dm.min.js", "rhino3dm.wasm"].map((f) => [join(site, "node_modules/rhino3dm", f), f]),
+  ...["web-ifc-api-iife.js", "web-ifc.wasm"].map((f) => [join(site, "node_modules/web-ifc", f), f]),
 ];
 const worker = (
   await build({

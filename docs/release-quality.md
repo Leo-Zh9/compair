@@ -25,6 +25,7 @@ The 100% target applies to the verified in-scope release corpus, not to all desi
 | GLB and glTF | Embedded geometry, scenes, node transforms, instancing, supported compression, static pose and material/texture handling within the documented subset. Measure static shape separately from appearance; refuse unsupported shape-changing extensions. |
 | DAE | Coordinate system, units, transforms, mesh primitives and supported scene attributes. Test common exporters separately. |
 | Rhino 3DM | Units, layers, hidden objects and nested blocks; equal surface data under other mesh settings; objects without a saved mesh; what is counted or refused instead of compared. |
+| IFC | Units, storeys, openings, shared shapes and placements far from the origin; new GlobalIds and entity numbers; changed properties; what is counted or refused instead of compared. |
 | URDF and expanded Xacro | Link/joint declarations, frame and axis, mass, inertia, limits, primitive and collision geometry; referenced mesh changes require their own mesh comparison. |
 | DXF | Model-space entity geometry, units, relative and far-origin coordinates, blocks, splines, arcs, circles, supported layers and precision; distinguish ignored annotations from compared entities. |
 | SVG and LightBurn | Real size and assumed units, nested transforms, equal paths written in another way, layers and colors, a DXF of the same drawing; what is counted or refused instead of compared. |

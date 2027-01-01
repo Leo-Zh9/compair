@@ -34,6 +34,7 @@ try {
   };
   const cad = Object.assign(freshWhenFull(occt), { dwg: dwgReader });
   cad.rhino = async () => (await import("rhino3dm")).default();
+  cad.ifc = async () => ({ api: new (await import("web-ifc")).IfcAPI() });
   const run = (a, b) => compare(a, b, cad, settings);
   const files = [[old, base], [next, head]].map(([name, path]) => ({ name, bytes: new Uint8Array(readFileSync(path)) }));
   const { report } = await run(...files).catch(async (error) => {

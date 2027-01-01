@@ -35,6 +35,8 @@ export interface ParsedPart {
   faces?: number; // of a part from an exact format
   id?: string; // of the same object in both files, where the program keeps one
   data?: string; // its surfaces as the file has them, where the triangles are only a picture of them
+  kind?: string; // what an IFC file says that it is, such as IfcWall
+  facts?: string; // its properties in an IFC file, as sorted pairs of name and value in JSON
 }
 
 export interface Parsed {
@@ -50,6 +52,7 @@ export interface Parsed {
   besides?: string | null; // what a 3MF or OBJ file holds besides its triangles, null when that is not known
   unmeasured?: Unmeasured;
   hidden?: number; // objects that only one of the files shows
+  units?: string; // of the properties in an IFC file
   loose?: "sorted" | "apart"; // an IGES file without solids: its surfaces were sorted into parts, or they do not meet
 }
 

@@ -29,6 +29,7 @@ import { nameSolids } from "./solidNames.ts";
 import { threeMF } from "./threeMF.ts";
 import type { Convert } from "./dwg.ts";
 import { rhino } from "./rhino.ts";
+import { ifc } from "./ifc.ts";
 import { ext, units, type Unit } from "./settings.ts";
 import { join, joinFaces, type CadMesh } from "./shells.ts";
 import { onlySolids, partsElsewhere } from "./stepShapes.ts";
@@ -36,6 +37,7 @@ import { torn, undrawnFaces } from "./undrawn.ts";
 import { meshText } from "./text.ts";
 import { checkGltf, checkGroups, checkSparse, positionTargets } from "./unfold.ts";
 import type { RhinoModule } from "rhino3dm";
+import type { IfcAPI } from "web-ifc";
 import { Damaged, unreadable, Unsupported } from "./unsupported.ts";
 
 type CadResult = {
@@ -91,6 +93,7 @@ export type Reader = (() => Promise<Kernel>) & {
   limit?: { bytes: number; over: (file: Input) => string };
   dwg?: () => Promise<Convert>;
   rhino?: () => Promise<RhinoModule>; // a new one each time, so that its memory is free when the files are read
+  ifc?: () => Promise<{ api: IfcAPI; locate?: (file: string) => string }>; // the same
 };
 export type Input = { name: string; bytes: Uint8Array };
 const decoder = new TextDecoder();
@@ -261,6 +264,17 @@ export async function rhinoModels(files: Input[], { rhino: start, limit }: Reade
   });
 }
 
+async function ifcModel(file: Input, { ifc: start, limit }: Reader) {
+  const reader = await Promise.resolve().then(start).catch((error) => {
+    throw new Error("The IFC reader could not be loaded. Try again.", { cause: error });
+  });
+  if (!reader) throw new Error("IFC files cannot be read here.");
+  const read = await ifc(reader.api, reader.locate, file.bytes);
+  const { result, short, stopped } = watched(read, limit?.bytes, () => limit!.over(file));
+  if (!result || short || stopped) throw new Error(stopped ?? "This IFC file needs more memory than the browser gives to it. Export one storey, or try the GitHub Action.");
+  return result;
+}
+
 export async function model(
   { name, bytes }: Input,
   unit: Unit,
@@ -281,6 +295,8 @@ export async function model(
       return readFreecad({ name, bytes }, reader, occtParams, beside);
     case "3dm":
       return (await rhinoModels([{ name, bytes }], reader))[0];
+    case "ifc":
+      return ifcModel({ name, bytes }, reader);
     case "obj": {
       const text = meshText(bytes).replace(/\\\r?\n/g, ""); // a backslash continues a record
       if (/^[ \t]*surf\s/m.test(text)) throw new Unsupported("Export the OBJ as a mesh. Its free-form surfaces cannot be read.");

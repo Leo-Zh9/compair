@@ -5,6 +5,7 @@ import { test } from "node:test";
 import { strToU8, zipSync } from "fflate";
 import occt from "occt-import-js";
 import rhino3dm from "rhino3dm";
+import { IfcAPI } from "web-ifc";
 import { compare } from "../src/formats/compare.ts";
 import { extensions, formatForExtension } from "../src/formats/registry.ts";
 import { Damaged, Unsupported } from "../src/formats/unsupported.ts";
@@ -198,6 +199,23 @@ function rhino(parts, again) {
   return file.toByteArray(new r.File3dmWriteOptions());
 }
 
+// A building with an object for each part. Its id is made from its name.
+function ifc(parts) {
+  const lines = [], add = (text) => "#" + lines.push(text), point = (...p) => add(`IFCCARTESIANPOINT((${p.map((x) => x.toFixed(3)).join()}))`);
+  const axes = (...p) => add(`IFCAXIS2PLACEMENT3D(${point(...p)},$,$)`), place = (on, ...p) => add(`IFCLOCALPLACEMENT(${on},${axes(...p)})`), key = (name) => `'${name.padStart(22, "0")}'`;
+  const context = add(`IFCGEOMETRICREPRESENTATIONCONTEXT($,'Model',3,1.E-5,${axes(0, 0, 0)},$)`), up = add("IFCDIRECTION((0.,0.,1.))"), ground = place("$", 0, 0, 0);
+  const units = add(`IFCUNITASSIGNMENT((${add("IFCSIUNIT(*,.LENGTHUNIT.,.MILLI.,.METRE.)")},${add("IFCSIUNIT(*,.PLANEANGLEUNIT.,$,.RADIAN.)")}))`);
+  const project = add(`IFCPROJECT(${key("p")},$,'Project',$,$,$,$,(${context}),${units})`), building = add(`IFCBUILDING(${key("b")},$,'Building',$,$,${ground},$,$,.ELEMENT.,$,$,$)`);
+  const objects = parts.map(({ name, at, size: [w, d, h] }) => {
+    const profile = add(`IFCRECTANGLEPROFILEDEF(.AREA.,$,${add(`IFCAXIS2PLACEMENT2D(${point(w / 2, d / 2)},$)`)},${w}.,${d}.)`), solid = add(`IFCEXTRUDEDAREASOLID(${profile},${axes(0, 0, 0)},${up},${h}.)`);
+    const shape = add(`IFCPRODUCTDEFINITIONSHAPE($,$,(${add(`IFCSHAPEREPRESENTATION(${context},'Body','SweptSolid',(${solid}))`)}))`);
+    return add(`IFCBUILDINGELEMENTPROXY(${key(name)},$,'${name}',$,$,${place(ground, ...at)},${shape},$,$)`);
+  });
+  add(`IFCRELAGGREGATES(${key("a")},$,$,$,${project},(${building}))`);
+  add(`IFCRELCONTAINEDINSPATIALSTRUCTURE(${key("c")},$,$,$,(${objects}),${building})`);
+  return `ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION((''),'2;1');\nFILE_NAME('','',(''),(''),'','','');\nFILE_SCHEMA(('IFC4'));\nENDSEC;\nDATA;\n${lines.map((text, i) => `#${i + 1}=${text};\n`).join("")}ENDSEC;\nEND-ISO-10303-21;\n`;
+}
+
 // What each type has to list for the edits below. A model gives the distance of a move.
 const model = (pinName = "pin", stopName = "stop") => ({
   moved: [["position_modified", pinName, "2, 0, 0"]], reshaped: [["geometry_modified", pinName]],
@@ -234,13 +252,13 @@ const types = {
   urdf: [robot, links, /URDF|robot description/], xacro: [robot, links, /XACRO|robot description/], dxf: [dxf, shapes("CIRCLE #2", "CIRCLE #3"), /DXF/],
   ply: [ply, oneMesh, /PLY/], fcstd: [fcstd, model(), /FreeCAD/], "3dm": [rhino, model(), /Rhino/], sdf: [sdf, poses, /SDF|robot description/], kicad_pcb: [board, footprints, /KiCad/],
   svg: [svg, shapes("circle pin", "circle stop", "25"), /SVG/], lbrn: [lightburn, shapes("ellipse #2", "ellipse #3"), /LightBurn|LBRN/], lbrn2: [lightburn, shapes("ellipse #2", "ellipse #3"), /LightBurn|LBRN2/],
-  dwg: [dwg, {}, /DWG/], kicad_sch: [sheet, resistors, /KiCad/],
+  dwg: [dwg, {}, /DWG/], kicad_sch: [sheet, resistors, /KiCad/], ifc: [ifc, model(), /IFC/],
   xml: [mjcf, { ...poses, reshaped: [["property_changed", "pin", "geom geometry box half-size (m)", "0.0015 0.0015 0.005", "0.002 0.0015 0.005"]] }, /MuJoCo|XML/],
   ...Object.fromEntries(formatForExtension("gbr").extensions.map((type) => [type, [gerber, pads("pad", "shape", "round 3 mm", "round 4 mm"), /Gerber/]])),
   ...Object.fromEntries(formatForExtension("drl").extensions.map((type) => [type, [drill, pads("hole", "diameter (mm)", "3", "4"), /drill/]])),
 };
 
-const kernel = await occt(), reader = Object.assign(async () => kernel, { dwg: dwgReader, rhino: async () => r });
+const kernel = await occt(), reader = Object.assign(async () => kernel, { dwg: dwgReader, rhino: async () => r, ifc: async () => ({ api: new IfcAPI() }) });
 const page = "<!DOCTYPE html><html><head><title>Page not found</title></head><body>404: Not Found</body></html>";
 const listed = ({ category, name, field, before, after }) => category === "position_modified" ? [category, name, after.map((x, i) => +(x - before[i]).toFixed(6)).join(", ")]
   : category === "property_changed" ? [category, name, field, before, after] : [category, name];
