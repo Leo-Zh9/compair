@@ -2565,6 +2565,26 @@ test("a DAE with surfaces the loader skips is refused by name", async () => {
   assert.deepEqual([...parts[0].positions], [0, 0, 0, 4, 0, 0, 4, 3, 0, 0, 0, 0, 4, 3, 0, 0, 3, 0]);
 });
 
+test("a sheet with one corner lifted is an edit, also when a slight turn nearly explains it", async () => {
+  const obj = (corners, ...faces) => file("sheet.obj", [...corners.map((p) => "v " + p.join(" ")), ...faces.map((f) => "f " + f.join(" "))].join("\n"));
+  const rows = async (a, b) => (await compare(a, b, noCad)).report.changes.map((c) => [c.category, c.evidence.max_sample_mm?.toFixed(2)]);
+  const sheet = [[0, 0, 0], [100, 0, 0], [100, 100, 0], [0, 100, 0]], lifted = sheet.with(1, [100, 0, 5]);
+  for (const faces of [[[1, 2, 3], [1, 3, 4]], [[1, 2, 4], [2, 3, 4]], [[1, 2, 3]]])
+    for (const pair of [[sheet, lifted], [lifted, sheet]])
+      assert.deepEqual(await rows(...pair.map((corners) => obj(faces.length > 1 ? corners : corners.slice(0, 3), ...faces))), [["geometry_modified", "5.00"]]);
+  // A door that turned about its edge did turn.
+  const open = sheet.map(([x, y]) => [x * Math.cos(0.05), y, x * Math.sin(0.05)].map((v) => +v.toFixed(3)));
+  assert.deepEqual(await rows(obj(sheet, [1, 2, 3], [1, 3, 4]), obj(open, [1, 2, 3], [1, 3, 4])), [["position_modified", undefined]]);
+  // So did a round knob, though the corners of its rim land on each other.
+  const n = 72, ring = [0, 10].flatMap((z) => Array.from({ length: n }, (_, i) => [30 * Math.cos(2 * Math.PI * i / n), 30 * Math.sin(2 * Math.PI * i / n), z]));
+  const block = [10, 14].flatMap((z) => [[20, -2, z], [28, -2, z], [28, 2, z], [20, 2, z]]), k = (i) => 2 * n + i;
+  const walls = (from, count) => Array.from({ length: count }, (_, i) => [i, (i + 1) % count, count + (i + 1) % count, count + i].map((j) => from + j + 1));
+  const ends = (from, count) => [Array.from({ length: count }, (_, i) => from + count - i), Array.from({ length: count }, (_, i) => from + count + i + 1)];
+  const knob = (a) => obj([...ring, ...block].map(([x, y, z]) => [x * Math.cos(a) - y * Math.sin(a), x * Math.sin(a) + y * Math.cos(a), z].map((v) => +v.toFixed(2))),
+    ...walls(0, n), ...ends(0, n), ...walls(k(0), 4), ...ends(k(0), 4));
+  assert.deepEqual(await rows(knob(0), knob(Math.PI / 6)), [["position_modified", undefined]]);
+});
+
 test("an OBJ face with an inward corner keeps its shape", async () => {
   const outline = [[0, 0], [60, 0], [60, 10], [10, 10], [10, 40], [0, 40]];
   const area = ({ positions: p, index }) => {
