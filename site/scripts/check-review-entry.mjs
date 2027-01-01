@@ -134,7 +134,8 @@ export async function checkReviewEntry() {
     releaseRobot();
     await showsPair(1);
     await closePicker();
-    assert.deepEqual(requests.sort(), urls(1), "only the pinned robot revisions are fetched");
+    // The list of samples loads them early, which is no source for this pair.
+    assert.deepEqual(requests.filter(url => !url.includes("/samples/")).sort(), urls(1), "only the pinned robot revisions are fetched");
     await p.getByRole("tab", { name: "Report" }).click();
     await p.getByText("Schematic view. External mesh paths and scales are compared. Referenced files stay unopened.", { exact: true }).waitFor();
     await p.getByRole("tab", { name: /^Changes/ }).click();
@@ -280,10 +281,9 @@ export async function checkReviewEntry() {
       const local = new URL(p.url()), hash = new URLSearchParams(local.hash.slice(1));
       assert.equal(local.search, "?files=1");
       assert.deepEqual([...hash.keys()].sort(), ["source", "units"]);
-      await p.reload();
-      await picker(p).waitFor();
-      assert.equal(await source(), pull);
-      await compare(p, files);
+      await p.reload(); // the files are still there, so the comparison opens again
+      await ready(p);
+      assert.equal(await picker(p).count(), 0);
       assert.equal(await source(), pull);
       assert.equal(p.url(), local.href);
     }

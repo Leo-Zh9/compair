@@ -5,7 +5,7 @@ import { RowTick } from "./ChangeGroups";
 import { addsToSelection } from "./studioActions";
 
 /** A callback that stays the same and always runs the latest `fn`, so that rows do not draw again for it. */
-export function useSteady<A extends unknown[]>(fn: (...args: A) => void) {
+export function useSteady<A extends unknown[], R>(fn: (...args: A) => R) {
   const latest = useRef(fn);
   useLayoutEffect(() => { latest.current = fn; });
   return useCallback((...args: A) => latest.current(...args), []);

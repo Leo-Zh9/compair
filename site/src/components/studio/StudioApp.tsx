@@ -626,6 +626,7 @@ export function StudioApp() {
   const [linked, setLinked] = useState<(LinkedFiles & { view: LinkView }) | null>(null);
   const [issue, setIssue] = useState("");
   const linkedIssue = githubLink(issue);
+  const issueNow = useSteady(() => linkedIssue); // after a reload, files are compared again before the page knows the issue
   const toastTimerRef = useRef<number | null>(null);
 
   const showToast = useCallback((msg: string) => {
@@ -1491,7 +1492,8 @@ export function StudioApp() {
         const url = new URL(window.location.href);
         url.search = "?files=1";
         // After a reload it opens again. Where its files are not kept, they are chosen again with the same settings.
-        url.hash = new URLSearchParams({ units: pairUnits(batch), ...(linkedIssue && { source: linkedIssue }) }).toString();
+        const linkIssue = issueNow();
+        url.hash = new URLSearchParams({ units: pairUnits(batch), ...(linkIssue && { source: linkIssue }) }).toString();
         window.history.replaceState({ ...window.history.state, compairOpen: review.key }, "", url);
       } catch (err) {
         if (!abort.signal.aborted) {
@@ -1510,7 +1512,7 @@ export function StudioApp() {
         }
       }
     },
-    [applyPendingRestore, installReview, linked, linkedIssue, rememberReview, showToast, source, variants],
+    [applyPendingRestore, installReview, issueNow, linked, rememberReview, showToast, source, variants],
   );
 
   const handleLoadPrUrl = useCallback(async () => {

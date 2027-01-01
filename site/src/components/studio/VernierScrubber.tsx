@@ -277,7 +277,7 @@ export function VernierScrubber({
       )}
 
       {onToggleLights && (
-        <button type="button" className="studio-bar-btn is-icon-only" onClick={onToggleLights} aria-keyshortcuts={studioActions.lights.key}
+        <button type="button" className="studio-bar-btn is-icon-only studio-lights-btn" onClick={onToggleLights} aria-keyshortcuts={studioActions.lights.key}
           {...studioHint({ ...studioActions.lights, label: lit ? "Turn off lights" : "Turn on lights" })} aria-label={lit ? "Turn off lights" : "Turn on lights"}>
           <IconLights on={lit} />
         </button>

@@ -3755,6 +3755,13 @@ html[data-studio-theme="dark"] :is(.studio-root, .studio-setup),
   }
 }
 
+/* A narrow phone has room for the other buttons only, at the size of a finger. */
+@media (max-width: 429px) {
+  .studio-lights-btn {
+    display: none;
+  }
+}
+
 /* The first line has room to name the linked issue. */
 @media (min-width: 390px) and (max-width: 480px) and (min-height: 451px) {
   .studio-topbar-left .studio-pr-chip > span {
@@ -3772,13 +3779,7 @@ html[data-studio-theme="dark"] :is(.studio-root, .studio-setup),
   .studio-bottom-bar {
     gap: 0;
   }
-  .studio-mode-group {
-    grid-template-columns: repeat(3, 52px);
-    width: 156px;
-  }
-  .studio-mode-indicator,
   .studio-root .studio-mode-btn {
-    width: 52px;
     font-size: var(--ui-text-xs);
   }
 }
@@ -3839,6 +3840,7 @@ html[data-studio-theme="dark"] :is(.studio-root, .studio-setup),
   .studio-top-btn,
   .studio-top-btn.is-icon-only,
   .studio-bar-btn,
+  .studio-bar-btn.is-icon-only,
   .studio-icon-close,
   .studio-cat-clear,
   .studio-cat-quick-btn,
@@ -3868,17 +3870,13 @@ html[data-studio-theme="dark"] :is(.studio-root, .studio-setup),
 
 @media (max-width: 340px) {
   .studio-mode-group {
-    grid-template-columns: repeat(3, 52px);
-    width: 156px;
+    grid-template-columns: repeat(3, 51px);
+    width: 153px;
   }
   .studio-mode-indicator,
-  .studio-mode-btn {
-    width: 52px;
+  .studio-root .studio-mode-btn {
+    width: 51px;
     font-size: 11px;
-  }
-  .studio-bar-btn,
-  .studio-bar-btn.is-icon-only {
-    min-width: 32px;
   }
 }
 

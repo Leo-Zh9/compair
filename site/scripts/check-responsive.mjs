@@ -134,7 +134,7 @@ export async function checkResponsive() {
       await p.goto(root + "studio/?sample=jubilee-groovemount");
       await p.getByRole("region", { name: "Review progress" }).waitFor();
       const btn = name => p.getByRole("button", { name, exact: true });
-      const bar = ".studio-bottom-bar button:not(.studio-pan-btn), .studio-pan-btn:visible"; // phones have no Pan
+      const bar = ".studio-bottom-bar button:visible"; // phones have no Pan and no lights
       await btn("Collapse inspector").click();
       for (const theme of ["dark", "light"]) {
         if (theme === "light") await btn("Dark mode").click();
@@ -220,10 +220,10 @@ export async function checkResponsive() {
             await sample.scrollIntoViewIfNeeded();
             assert.ok(await sample.evaluate(el => {
               const b = el.getBoundingClientRect(), modal = el.closest(".studio-popover-surface").getBoundingClientRect();
-              return b.height >= 40 && b.left >= modal.left && b.right <= modal.right && b.top >= modal.top && b.bottom <= modal.bottom + 1;
+              return b.height >= (innerWidth <= 900 || matchMedia("(pointer: coarse)").matches ? 44 : 32) && b.left >= modal.left && b.right <= modal.right && b.top >= modal.top && b.bottom <= modal.bottom + 1;
             }), context + ": sample fits the menu");
           }
-          assert.equal(await sampleButtons.first().getAttribute("aria-checked"), "true");
+          assert.equal(await menu.locator("[aria-checked=true]").count(), 0, "the open sample is not in the menu");
           await p.keyboard.press("Escape");
         }
       }
