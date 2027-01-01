@@ -1,88 +1,13 @@
 // Compare two boards. A footprint that moved is one change, and tracks that came or went are one for each layer and net.
-import type { Change, EntityChange, Remark } from "../types.ts";
-import { placeStep, type Board, type Fields, type Footprint, type Item, type Value } from "./board.ts";
-import { bounds, cellOf, cellsNear, type Point } from "./entities.ts";
-import { maxParts, maxTriangles } from "./limits.ts";
-import type { Document, Joined, RecordItem } from "./records.ts";
-import { comparePieces, count, notCompared } from "./remarks.ts";
-import { segmentsOf, strokes } from "./boardStrokes.ts";
-
-const near = (a: number, b: number) => Math.abs(a - b) <= placeStep;
-const nearPoint = (p: Point, q: Point) => near(p[0], q[0]) && near(p[1], q[1]);
-const apart = (p: Point, q: Point) => Math.hypot(p[0] - q[0], p[1] - q[1]);
-const turnBetween = (a: number, b: number) => Math.abs(((((b - a) % 360) + 540) % 360) - 180);
-const alike = (a: Value | undefined, b: Value | undefined) =>
-  a?.length === b?.length && (a ?? []).every((v, i) => v === b![i] || (typeof v === "number" && typeof b![i] === "number" && near(v, b![i] as number)));
-const alikeFields = (a: Fields, b: Fields) => a.size === b.size && [...a].every(([key, value]) => b.has(key) && alike(value, b.get(key)));
-const show = (value: Value | undefined) => value?.map((v) => (typeof v === "number" ? String(+v.toFixed(6)) : v)).join(", ");
-const number = (n: number) => +n.toFixed(3);
-function grouped<T>(list: T[], keyOf: (one: T) => string) {
-  const groups = new Map<string, T[]>();
-  for (const one of list) if (!groups.get(keyOf(one))?.push(one)) groups.set(keyOf(one), [one]);
-  return groups;
-}
-
-// The same places, also drawn from the other end or from another corner
-function sameShape({ points: a, loop, kind, turn, ends }: Item, { points: b, turn: to, ends: others }: Item) {
-  const n = a.length;
-  if (n !== b.length || String(ends) !== String(others)) return false;
-  if (a.every((p, i) => nearPoint(p, b[i]))) return kind !== "text" || turnBetween(turn, to) <= placeStep;
-  if (loop) return b.some((q, s) => nearPoint(a[0], q) && [1, -1].some((step) => a.every((p, i) => nearPoint(p, b[(((s + step * i) % n) + n) % n]))));
-  return n > 1 && kind !== "zone" && a.every((p, i) => nearPoint(p, b[n - 1 - i]));
-}
-
-type Paired = { pairs: [Item, Item][]; gone: Item[]; come: Item[] };
-const middle = (points: Point[]) => [0, 1].map((k) => points.reduce((sum, p) => sum + p[k], 0) / (points.length || 1));
-
-// Pair what has the same kind, layer and place. Of several on top of each other, those with the same net and the same
-// settings go together.
-function pairPlaces(old: Item[], now: Item[], tag: (item: Item) => string): Paired {
-  const pairs: [Item, Item][] = [];
-  const whole = (item: Item) => JSON.stringify([tag(item), item.net, item.turn, item.points, [...item.fields]]);
-  const same = grouped(now, whole);
-  const gone = old.filter((a) => {
-    const b = same.get(whole(a))?.pop();
-    if (b) pairs.push([a, b]);
-    return !b;
-  });
-  const rest = new Set([...same.values()].flat()), cells = grouped([...rest], (b) => tag(b) + cellOf(middle(b.points)));
-  const like = gone.map((a) => cellsNear(middle(a.points)).flatMap((cell) => cells.get(tag(a) + cell) ?? []).filter((b) => sameShape(a, b)));
-  const found = new Set<Item>();
-  for (const wanted of [3, 2, 1, 0])
-    gone.forEach((a, i) => {
-      const b = like[i].find((b) => rest.has(b) && 2 * +(a.net === b.net) + +alikeFields(a.fields, b.fields) === wanted);
-      if (!b) return;
-      rest.delete(b);
-      like[i] = [];
-      found.add(a);
-      pairs.push([a, b]);
-    });
-  return { pairs, gone: gone.filter((a) => !found.has(a)), come: now.filter((b) => rest.has(b)) };
-}
-
-// Pair what has the same key. Of several, those that are closest go together.
-function pairKeys<T>(old: T[], now: T[], keys: ((one: T) => string)[], far: (a: T, b: T) => number) {
-  const pairs: [T, T][] = [];
-  for (const key of keys) {
-    const groups = new Map<string, [T[], T[]]>();
-    [old, now].forEach((list, side) => list.forEach((one) => {
-      const name = key(one);
-      if (!name) return;
-      if (!groups.has(name)) groups.set(name, [[], []]);
-      groups.get(name)![side].push(one);
-    }));
-    const done = new Set<T>();
-    for (const [as, bs] of groups.values()) {
-      const all = as.flatMap((a) => bs.map((b) => ({ a, b, far: far(a, b) }))).sort((p, q) => p.far - q.far);
-      for (const { a, b } of all) if (!done.has(a) && !done.has(b)) {
-        pairs.push([a, b]);
-        done.add(a).add(b);
-      }
-    }
-    [old, now] = [old, now].map((list) => list.filter((one) => !done.has(one)));
-  }
-  return { pairs, gone: old, come: now };
-}
+import type { EntityChange } from "../types.ts";
+import type { Board, Footprint } from "./board.ts";
+import type { Point } from "./entities.ts";
+import { placeStep, type Item } from "./kicad.ts";
+import {
+  apart, collect, grouped, leftPieces, listed, middle, nearPoint, nouns, number, pairKeys, pairPlaces, quoted, sameShape, show, size, tally, turnBetween,
+  type Edit, type Paired,
+} from "./kicadChanges.ts";
+import { count, notCompared } from "./remarks.ts";
 
 // Logos can have the same name and lie on top of each other, so their sides, turns and layers count too.
 function pairFootprints(old: Footprint[], now: Footprint[]) {
@@ -136,69 +61,13 @@ function sheetMove(a: Board, b: Board) {
   };
 }
 
-type Edit = { field: string; before?: string; after?: string; by?: string };
-const listed = (all: string[], names = [...new Set(all)]) => names.slice(0, 3).join(", ") + (names.length > 3 ? ` and ${names.length - 3} more` : "");
-const nouns: Record<string, string> = { track: "track", poly: "polygon", rect: "rectangle", text: "text", zone: "zone" };
-function tally(items: { kind: string }[], other?: string) {
-  const all = new Map<string, number>();
-  for (const { kind } of items) all.set(other ?? nouns[kind] ?? kind, (all.get(other ?? nouns[kind] ?? kind) ?? 0) + 1);
-  return [...all].map(([noun, n]) => count(n, noun)).join(", ");
-}
 const perLayer = (items: Item[]) => [...grouped(items, (item) => item.layer)].map(([layer, list]) => `${tally(list)} on ${layer || "no layer"}`).join(", ") || "none";
-const quoted = (text: string) => `“${text.replace(/\s+/g, " ").slice(0, 60)}”`;
 const net = (name: string) => name || "no net";
-const size = (points: Point[]) => {
-  const [low, high] = bounds(points);
-  return `${number(high[0] - low[0])} × ${number(high[1] - low[1])} mm`;
-};
-// Two long texts from where they differ
-function shorter(before: string | undefined, after: string | undefined, most = 300) {
-  if (Math.max(before?.length ?? 0, after?.length ?? 0) <= most) return [before, after];
-  let same = 0;
-  while (before?.[same] !== undefined && before[same] === after?.[same]) same++;
-  const from = Math.max(0, same - 40);
-  return [before, after].map((text) => text && (from ? "…" : "") + text.slice(from, from + most) + (text.length > from + most ? "…" : ""));
-}
 
 export function compareBoards(old: Board, now: Board) {
   const moved = sheetMove(old, now), a = moved?.board ?? old, b = now;
   const sameFormat = a.version === b.version;
-  let unsaid = 0; // settings that only the file of another KiCad version has
-  const base = new Map<string, RecordItem>(), head = new Map<string, RecordItem>(), joined: Joined[] = [];
-  const remarks: Remark[] = [];
-
-  // One thing in the view. Its lines are the same object in both files when they are the same.
-  const drawn: { id: string; name: string; path: string[]; before?: Point[][]; after?: Point[][]; changed: boolean }[] = [];
-  const draw = (id: string, name: string, path: string[], before: Point[][] | undefined, after: Point[][] | undefined, changed = true) => {
-    drawn.push({ id, name: name.slice(0, 200) || "No name", path, before, after, changed });
-    return id;
-  };
-  const row = (name: string, ids: string[], change: Omit<Change, "name" | "level" | "occ">, entities?: EntityChange[]) => {
-    const sides = [change.before, change.after], words = sides.filter((side) => typeof side === "string");
-    // A list cannot show the end of a line.
-    const [before, after] = words.length ? shorter(...(sides.map((side) => (side as string | undefined)?.replaceAll("\n", " ⏎ ")) as [string?, string?])) : sides;
-    joined.push({ ...change, before, after, field: change.field?.slice(0, 100), name: name.slice(0, 300), ids, entities: entities?.slice(0, 200) ?? [] });
-  };
-
-  // The same edit of several things is one row.
-  const edits = new Map<string, { edit: Edit; names: string[]; ids: Set<string>; title?: (n: number) => string }>();
-  function edited(name: string, id: string, edit: Edit, title?: (n: number) => string) {
-    const key = JSON.stringify([title?.(0), edit.by ? [edit.field, edit.by] : edit]);
-    if (!edits.has(key)) edits.set(key, { edit, names: [], ids: new Set(), title });
-    edits.get(key)!.names.push(name);
-    edits.get(key)!.ids.add(id);
-  }
-  function fieldEdits(p: Fields, q: Fields, before = ""): Edit[] {
-    return [...new Set([...p.keys(), ...q.keys()])].flatMap((field) => {
-      const [v, w] = [p.get(field), q.get(field)];
-      if (alike(v, w)) return [];
-      if (!sameFormat && (!v || !w)) {
-        unsaid++;
-        return [];
-      }
-      return [{ field: before + field, before: show(v), after: show(w) }];
-    });
-  }
+  const { draw, row, edited, fieldEdits, documents, versions, skip } = collect(sameFormat);
 
   const shifted = (title: string, from: Point, to: Point): Edit => ({
     field: title + "place in the footprint (mm)", before: show(from), after: show(to), by: show(from.map((v, k) => number(to[k] - v))),
@@ -260,7 +129,7 @@ export function compareBoards(old: Board, now: Board) {
       if (!x || !y) {
         // Without its text there is nothing to see.
         if (sameFormat || /^(Reference|Value)$/.test(key)) say({ field: title.trim(), before: x ? "shown" : "hidden", after: y ? "shown" : "hidden" });
-        else unsaid++;
+        else skip();
         continue;
       }
       if (!nearPoint(x.points[0], y.points[0])) detail(shifted(title, x.points[0], y.points[0]));
@@ -425,39 +294,12 @@ export function compareBoards(old: Board, now: Board) {
       all.map(([before, after]) => ({ name: "net", category: "metadata_changed", field: "name", before, after })));
   }
 
-  for (const { edit: { by, ...edit }, names, ids, title } of edits.values()) {
-    // Those that moved together have different places.
-    const all = by && names.length > 1 ? { field: edit.field.replace(" (mm)", ""), before: undefined, after: `moved by ${by} mm` } : edit;
-    const alike = ids.size > 1 && new Set(names).size === 1 ? `${ids.size} × ` : "";
-    row(title ? title(names.length) : alike + listed(names), [...ids], { category: "property_changed", ...all }, names.slice(0, 200).map((name) => ({ name: name || title!(1), category: "property_changed", ...all })));
-  }
   for (const [key, { path, name, items }] of still) draw("still\n" + key, name, path, undefined, linesOf(items), false);
 
-  if (drawn.length > maxParts) throw new Error("Choose a board with at most 5,000 footprints and groups of changes.");
-  // Each line has twelve triangles. What only repeats the look of a footprint goes first.
-  const room = maxTriangles / 12;
-  for (const side of ["before", "after"] as const)
-    if (drawn.reduce((sum, one) => sum + segmentsOf(one[side] ?? one.after ?? []), 0) > room) throw new Error("The board has too many lines to show. Choose a smaller board.");
-  for (const { id, name, path, before, after, changed } of drawn) {
-    const after_ = after && strokes(after, name, path), before_ = changed ? before && strokes(before, name, path) : after_;
-    const record = (part: typeof after_, side: string): RecordItem => ({ name, level: "board", fields: new Map(changed ? [["", side]] : []), parts: part?.index.length ? [part] : [] });
-    if (before_) base.set(id, record(before_, "old"));
-    if (after_) head.set(id, record(after_, "new"));
-  }
-
-  const left = moved ? undefined : comparePieces(a.left, b.left);
-  // The Action takes at most 600 characters, and there are many kinds of things to leave out.
-  const all = [...b.left.values()].reduce((sum, list) => sum + list.length, 0);
-  if (left && left.text.length > 600) left.text = `Left out: ${count(all, "thing")} of ${b.left.size} kinds.${left.differs ? " Some of them differ." : ""}`;
-  if (left) remarks.push(left);
   const counts = (pieces: Board["left"]) => new Map([...pieces].map(([noun, list]) => [noun, list.length]));
   const unseen = moved && notCompared(counts(a.left), counts(b.left));
-  if (unseen) remarks.push(unseen);
-  if (!sameFormat) remarks.push({
-    kind: "not_compared", differs: unsaid > 0,
-    text: "The files are from different KiCad versions." + (unsaid ? ` ${count(unsaid, "setting")} that only one of them has ${unsaid === 1 ? "was" : "were"} not compared.` : ""),
-  });
-  const notes = ["KiCad board in millimeters, as in the file. Tracks are shown as center lines. Copper fills are not drawn, and texts are small crosses."];
-  const documents: [Document, Document] = [{ items: base, notes }, { items: head, notes, joined }];
-  return { documents, remarks, moved };
+  return {
+    documents: documents("board", "KiCad board in millimeters, as in the file. Tracks are shown as center lines. Copper fills are not drawn, and texts are small crosses."),
+    remarks: [...(moved ? (unseen ? [unseen] : []) : leftPieces(a.left, b.left)), ...versions()], moved,
+  };
 }

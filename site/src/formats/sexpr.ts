@@ -3,7 +3,7 @@ import { Damaged } from "./unsupported.ts";
 // A list of KiCad's S-expressions: its first word, then words and lists.
 export type Sexpr = [string, ...(string | Sexpr)[]];
 
-const damaged = () => new Damaged("The KiCad board is damaged or cut off. Save it again in KiCad.");
+const damaged = () => new Damaged("The KiCad file is damaged or cut off. Save it again in KiCad.");
 const space = (c: number) => c === 32 || (c >= 9 && c <= 13);
 const escapes: Record<string, string> = { n: "\n", r: "\r", t: "\t" };
 const deepest = 64;
@@ -64,7 +64,7 @@ export function* sexprs(text: string, name: string, whole: ReadonlySet<string>):
     }
   }
   skip();
-  if (text[at] !== "(" || open() !== name) throw new Error("Expected a KiCad board. The file does not begin like one.");
+  if (text[at] !== "(" || open() !== name) throw new Error(`Expected a KiCad ${name === "kicad_sch" ? "schematic" : "board"}. The file does not begin like one.`);
   for (;;) {
     skip();
     if (at >= text.length) throw damaged();

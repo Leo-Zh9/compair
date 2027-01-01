@@ -25,9 +25,9 @@ export function meshText(bytes: Uint8Array) {
 }
 
 // KiCad writes UTF-8 only.
-export function boardText(bytes: Uint8Array) {
+export function kicadText(bytes: Uint8Array) {
   const text = decode(bytes);
-  if (text === undefined) throw new Error("The letters of this KiCad board cannot be read. Save it again in KiCad.");
+  if (text === undefined) throw new Error("The letters of this KiCad file cannot be read. Save it again in KiCad.");
   return text;
 }
 

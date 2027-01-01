@@ -5,9 +5,9 @@
 ## Usage
 
 - [Documentation](https://compair-cad.vercel.app/docs/): browser workflow, supported file types, units and coverage, report sharing and GitHub reviews.
-- [Review workbench](https://compair-cad.vercel.app/studio/): compare a base CAD or mesh model with up to four revisions, or two URDF, Xacro, SDF, DXF, SVG, LightBurn (Beta), DWG (Beta), MuJoCo or KiCad board files.
+- [Review workbench](https://compair-cad.vercel.app/studio/): compare a base CAD or mesh model with up to four revisions, or two URDF, Xacro, SDF, DXF, SVG, LightBurn (Beta), DWG (Beta), MuJoCo or KiCad files.
 - [Home](https://compair-cad.vercel.app/): overview, supported formats and sample comparison.
-- [Format guide](https://github.com/Leo-Zh9/compair/blob/main/docs/formats.md): STEP/STP, IGES/IGS, BREP, FreeCAD FCStd, STL, OBJ, PLY, 3MF, GLB/glTF, DAE, Rhino 3DM (Beta), URDF/Xacro, Gazebo SDF, DXF, SVG, LightBurn (Beta), DWG (Beta), MuJoCo MJCF and KiCad boards (.kicad_pcb); supported entities and limits differ by format.
+- [Format guide](https://github.com/Leo-Zh9/compair/blob/main/docs/formats.md): STEP/STP, IGES/IGS, BREP, FreeCAD FCStd, STL, OBJ, PLY, 3MF, GLB/glTF, DAE, Rhino 3DM (Beta), URDF/Xacro, Gazebo SDF, DXF, SVG, LightBurn (Beta), DWG (Beta), MuJoCo MJCF, KiCad boards (.kicad_pcb) and KiCad schematics (.kicad_sch); supported entities and limits differ by format.
 - [GitHub review guide](https://github.com/Leo-Zh9/compair/blob/main/docs/github-review.md): run the Action in a repository and produce review reports.
 - [Source and local usage](https://github.com/Leo-Zh9/compair): source code, license and instructions.
 

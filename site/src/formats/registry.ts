@@ -1,5 +1,5 @@
 // Browser import families; only files from the same family can be compared.
-type Family = "model" | "robot" | "drawing" | "board";
+type Family = "model" | "robot" | "drawing" | "board" | "schematic";
 type Group = "cad" | "mesh" | "structured";
 
 export type BrowserFormat = {
@@ -32,6 +32,7 @@ export const browserFormats: readonly BrowserFormat[] = [
   { name: "SVG", extensions: ["svg"], family: "drawing", group: "structured" },
   { name: "LightBurn", extensions: ["lbrn2", "lbrn"], family: "drawing", group: "structured", beta: true },
   { name: "KiCad board", extensions: ["kicad_pcb"], family: "board", group: "structured" },
+  { name: "KiCad schematic", extensions: ["kicad_sch"], family: "schematic", group: "structured" },
 ];
 
 export const extensions = browserFormats.flatMap((format) => format.extensions);

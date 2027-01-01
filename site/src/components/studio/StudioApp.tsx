@@ -3945,7 +3945,7 @@ export function StudioApp() {
                   </button>
                   <details className="studio-comparison-limits">
                     <summary>Comparison limits</summary>
-                    <p>{browserFormats.map(({ extensions }) => extensions[0].toUpperCase()).join(", ").replace("3DM", "Rhino 3DM").replace("XML", "MuJoCo XML").replace("KICAD_PCB", "KiCad boards")}. {betaLine} Up to 100 MB each, about 200 MB for binary STL, or 20 MB for DWG.</p>
+                    <p>{browserFormats.map(({ extensions }) => extensions[0].toUpperCase()).join(", ").replace("3DM", "Rhino 3DM").replace("XML", "MuJoCo XML").replace("KICAD_PCB", "KiCad boards").replace("KICAD_SCH", "KiCad schematics")}. {betaLine} Up to 100 MB each, about 200 MB for binary STL, or 20 MB for DWG.</p>
                     <BrowserLimits formats={LOCAL_FORMATS} />
                   </details>
                   {source.kind === "empty" && intakeSamples}

@@ -21,8 +21,9 @@ Open [Compare files](https://compair-cad.vercel.app/studio/?files=1) and choose 
 | LightBurn LBRN2 or LBRN (Beta) | Cut layer, coordinates and sizes of rectangles, ellipses, paths and groups | Cut settings such as speed and power are not compared. Texts, images and polygons are left out and counted. |
 | KiCad board (`.kicad_pcb`) | Footprints with reference, value, library, place, turn and side, their pads and graphics, tracks, vias, zones, graphics, texts, the board outline and board settings | KiCad 5 and later. Copper fills, teardrops, dimensions, groups, tables, pictures, embedded files, net classes, plot settings, hidden texts and schematic links are left out and counted. See [KiCad boards](#kicad-boards). |
 | AutoCAD DWG (Beta) | The same as DXF | Saved in the format of AutoCAD 2000, 2004, 2007, 2010, 2013 or 2018, up to 20 MB. 3D solids are refused. See [AutoCAD DWG](#autocad-dwg). |
+| KiCad schematic (`.kicad_sch`) | Symbols with reference, value, footprint and other fields, place, turn and unit, library symbols, labels, sheets and their pins, wires, buses, junctions, graphics and texts, and which pins are connected on the sheet | KiCad 6 and later. One sheet at a time: other sheets are listed by name and file, and not opened. Pictures, tables, groups, rule areas and embedded files are left out and counted. See [KiCad schematics](#kicad-schematics). |
 
-Compare two files from the same family. A STEP plate and an STL print can be compared directly. Drawings pair with drawings, boards with boards and robots with robots. Local 3D comparisons allow up to 5,000 parts and four million triangles per revision. The browser checks both limits after import. The nodes of a DAE or glTF, with all copies, and the groups of an OBJ are counted before that, and more than 50,000 are refused. Public GitHub previews and ordinary local files are limited to 100 MB each. A local binary STL can reach 200,000,084 bytes (four million 50-byte triangles plus the header). The models in a 3MF must also fit within 200 MB after decompression.
+Compare two files from the same family. A STEP plate and an STL print can be compared directly. Drawings pair with drawings, boards with boards, schematics with schematics and robots with robots. Local 3D comparisons allow up to 5,000 parts and four million triangles per revision. The browser checks both limits after import. The nodes of a DAE or glTF, with all copies, and the groups of an OBJ are counted before that, and more than 50,000 are refused. Public GitHub previews and ordinary local files are limited to 100 MB each. A local binary STL can reach 200,000,084 bytes (four million 50-byte triangles plus the header). The models in a 3MF must also fit within 200 MB after decompression.
 
 These are upper bounds. Browser memory, tessellation and model structure can limit a comparison first. For a large assembly, export the same affected subassembly from both revisions with the same origin and units. Keep full-resolution CAD for verification. The browser uses an activity-aware watchdog with an idle timeout of 120 seconds for CAD inputs (60 seconds for non-CAD inputs), reset by worker stage progress and heartbeats, bounded by a finite ceiling (`max(120 s + 6 s/MB for CAD, 360 s)` for CAD and `120 s` for non-CAD). The CAD kernel can use 2 GB of memory in the browser.
 
@@ -132,6 +133,18 @@ These are refused with a message, not left out:
 Damage inside a DWG of AutoCAD 2000 is not always noticed, because that format has fewer checksums.
 
 To have the Action run on pull requests that only change a DWG, add `- "**/*.[dD][wW][gG]"` to the `paths` of the workflow.
+
+## KiCad schematics
+
+Choose two `.kicad_sch` files that KiCad 6 or later saved. Older schematics, `.sch` files among them, are refused. Save them once in a newer KiCad. Each sheet is a file of its own, so compare the sheets one by one. Other sheets on it are listed by name and file, and not opened.
+
+Symbols are matched by their id, then by reference. Reference, value, footprint, other fields, unit and flags such as "do not populate" are listed one by one. What moved by the same distance in the same direction is one row, such as "R1, C3, U2 and 4 more: Moved 12.7 mm". A change in a library symbol is one row for all its uses, and so is the place of texts.
+
+Connections are worked out from wires, junctions, pins, labels and power symbols on this sheet. When a pin is joined with other pins than before, or its net got another name, the row names both nets, such as "R2 pin 1 · connection: VCC → GND". Moving a symbol with its wires changes no connection. A net without a label is named after one of its pins. Connections that lead through other sheets or through the members of a bus are not followed.
+
+A wire that was split or joined at the same place is no change. Neither is saving a file again in another order or with other ids. When the files come from different KiCad versions, settings that only one of them states are counted and not listed. Fields that a person adds and "do not populate" are listed in any version.
+
+Pictures, tables, groups, rule areas, embedded files and unused library symbols are left out. The report says how many there are and how many differ. The numbers of pages and power symbols are mentioned when they differ. The view shows labels and texts as lines.
 
 ## Robotics
 
