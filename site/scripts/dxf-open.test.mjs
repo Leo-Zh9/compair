@@ -186,8 +186,27 @@ test("DXF refusal messages explain the reason in plain words", async () => {
   await assert.rejects(run([circle(1, 2, 5, 39, "4,2")], plate), /decimal comma, as in 4,2/);
   assert.deepEqual(await changes([...plate, ["TEXT", 8, "0", 10, 0, 20, 0, 40, 2, 1, "bolt 4,2"]], [...plate, ["TEXT", 8, "0", 10, 0, 20, 0, 40, 2, 1, "bolt 4,2"]]), []);
 
-  // Other invalid numeric values still say invalid numeric value.
-  await assert.rejects(run([line("1x", 0, 10, 0)], plate), /Missing or invalid numeric value/);
+  // Any other fault is named with the shape and its line, and without the words of the file.
+  const said = async (entities, text, blocks) => {
+    const error = await run(entities, entities, { blocks }).then(() => assert.fail("it opened"), (e) => e), line = Number(/, line (\d+)\)/.exec(error.message)?.[1]);
+    assert.equal(error.message.replace(/line \d+/, "line N"), text + " Export it again.");
+    return new TextDecoder().decode(dxfFile(entities, { blocks }).bytes).split(/\r?\n/)[line - 1].trim();
+  };
+  const curve = (...rest) => ["SPLINE", 8, "0", 70, 0, 71, 3, ...rest], wave = [[0, 0], [1, 2], [2, 2], [3, 0]].flatMap(([x, y]) => [10, x, 20, y]), knots = (...all) => all.flatMap((k) => [40, k]);
+  for (const bad of ["1x", "@UNITS@", "nan", "0x10"]) assert.equal(await said([circle(1, 1), line(bad, 0, 10, 0)], "A number in the DXF cannot be read (LINE, line N)."), "LINE");
+  for (const [entity, text] of [
+    [["LINE", 8, "0", 11, 4, 21, 4], "A shape in the DXF lacks a coordinate (LINE, line N)."],
+    [["CIRCLE", 8, "0", 10, 4, 20, 4], "A shape in the DXF lacks a value (CIRCLE, line N)."],
+    [["LWPOLYLINE", 8, "0", 10, 4, 20, 4], "A shape in the DXF lacks the number of its corners (LWPOLYLINE, line N)."],
+    [curve(...knots(0, 0, 0, 1, 1), ...wave), "A spline in the DXF lacks knots (SPLINE, line N)."],
+    [curve(...knots(0, 0, 0, 0, 1, 1, 0.5, 1), ...wave), "A spline in the DXF cannot be read (SPLINE, line N)."],
+    [curve(), "A spline in the DXF lacks points (SPLINE, line N)."],
+  ]) assert.equal(await said([...plate, entity], text), entity[0]);
+  // In a block it is the line of the shape there, or of the block
+  const place = ["INSERT", 8, "0", 2, "B", 10, 0, 20, 0];
+  assert.equal(await said([...plate, place], "A number in the DXF cannot be read (CIRCLE, line N).", [["B", [0, 0], [circle("?", 0)]]]), "CIRCLE");
+  assert.equal(await said([...plate, place], "A number in the DXF cannot be read (BLOCK, line N).", [["B", ["?", 0], [circle(0, 0)]]]), "BLOCK");
+  assert.equal(await said([...plate, [...place, 50, "?"]], "A number in the DXF cannot be read (INSERT, line N).", [["B", [0, 0], [circle(0, 0)]]]), "INSERT");
   await assert.rejects(run([line("1".repeat(501), 0, 10, 0)], plate), /number in the DXF is too long/);
 
   // Other plain refusal messages.
