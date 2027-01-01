@@ -52,7 +52,9 @@ A drawing is shown from straight above. Drag or use the arrow keys to move it, a
 
 The DWG format has no public specification. A library, [dwgdxf](https://github.com/ducflair/dwgdxf), turns the file into DXF on your device, and the drawing is then compared as described above. Units, blocks, texts, layouts and limits are the same. The library is loaded only for a DWG.
 
-AutoCAD 2018 and later save in the 2018 format, which is read, and so are the formats of 2000 to 2013. Older drawings, such as R14, are refused. Save them in a newer format.
+AutoCAD 2018 and later save in the 2018 format, which is read, and so are the formats of R13 to 2013. Older drawings, such as R12, are refused. Save them in a newer format.
+
+The formats of R13 and R14 cannot hold the unit of a drawing. When only one of the two files is that old, it is read in the unit that the other file states, or in the one that you chose when that is not millimeters, and the report says which. R13 cannot hold a hatch either. AutoCAD saves one as a block of lines there, which is listed beside a newer file, with a remark.
 
 A DWG can be compared with a DXF, or with a DWG of another version. Each writes texts, dimensions and filled areas in its own way, so these are then only counted, not compared.
 
@@ -63,7 +65,7 @@ These are refused with a message, not left out:
 - A file with a password, or in which the library finds a part that it cannot read.
 - A spline that only passes near its points, within a fit tolerance, one that ends where it starts and has no direction at both ends, one with two equal points in a row, and a closed ring with a double knot, or with uneven knots and also weights, another degree than 3 or a size below a hundred-millionth of its distance from the origin. On a paper layout such a spline is skipped like the other shapes there. A DXF from AutoCAD has their exact course.
 
-Damage inside a DWG of AutoCAD 2000 is not always noticed, because that format has fewer checksums.
+Damage inside a DWG of AutoCAD 2000 or older is not always noticed, because those formats have fewer checksums.
 
 The Action reads DWG on `main`, but not at the commit in the README. With a commit that reads it, add `- "**/*.[dD][wW][gG]"` to the `paths` of the workflow.
 

@@ -11,8 +11,8 @@ import { corrected } from "./splines.ts";
 type Converted = { dxf: Uint8Array; skippedRecords: number; diagnostics: { code: string }[] };
 export type Convert = (bytes: Uint8Array) => Converted | Promise<Converted>;
 
-// The file begins with its version: AutoCAD 2000, 2004, 2007, 2010, 2013 and 2018. Later releases write the last one.
-const versions = ["AC1015", "AC1018", "AC1021", "AC1024", "AC1027", "AC1032"];
+// The file begins with its version: AutoCAD R13, R14, 2000, 2004, 2007, 2010, 2013 and 2018. Later releases write the last one.
+const versions = ["AC1012", "AC1014", "AC1015", "AC1018", "AC1021", "AC1024", "AC1027", "AC1032"];
 export const dwgVersion = (bytes: Uint8Array) => String.fromCharCode(...bytes.subarray(0, 6));
 
 const locked = "This DWG has a password. Save it without one.";
@@ -61,7 +61,7 @@ function withSplines(text: string) {
 async function dwgText(bytes: Uint8Array, load: Reader["dwg"]) {
   const version = dwgVersion(bytes);
   if (!version.startsWith("AC")) throw new Damaged("This is not a DWG file, or it is damaged. Download or export it again.");
-  if (!versions.includes(version)) throw new Unsupported("Only DWG files in the formats of AutoCAD 2000 to 2018 are read. Save this one in the 2018 format.");
+  if (!versions.includes(version)) throw new Unsupported("Only DWG files in the formats of AutoCAD R13 to 2018 are read. Save this one in the 2018 format.");
   if (version > "AC1015" && bytes[24] & 1) throw new Unsupported(locked);
   const convert = await load!().catch((cause) => {
     throw new Error("The DWG reader could not be loaded. Try again.", { cause });
