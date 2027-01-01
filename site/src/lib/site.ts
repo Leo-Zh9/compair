@@ -4,4 +4,4 @@ export const SITE_TITLE = SITE_NAME + ": free CAD revision comparison";
 export const SITE_URL = "https://compair-cad.vercel.app/";
 export const SOURCE_URL = "https://github.com/Leo-Zh9/compair";
 export const DOCS_URL = SOURCE_URL + "/blob/main/docs/";
-export const DEFAULT_SAMPLE = "jubilee-groovemount";
+export const DEFAULT_SAMPLE = "upsat-power-board";

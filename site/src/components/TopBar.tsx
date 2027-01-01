@@ -20,27 +20,20 @@ export function IconCheck() {
   );
 }
 
+export function IconX() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M4 4l8 8M12 4l-8 8" />
+    </svg>
+  );
+}
+
 export function StudioBrand() {
   return (
     <Link href="/" prefetch={false} className="studio-brand" aria-label={`${SITE_NAME} home`}>
       <svg viewBox={logo.viewBox} aria-hidden="true" dangerouslySetInnerHTML={{ __html: logo.markup }} />
       <span className="studio-brand-text">{SITE_NAME}</span>
     </Link>
-  );
-}
-
-export function FilesTrigger({ name, detail, ...button }: { name: string; detail?: string | false } & React.ComponentProps<"button">) {
-  return (
-    <button type="button" className="studio-files-trigger" aria-haspopup="dialog" {...button}>
-      <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h3l1.4 1.6h4.6A1.5 1.5 0 0 1 14 6.1v5.4a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 11.5v-7Z" />
-      </svg>
-      <span className="studio-files-trigger-text">
-        <span className="studio-files-trigger-name">{name}</span>
-        {detail && <span className="studio-files-trigger-ver">{detail}</span>}
-      </span>
-      <span className="studio-chevron" aria-hidden="true"><IconChevronDown /></span>
-    </button>
   );
 }
 

@@ -27,6 +27,7 @@ const MAX_STORE_CHARS = 128_000;
 const sha256 = /^[a-f0-9]{64}$/;
 const gitSha = /^[a-f0-9]{40}$/;
 const repoName = /^[a-z\d-]+\/[a-z\d_.-]+$/i;
+const groupedRepo = /^[a-z\d-]+(\/[a-z\d_.-]+){1,4}$/i; // GitLab has groups inside groups
 const shortId = /^[a-z\d][a-z\d_-]{0,127}$/;
 const rowKey = /^(0|[1-9]\d*)$/;
 
@@ -120,7 +121,7 @@ function sourcePin(source: DecisionSource) {
     }
     case "pr":
     case "sample": {
-      if (!repoName.test(source.repo) || !pinPath(source.repo)) throw new Error("Invalid repository.");
+      if (!(source.kind === "pr" ? repoName : groupedRepo).test(source.repo) || !pinPath(source.repo)) throw new Error("Invalid repository.");
       const base = gitPin(source.base), head = gitPin(source.head), repo = source.repo.toLowerCase();
       if (kind(base.path) !== kind(head.path)) throw new Error("Mismatched formats.");
       if (source.kind === "pr") {

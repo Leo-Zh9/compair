@@ -156,7 +156,7 @@ const samples = readdirSync(new URL("../public/samples", import.meta.url));
 // What a sample has and the page does not read, so no review has a place for it.
 const without = (thing, names) => Object.fromEntries(Object.entries(thing).filter(([name]) => !names.includes(name)));
 test("every sample of the site passes the check and comes back as the page shows it", () => {
-  assert.equal(samples.length, 6);
+  assert.equal(samples.length, 10);
   let left = 0;
   for (const name of samples) {
     const dir = `../public/samples/${name}/`, json = (from) => JSON.parse(new TextDecoder().decode(read(dir + from)));

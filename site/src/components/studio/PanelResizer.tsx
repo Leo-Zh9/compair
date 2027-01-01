@@ -166,7 +166,7 @@ export function PanelResizer({ ref, open, width, drawer, onResize, onOpen, onClo
       aria-valuenow={width ?? MIN}
       // The drawer keeps the keyboard focus within itself.
       tabIndex={drawer ? -1 : 0}
-      title="Drag to resize or hide, double-click to reset"
+      data-tip="Drag to resize or hide, double-click to reset"
       onDoubleClick={() => onResize(undefined)}
     />
   ) : (
@@ -176,7 +176,7 @@ export function PanelResizer({ ref, open, width, drawer, onResize, onOpen, onClo
       role="button"
       aria-label="Show inspector"
       tabIndex={0}
-      title="Click or drag to show the inspector"
+      data-tip="Click or drag to show the inspector"
       data-hidden
       onClick={onOpen}
     />

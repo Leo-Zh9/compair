@@ -58,6 +58,43 @@ test("a new hole marks its outline on the old face, and all of its wall", () => 
   assert.ok(Math.abs(area(marked(filled)) - 2 * circle) < 0.02 * circle);
 });
 
+test("many new holes, as in a circuit board, mark only their outlines on the old face", () => {
+  const holes = Array.from({ length: 24 }, (_, i) => [10 + 10 * (i % 8), 15 + 15 * Math.floor(i / 8)]);
+  const before = plate(), after = plate(...holes);
+  assert.ok(surfaces(0.15, 1)(before, after, [0, 0, 0]));
+  const found = area(marked(before));
+  assert.ok(Math.abs(found - 2 * holes.length * circle) < 0.02 * holes.length * circle, "marked " + found);
+});
+
+test("a piece that only touches a change is not marked along with it", () => {
+  // The lower face went up by less than the threshold, so the old outline of the new hole is not quite on it.
+  const thinner = (mesh) => {
+    for (let i = 2; i < mesh.positions.length; i += 3) if (mesh.positions[i] === 0) mesh.positions[i] = 0.05;
+    return mesh;
+  };
+  const before = plate([15, 15], [22, 40]), after = thinner(plate([15, 15.6], [22, 40], [70, 25]));
+  surfaces(0.15, 1)(before, after, [0, 0, 0], false, false);
+  for (const mesh of [before, after]) for (const { corners, normal } of marked(mesh)) {
+    if (Math.abs(normal.z) < 0.9) continue;
+    for (const p of corners) assert.ok([[15, 15], [15, 15.6], [70, 25]].some(([x, y]) => Math.hypot(p.x - x, p.y - y) < 4.4), `${p.x}, ${p.y}`);
+  }
+  assert.ok(area(marked(before)) > 1.9 * circle);
+});
+
+test("a large face stays clean when there are too many edges to cut along", () => {
+  const before = plate([15, 15]), after = plate([15, 15], [70, 25]);
+  const { index } = after, extra = 14000; // tiny triangles that differ, away from the face
+  const positions = new Float32Array(after.positions.length + 9 * extra);
+  positions.set(after.positions);
+  for (let i = 0; i < extra; i++) for (let c = 0; c < 3; c++)
+    positions.set([i % 100 + 0.01 * (c === 1), Math.floor(i / 100) * 0.4 + 0.01 * (c === 2), 40], after.positions.length + 9 * i + 3 * c);
+  const all = Uint32Array.from({ length: index.length + 3 * extra }, (_, i) => i < index.length ? index[i] : after.positions.length / 3 + i - index.length);
+  Object.assign(after, { positions, index: all });
+  surfaces(0.15, 1)(before, after, [0, 0, 0], false, false);
+  const old = area(marked(before).filter((t) => Math.abs(t.normal.z) > 0.9));
+  assert.ok(old > 1.8 * circle && old < 2.4 * circle, "marked " + old);
+});
+
 test("cutting a mesh keeps its shape, its shading and its surface closed", () => {
   const before = plate([15, 15]);
   const whole = drawn({ ...before, changedFaces: new Uint8Array(before.index.length / 3) });

@@ -5,6 +5,43 @@ import { indexParts } from "./visibility.ts";
 // records remain in the report, but are not shown on the children.
 export const UNPAINTED: Category[] = ["metadata_changed", "hierarchy_changed", "quantity_changed"];
 
+const known = new WeakMap<Report, Record<Side, Category[][]>>();
+
+// The kinds of change of each occurrence, the most important first. A change that is not drawn can name every part of an
+// assembly, so it counts only where the scene marks the part with it. A part that is new or gone has no other change.
+export function occurrenceChanges(scene: Scene, report: Report) {
+  const existing = known.get(report);
+  if (existing) return existing;
+  const of = (side: Side) => {
+    const kinds = scene[side].map(({ s }) => new Set<Category>(s && [s]));
+    for (const { category, occ } of report.changes)
+      if (!UNPAINTED.includes(category)) for (const i of occ[side]) if (!/^(added|removed)$/.test(scene[side][i]?.s ?? "")) kinds[i]?.add(category);
+    return kinds.map((set) => PRIORITY.filter((category) => set.has(category)));
+  };
+  const all = { base: of("base"), head: of("head") };
+  known.set(report, all);
+  return all;
+}
+
+// The changes that the color of a part shows. Only a reshaped part that also moved shows two: one is where its surface
+// changed, the other is the rest of it. A part whose changes are all hidden has none left to show.
+export function paintedChanges(changes: Category[], hidden: ReadonlySet<Category> = new Set()): Category[] {
+  const [first] = changes;
+  if (!first || UNPAINTED.includes(first)) return [];
+  const both = first === "geometry_modified" && changes.includes("position_modified");
+  return (both ? [first, "position_modified" as const] : [first]).filter((category) => !hidden.has(category));
+}
+
+// Whether the hidden groups take a part out of the view. A part shows until all its colors are hidden. One without a color
+// always shows. A line of a drawing has a single color.
+export function inHiddenGroups(scene: Scene, report: Report, side: Side, i: number, hidden: ReadonlySet<Category>) {
+  if (!hidden.size) return false;
+  const { s } = scene[side][i];
+  if (scene.flat) return !!s && hidden.has(s);
+  const changes = occurrenceChanges(scene, report)[side][i];
+  return paintedChanges(changes).length > 0 && !paintedChanges(changes, hidden).length;
+}
+
 // Some assemblies include alternate hardware at the same location. Group only
 // matching shapes with coincident world bounds in the same revision. Keep the
 // report, placement IDs and per-face comparisons independent of this display rule.

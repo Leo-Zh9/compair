@@ -7,7 +7,7 @@ import { changeRows } from "@/lib/rows";
 import { partName } from "@/lib/review";
 import { partChanges } from "@/lib/partChanges";
 import type { Mask } from "@/lib/visibility";
-import type { Side } from "@/types";
+import type { Category, Side } from "@/types";
 import Viewer3D, { type CameraStore, type ViewMode, type ViewerColors } from "../app/Viewer3D";
 import { ViewerGuard } from "../app/ViewerGuard";
 import type { OccurrenceKeys } from "./occurrenceIdentity";
@@ -33,9 +33,10 @@ export interface DrawingStageProps {
   fadeUnchanged: boolean;
   wipe: number;
   onWipe: (value: number) => void;
-  selected: SelectedTarget | null;
+  selection: SelectedTarget[];
   isolated: boolean;
   hiddenKeys: Set<string>;
+  hiddenCats: Set<Category>;
   synced: boolean;
   fitKey: number;
   focusKey: number;
@@ -43,13 +44,13 @@ export interface DrawingStageProps {
   startCamera: number[] | null;
   cameraRef: React.Ref<() => number[] | null>;
   onReady: (ready: boolean) => void;
-  onPickTarget: (target: SelectedTarget | null) => void;
+  onPickTarget: (target: SelectedTarget | null, add: boolean) => void;
   onHover: (info: HoverInfo | null) => void;
 }
 
 export function DrawingStage({
-  variant, identities, theme, layout, singleMode, overlayFocus, fadeUnchanged, wipe, onWipe, selected, isolated,
-  hiddenKeys, synced, fitKey, focusKey, labels, startCamera, cameraRef, onReady, onPickTarget, onHover,
+  variant, identities, theme, layout, singleMode, overlayFocus, fadeUnchanged, wipe, onWipe, selection, isolated,
+  hiddenKeys, hiddenCats, synced, fitKey, focusKey, labels, startCamera, cameraRef, onReady, onPickTarget, onHover,
 }: DrawingStageProps) {
   const { report, scene } = variant;
   const { model, stacks } = useMemo(() => partChanges(scene, report), [scene, report]);
@@ -68,20 +69,24 @@ export function DrawingStage({
   const [stopped, setStopped] = useState(false);
   const mode: ViewMode = layout === "split" ? "split" : singleMode === "wipe" ? "wipe" : "overlay";
   const standard = layout === "single" && singleMode === "standard";
-  const change = selected?.kind === "change" ? report.changes[selected.changeIndex] : undefined;
+  const last = selection.at(-1);
+  const change = last?.kind === "change" ? report.changes[last.changeIndex] : undefined;
 
   const [chosen, hidden] = useMemo(() => {
     const chosen: Mask = { base: new Set(), head: new Set() }, hidden: Mask = { base: new Set(), head: new Set() };
+    const changes = selection.flatMap(target => target.kind === "change" ? report.changes[target.changeIndex] ?? [] : []);
+    const parts = new Set(selection.flatMap(target => target.kind === "part" ? [target.partKey] : []));
     for (const side of sides) scene[side].forEach((occ, i) => {
       const key = identities.key(variant.id, side, i);
-      const picked = change ? change.occ[side].includes(i) : selected?.kind === "part" && selected.partKey === key;
+      const own = changes.filter(change => change.occ[side].includes(i));
+      const picked = own.length > 0 || parts.has(key);
       // The standard view is the new revision, with what was removed and where the selected part was.
-      const old = standard && side === "base" && occ.s !== "removed" && !(picked && change?.category === "position_modified");
-      if (hiddenKeys.has(key) || old || (isolated && selected && !picked)) hidden[side].add(i);
+      const old = standard && side === "base" && occ.s !== "removed" && !own.some(change => change.category === "position_modified");
+      if (old || (!picked && (hiddenKeys.has(key) || (isolated && selection.length > 0) || (occ.s && hiddenCats.has(occ.s))))) hidden[side].add(i);
       else if (picked) chosen[side].add(i);
     });
     return [chosen, hidden];
-  }, [scene, variant.id, identities, selected, change, standard, isolated, hiddenKeys]);
+  }, [scene, variant.id, identities, selection, report, standard, isolated, hiddenKeys, hiddenCats]);
 
   useImperativeHandle(cameraRef, () => () => pair.current.cameras[mode === "split" ? "head" : mode]?.slice(0, 6) ?? null, [mode]);
 
@@ -121,8 +126,8 @@ export function DrawingStage({
           front={mode === "overlay" && !standard && overlayFocus === "old" ? "base" : "head"}
           labels={labels}
           linked={synced}
-          dim={!!selected || fadeUnchanged}
-          active={change?.category}
+          dim={selection.length > 0 || fadeUnchanged}
+          active={selection.length === 1 ? change?.category : undefined} // several keep their own colors
           wipe={wipe}
           onWipe={onWipe}
           cameras={pair.current.cameras}
@@ -130,7 +135,7 @@ export function DrawingStage({
           hidden={hidden}
           frameKey={focusKey}
           fitKey={fitKey}
-          onPick={(side, i) => onPickTarget(i === null ? null : targetAt(variant, side, i, identities.key(variant.id, side, i)))}
+          onPick={(side, i, add) => onPickTarget(i === null ? null : targetAt(variant, side, i, identities.key(variant.id, side, i)), add)}
           onHover={(side, i) => {
             if (i === null) return onHover(null);
             const target = targetAt(variant, side, i, identities.key(variant.id, side, i));

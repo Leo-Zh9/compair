@@ -6,7 +6,7 @@ const mesh = (name, height) => ({ name, mimeType: "text/plain", buffer: Buffer.f
   `v 0 0 0\nv 20 0 0\nv 0 20 0\nv 0 0 ${height}\nf 1 3 2\nf 1 2 4\nf 1 4 3\nf 2 3 4\n`) });
 const openPair = async p => {
   await p.goto(root + "studio/?files=1");
-  const picker = p.getByRole("dialog", { name: "Files and versions" });
+  const picker = p.getByRole("dialog", { name: /^(New comparison|Change files)$/ });
   await picker.locator("input[type=file]").nth(0).setInputFiles(mesh("base.obj", 20));
   await picker.locator("input[type=file]").nth(1).setInputFiles(mesh("head.obj", 24));
   await picker.getByRole("button", { name: "Compare", exact: true }).click();
@@ -14,7 +14,7 @@ const openPair = async p => {
   assert.match(await p.getByRole("group", { name: "Detected changes" }).innerText(), /Reshaped/);
 };
 const checkProgress = async p => {
-  assert.match(await p.getByRole("region", { name: "Review progress" }).innerText(), /0 of 1 approved · 1 unresolved/);
+  assert.match(await p.getByRole("region", { name: "Review progress" }).innerText(), /0 of 1 approved\s*1 unresolved/);
 };
 const browser = await chromium.launch({
   executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined,
@@ -30,7 +30,8 @@ try {
     const studio = gl => gl.canvas.closest?.(".studio-stage");
     proto.getUniformLocation = function(program, name) {
       const location = locate.call(this, program, name);
-      if (location) names.set(location, name);
+      // Not the floor, which is not where the parts are
+      if (location && !locate.call(this, program, "shadow")) names.set(location, name);
       return location;
     };
     // All meshes in this fixture have the same model transform.

@@ -242,6 +242,9 @@ export function nextRefinementTier(pass1Tier: PrecisionTier, headroomRatio?: num
   return "high";
 }
 
+// Triangles can be off by the deflection on both sides, so only a part read this finely can be told to differ by `threshold`.
+export const readFinely = (tier: PrecisionTier, threshold: number) => 2 * resolveOcctParams(tier).linearDeflection <= threshold;
+
 export type RefinementSelection = {
   targetTier: PrecisionTier | undefined;
   baseDefIds: string[];
@@ -257,11 +260,12 @@ function normalizePartName(name: string): string {
 
 /**
  * Identifies the unique SplitDefinition `defId`s associated with flagged
- * `cad_threshold_unverified` remarks or `geometry_inconclusive` changes.
+ * `cad_threshold_unverified` remarks or `geometry_inconclusive` changes, and with
+ * reshaped parts that Pass 1 read too coarsely to show where they differ.
  * Skips when Pass 1 already ran at `high` or `ultra`. Strictly caps per-side defs.
  */
 export function selectRefinementDefs(
-  report: Pick<Report, "changes" | "remarks">,
+  report: Pick<Report, "changes" | "remarks" | "error_bounds">,
   scene: Pick<Scene, "base" | "head" | "pairs">,
   basePlan: SplittablePlan,
   headPlan: SplittablePlan,
@@ -276,7 +280,7 @@ export function selectRefinementDefs(
     reason,
   });
 
-  const targetTier = nextRefinementTier(options.pass1Tier, options.headroomRatio);
+  let targetTier = nextRefinementTier(options.pass1Tier, options.headroomRatio);
   if (!targetTier) {
     return empty(
       options.pass1Tier === "high" || options.pass1Tier === "ultra"
@@ -287,7 +291,15 @@ export function selectRefinementDefs(
 
   const inconclusiveChanges = report.changes.filter((c) => c.category === "geometry_inconclusive");
   const unverifiedRemarks = (report.remarks ?? []).filter((r) => r.kind === "cad_threshold_unverified");
-  if (inconclusiveChanges.length === 0 && unverifiedRemarks.length === 0) {
+  const threshold = report.error_bounds?.significanceThresholdMm ?? Infinity;
+  const reshapedChanges = readFinely(options.pass1Tier, threshold) ? [] : report.changes.filter((c) => c.category === "geometry_modified");
+  if (reshapedChanges.length) {
+    for (let finer: PrecisionTier | undefined = targetTier; finer; finer = nextRefinementTier(finer, options.headroomRatio)) {
+      targetTier = finer;
+      if (readFinely(finer, threshold)) break;
+    }
+  }
+  if (inconclusiveChanges.length === 0 && unverifiedRemarks.length === 0 && reshapedChanges.length === 0) {
     return empty("No unverified or inconclusive CAD differences.");
   }
 
@@ -323,24 +335,40 @@ export function selectRefinementDefs(
   const matchedPairs: Array<{ baseDefId: string; headDefId: string }> = [];
   let capped = false;
 
+  const partners = { base: new Map<string, Set<string>>(), head: new Map<string, Set<string>>() };
+  const join = (side: "base" | "head", from: string, to: string) =>
+    partners[side].set(from, (partners[side].get(from) ?? new Set()).add(to));
+  for (const [bi, hi] of scene.pairs) {
+    const b = baseOccToDef(bi), h = headOccToDef(hi);
+    if (b && h) (join("base", b, h), join("head", h, b));
+  }
+
+  // A definition is compared with all its partners, so they are all read again, or none: a fine mesh against a
+  // coarse one would seem to be a change.
   const tryAddPair = (baseDefId: string | undefined, headDefId: string | undefined) => {
-    if (!baseDefId || !headDefId) return;
-    const key = `${baseDefId}\0${headDefId}`;
-    if (pairSeen.has(key)) return;
-    const nextBaseCount = selectedBase.size + (selectedBase.has(baseDefId) ? 0 : 1);
-    const nextHeadCount = selectedHead.size + (selectedHead.has(headDefId) ? 0 : 1);
-    if (nextBaseCount > maxDefs || nextHeadCount > maxDefs) {
+    if (!baseDefId || !headDefId || pairSeen.has(`${baseDefId}\0${headDefId}`)) return;
+    const bases = new Set([baseDefId]), heads = new Set([headDefId]);
+    for (let size = 0; size !== bases.size + heads.size; ) {
+      size = bases.size + heads.size;
+      for (const b of bases) partners.base.get(b)?.forEach((h) => heads.add(h));
+      for (const h of heads) partners.head.get(h)?.forEach((b) => bases.add(b));
+    }
+    if (new Set([...selectedBase, ...bases]).size > maxDefs || new Set([...selectedHead, ...heads]).size > maxDefs) {
       capped = true;
       return;
     }
-    selectedBase.add(baseDefId);
-    selectedHead.add(headDefId);
-    pairSeen.add(key);
-    matchedPairs.push({ baseDefId, headDefId });
+    const add = (b: string, h: string) => {
+      if (pairSeen.has(`${b}\0${h}`)) return;
+      pairSeen.add(`${b}\0${h}`);
+      matchedPairs.push({ baseDefId: b, headDefId: h });
+    };
+    add(baseDefId, headDefId);
+    for (const b of bases) selectedBase.add(b), partners.base.get(b)?.forEach((h) => add(b, h));
+    for (const h of heads) selectedHead.add(h);
   };
 
-  // 1. Prioritize geometry_inconclusive changes using exact paired scene indices.
-  for (const change of inconclusiveChanges) {
+  // 1. Prioritize geometry_inconclusive changes, then reshaped parts, using exact paired scene indices.
+  for (const change of [...inconclusiveChanges, ...reshapedChanges]) {
     const baseIndices = change.occ.base ?? [];
     const headIndices = change.occ.head ?? [];
     for (const bi of baseIndices) {
@@ -523,7 +551,7 @@ export async function runTwoPhaseSplitCompare<TOut extends TwoPhaseCompareResult
   const pass2Deflection = targetParams.linearDeflection;
 
   try {
-    onStage?.("Refining ambiguous parts…");
+    onStage?.("Looking closely at the changed parts…");
     const refinedBase = await tessellateSubset("base", selection.baseDefIds, targetParams, targetTier, signal);
     signal?.throwIfAborted();
     const refinedHead = await tessellateSubset("head", selection.headDefIds, targetParams, targetTier, signal);
@@ -608,7 +636,7 @@ export async function runTwoPhaseSplitCompare<TOut extends TwoPhaseCompareResult
     if (mixedDeflection) {
       const notes = patchedReport.notes ? [...patchedReport.notes] : [];
       notes.push(
-        `Pass-2 refined ${baseOverrides.size} old / ${headOverrides.size} new definitions at ${pass2Deflection} mm deflection; remaining parts kept Pass-1 ${pass1Deflection} mm deflection, so reported error_bounds retain ${effectiveDeflection} mm.`,
+        `${baseOverrides.size} old and ${headOverrides.size} new parts were read again, to within ${pass2Deflection} mm. The others were read to within ${pass1Deflection} mm.`,
       );
       patchedReport.notes = notes;
     }

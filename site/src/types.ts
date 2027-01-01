@@ -135,6 +135,7 @@ export interface SampleInfo {
   focus?: string;
   notes?: Record<string, string>; // by part, shown in the row of its change
   repo: string;
+  host?: string; // where the repository is, unless it is on GitHub
   license: string;
   license_url: string;
   upstream_label: string;

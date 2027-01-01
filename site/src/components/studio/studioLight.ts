@@ -1,6 +1,6 @@
 import {
   BackSide, BoxGeometry, Color, DoubleSide, Mesh, MeshBasicMaterial, NoBlending, OrthographicCamera, PlaneGeometry, PMREMGenerator,
-  Scene, ShaderMaterial, SphereGeometry, Vector2, WebGLRenderTarget, type Box3, type WebGLRenderer,
+  Quaternion, Scene, ShaderMaterial, SphereGeometry, Vector2, Vector3, WebGLRenderTarget, type Box3, type WebGLRenderer,
 } from "three";
 import { FullScreenQuad } from "three/examples/jsm/postprocessing/Pass.js";
 
@@ -53,6 +53,7 @@ export class FloorShadow {
   private kept = new Map<string, WebGLRenderTarget>();
   private scratch = new WebGLRenderTarget(SIZE, SIZE);
   private camera: OrthographicCamera; // looks up from below the floor
+  private stage?: Quaternion;
   private quad = new FullScreenQuad();
   private height = new ShaderMaterial({
     side: DoubleSide,
@@ -77,32 +78,47 @@ export class FloorShadow {
       }`,
   });
 
-  constructor(bounds: Box3, radius: number, light: boolean) {
-    const half = radius * 2, x = (bounds.min.x + bounds.max.x) / 2, y = (bounds.min.y + bounds.max.y) / 2, z = bounds.min.z - radius * 0.004;
+  constructor(private bounds: Box3, private radius: number, light: boolean) {
+    const half = radius * 2;
     this.camera = new OrthographicCamera(-half, half, half, -half, 0, radius * 0.7);
-    this.camera.position.set(x, y, z);
-    this.camera.lookAt(x, y, z + 1);
     this.camera.layers.set(SOLID);
     this.mesh = new Mesh(new PlaneGeometry(half * 2, half * 2), new ShaderMaterial({
       transparent: true,
       depthWrite: false,
-      uniforms: { shadow: { value: null } },
+      uniforms: { shadow: { value: null }, strength: { value: 1 } },
       vertexShader: "varying vec2 at; void main() { at = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
       // The camera looks up, so its picture is mirrored. A dark stage gets a faint pool of light for the shadow to show on.
-      fragmentShader: `varying vec2 at; uniform sampler2D shadow;
+      fragmentShader: `varying vec2 at; uniform sampler2D shadow; uniform float strength;
         void main() {
           float fade = smoothstep(1.0, ${light ? "0.55" : "0.0"}, length(at * 2.0 - 1.0));
           float dark = texture2D(shadow, vec2(1.0 - at.x, at.y)).a;
-          gl_FragColor = ${light ? "vec4(0.05, 0.045, 0.04, dark * 0.42 * fade)" : "vec4(vec3(0.17, 0.18, 0.2) * (1.0 - 0.9 * dark), 0.8 * fade * fade)"};
+          gl_FragColor = ${light ? "vec4(0.05, 0.045, 0.04, dark * 0.42 * fade * strength)" : "vec4(vec3(0.17, 0.18, 0.2) * (1.0 - 0.9 * dark), 0.8 * fade * fade * strength)"};
         }`,
     }));
-    this.mesh.position.set(x, y, z);
     this.mesh.renderOrder = -1;
     this.mesh.raycast = () => {};
     this.mesh.visible = false;
   }
 
+  /** Puts the floor under the model as it stands. `stage` takes a direction of the stage to the same one of the model. */
+  stand(stage: Quaternion) {
+    if (this.stage?.equals(stage)) return;
+    this.stage = stage.clone();
+    const up = new Vector3(0, 0, 1).applyQuaternion(stage), size = this.bounds.getSize(new Vector3());
+    const height = Math.abs(size.dot(up.clone().round())), at = this.bounds.getCenter(new Vector3()).addScaledVector(up, -height / 2 - this.radius * 0.004);
+    this.mesh.position.copy(at);
+    this.mesh.quaternion.copy(stage);
+    this.camera.position.copy(at);
+    this.camera.up.set(0, 1, 0).applyQuaternion(stage);
+    this.camera.lookAt(at.add(up));
+    this.forget();
+  }
+
+  set strength(value: number) { this.mesh.material.uniforms.strength.value = value; }
+
   show(gl: WebGLRenderer, scene: Scene, view: string) {
+    this.mesh.visible = false;
+    if (!this.mesh.material.uniforms.strength.value) return;
     let target = this.kept.get(view);
     if (!target) {
       target = new WebGLRenderTarget(SIZE, SIZE);

@@ -2,8 +2,8 @@ import sampleIndex from "../sample-index.json";
 import type { SampleInfo } from "../types.ts";
 import { DEFAULT_SAMPLE } from "./site.ts";
 
-// Written by scripts/build_index.py from scripts/samples.json and datasets/manifest.json.
-// Adding a sample: a line in samples.json, then scripts/build-samples.sh <name>.
+// Written by scripts/build-file-samples.ts from scripts/file-samples.json, and for the earlier samples
+// by scripts/build_index.py from scripts/samples.json and datasets/manifest.json.
 const allSamples = sampleIndex as unknown as SampleInfo[];
 
 export const sampleByName = (name: string | null | undefined) =>

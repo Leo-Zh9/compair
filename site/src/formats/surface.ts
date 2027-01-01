@@ -57,6 +57,13 @@ function sample(src: ParsedPart, target: ParsedPart, own: Uint32Array, shift: Ve
     samples = 0;
   // Marking a change only needs to know whether a point is off, and then the search can stop early.
   const beyond = (point: Vector3) => (nearest(point, hit, tolerance, 1.001 * tolerance)?.distance ?? Infinity) > tolerance;
+  // The same, but it also tells where the other surface is right there from where only an edge of it is near.
+  const apart = (point: Vector3, normal: Vector3) => {
+    const found = nearest(point, hit, 0, 1.001 * tolerance);
+    if (!found || found.distance > tolerance) return 1;
+    t.subVectors(found.point, point);
+    return t.addScaledVector(normal, -t.dot(normal)).length() <= tolerance / 8 ? -1 : 0;
+  };
   // The search stops at a distance that changes nothing: at most the largest one so far, and at most
   // the limit that the caller asks about.
   function check(limit: number) {
@@ -113,7 +120,7 @@ function sample(src: ParsedPart, target: ParsedPart, own: Uint32Array, shift: Ve
     record(result.distance, face);
     return result;
   };
-  return { max, samples, faces, loose, hot, tree, beyond, probe, record, witness, measured: () => ({ max, samples }) };
+  return { max, samples, faces, loose, hot, tree, beyond, apart, probe, record, witness, measured: () => ({ max, samples }) };
 }
 
 // How closely the parts without a difference were looked at: the largest distance between two points,
@@ -127,7 +134,8 @@ export type Closeness = {
 // A quick look takes fewer points: enough to see that a part does not fit, but not that it does.
 export function surfaces(tolerance: number, count: number, area = 0, look: Closeness = { apart: 0, gaps: new Map() }, least = 2000) {
   const budget = Math.max(512, Math.min(100000, Math.floor(500000 / count)));
-  const allowance = { pieces: 20000 }; // shared by all parts, so that many edits stay fast
+  // Shared by all parts, so that many edits stay fast.
+  const allowance = { pieces: 40000, looks: 1000000, halves: 40000, checks: 3000000 };
   const verification = { remaining: 240000 };
   let planarFaces = 40000; // bounded extra work for the entire comparison
   const v = new Vector3(), t = new Vector3();
@@ -219,19 +227,29 @@ export function surfaces(tolerance: number, count: number, area = 0, look: Close
     measured(max);
     if (max > tolerance) {
       let marks: Marks[] | undefined;
+      const moved = new Vector3();
       const exact = () => {
+        // A part of a large assembly got few points: enough to find a change, but not all of its outline.
+        const closer = (side: typeof left, src: ParsedPart, dst: ParsedPart, own: typeof ownA, by: Vector3, count: number) => {
+          const looks = 4 * own.length;
+          if (looks <= most || looks > allowance.looks) return side;
+          allowance.looks -= looks;
+          const full = sample(src, dst, own, by, tolerance, looks, count);
+          for (const marks of ["faces", "loose", "hot"] as const) side[marks].forEach((mark, i) => { if (mark) full[marks][i] = 1; });
+          return full;
+        };
+        const l = closer(left, a, b, ownA, shift, points[0]), r = closer(right, b, a, ownB, back, points[1]);
         // An opening can be entirely absent from one revision: its exact
         // residual rectangle perimeter edges cut the covering sheet without
         // flooding the shared edge or piece limits with the whole mesh.
-        const onB = planar && proof ? proof.edges[1] : outline(a, shift, left);
-        const onA = planar && proof ? proof.edges[0] : outline(b, back, right);
-        const cutsA = cut(a, left.faces, onA, right.tree, (at) => left.beyond(at.add(shift)), tolerance, allowance);
-        const cutsB = cut(b, right.faces, onB, left.tree, (at) => right.beyond(at.add(back)), tolerance, allowance);
-        return [{ changedFaces: left.faces, changedCuts: cutsA }, { changedFaces: right.faces, changedCuts: cutsB }];
+        const onB = planar && proof ? proof.edges[1] : outline(a, shift, l);
+        const onA = planar && proof ? proof.edges[0] : outline(b, back, r);
+        const cutsA = cut(a, l.faces, onA, r.tree, (at) => l.beyond(at.add(shift)), tolerance, allowance, (at, normal) => l.apart(moved.copy(at).add(shift), normal));
+        const cutsB = cut(b, r.faces, onB, l.tree, (at) => r.beyond(at.add(back)), tolerance, allowance, (at, normal) => r.apart(moved.copy(at).add(back), normal));
+        return [{ changedFaces: l.faces, changedCuts: cutsA }, { changedFaces: r.faces, changedCuts: cutsB }];
       };
       a.changedFaces = left.faces;
       b.changedFaces = right.faces;
-      const moved = new Vector3();
       a.beyond = (at) => left.beyond(moved.copy(at).add(shift));
       b.beyond = (at) => right.beyond(moved.copy(at).add(back));
       a.outline = () => (marks ??= exact())[0];

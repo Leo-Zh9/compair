@@ -3,9 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import { asset } from "@/lib/paths";
 import { sampleByName } from "@/lib/samples";
-import { DEFAULT_SAMPLE } from "@/lib/site";
 
-const sample = sampleByName(DEFAULT_SAMPLE);
+const sample = sampleByName("jubilee-groovemount");
 const clamp = (x: number, low: number, high: number) => Math.min(high, Math.max(low, x));
 // Yaw, pitch and zoom of the camera of the still renders.
 const rest = [0, 0, 1];
@@ -189,7 +188,7 @@ export function Revision() {
             {mode === "static" ? "Static preview" : mode === "loading" ? "Loading preview…" : null}
           </span>
           {mode === "interactive" && (
-            <button ref={resetButton} type="button" className="assembly-reset" aria-label="Reset view" title="Reset view" onClick={() => resetView.current()}>
+            <button ref={resetButton} type="button" className="assembly-reset" aria-label="Reset view" data-tip="Reset view" onClick={() => resetView.current()}>
               <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M3 6a5.2 5.2 0 1 1 .5 5M3 2.8V6h3.3" />
               </svg>
@@ -213,7 +212,7 @@ export function Revision() {
         </div>
       </div>
       <figcaption>
-        <a className="assembly-review-link" href={asset("/studio/") + "?sample=" + DEFAULT_SAMPLE}>Open this review <span aria-hidden="true">↗</span></a>
+        <a className="assembly-review-link" href={asset("/studio/") + "?sample=" + sample.name}>Open this review <span aria-hidden="true">↗</span></a>
         <small>
           <a href={"https://github.com/" + sample.repo}>Machine Agency</a> · <a href={sample.license_url}>CC BY 4.0</a> · Adapted
         </small>
