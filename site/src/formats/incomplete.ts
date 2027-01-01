@@ -25,15 +25,16 @@ function wrongLines(text: string) {
   return false;
 }
 
-// A word in the list of shapes of a BREP file that is no number, kind of shape or continuity (3CN). The kernel
-// can run on without end from there.
-const stray = /(?<!\S)(?!(?:[-+ie]?\d+|-?\d+(?:\.\d*)?(?:[eE][-+]?\d+)?|\*|Ve|Ed|Wi|Fa|Sh|So|CS|Co|\d*[CG][\dN])(?!\S))\S/;
+// A word in a BREP file that is no number, name of a list, kind of shape or continuity (3CN), and a corner without
+// its tolerance and three coordinates. The kernel can run on without end from there.
+const stray = /(?<!\S)(?!(?:[-+ie]?\d+|-?\d+(?:\.\d*)?(?:[eE][-+]?\d+)?|\*(?=[ \t\r]*\n)|Locations|Curve2ds|Curves|Polygon3D|PolygonOnTriangulations|Surfaces|Triangulations|TShapes|Ve|Ed|Wi|Fa|Sh|So|CS|Co|(?:\d+|(?<=^4[ \t]+))(?:C[0-3N]|G[12]))(?!\S))\S/m;
+const corner = /^Ve\s*\n(?![ \t]*\S+[ \t\r]*\n[ \t]*\S+[ \t]+\S+[ \t]+\S+[ \t\r]*$)/m;
 
 // A BREP file ends with its shapes, after their number. The last line names the shape that holds the others.
 function endOfBrep(text: string) {
   const [, announced, shapes = ""] = /^TShapes (\d+)\s*$([^]*)/m.exec(text) ?? [];
   const count = shapes.match(/^(?:Ve|Ed|Wi|Fa|Sh|So|CS|Co)\s*$/gm)?.length;
-  return count === +announced && !stray.test(shapes.slice(0, shapes.lastIndexOf("*"))) && /\*\s+[-+ie]\d+ \d+[^*]*$/.test(shapes) ? text.lastIndexOf("*") : -1;
+  return count === +announced && !corner.test(shapes) && !stray.test(text.slice(text.search(/^Locations\s/m), text.lastIndexOf("*"))) && /\*\s+[-+ie]\d+ \d+[^*]*$/.test(shapes) ? text.lastIndexOf("*") : -1;
 }
 
 const begins: Record<string, RegExp> = {
@@ -55,7 +56,7 @@ export function otherForm(type: string, text: string) {
 // does not begin like one of them is left to the kernel, which refuses it.
 export function incomplete(type: string, bytes: Uint8Array) {
   const brep = type === "brep", text = new TextDecoder("latin1").decode(bytes);
-  if (!begins[type].test(text)) return false;
+  if (!begins[type].test(text) && !(brep && /^CASCADE Topology V/m.test(text))) return false; // the kernel reads a BREP from that line on
   const end = brep ? endOfBrep(text) : endOfIges(text);
   return end < 0 || text.slice(0, end).includes("\0") || (!brep && wrongLines(text));
 }
