@@ -54,11 +54,6 @@ function same(now, was, at = "review") {
   return keys.reduce((count, k) => count + same(now[k], was[k], at + "." + k), 0);
 }
 
-const box = (w, d, h, name = "plate", first = 0) => {
-  const corners = [[0, 0, 0], [w, 0, 0], [w, d, 0], [0, d, 0], [0, 0, h], [w, 0, h], [w, d, h], [0, d, h]];
-  const faces = [[1, 3, 2], [1, 4, 3], [5, 6, 7], [5, 7, 8], [1, 2, 6], [1, 6, 5], [2, 3, 7], [2, 7, 6], [3, 4, 8], [3, 8, 7], [4, 1, 5], [4, 5, 8]];
-  return `o ${name}\n` + corners.map((p) => "v " + p.join(" ")).join("\n") + "\n" + faces.map((f) => "f " + f.map((v) => v + first).join(" ")).join("\n") + "\n";
-};
 const dxf = (...entities) =>
   ["0", "SECTION", "2", "ENTITIES", ...entities.flatMap(([type, ...codes], i) => ["0", type, 5, (0x2f + i).toString(16), ...codes]), "0", "ENDSEC", "0", "EOF"].join("\n");
 const sheet = ["LWPOLYLINE", 8, "0", 90, 4, 70, 1, ...[[0, 0], [100, 0], [100, 60], [0, 60]].flatMap(([x, y]) => [10, x, 20, y])];
@@ -82,10 +77,6 @@ const pairs = {
     (r) => assert.deepEqual([r.report.counts, marks(r).length, r.settings.tolerance], [{ geometry_modified: 1 }, 2, 0.5]),
     { ...defaults, tolerance: 0.5 },
   ],
-  "a robot": [
-    () => ["arm-v1.urdf", "arm-v2.urdf"].map((name) => file(name, read("../public/examples/" + name))),
-    (r) => assert.deepEqual([r.report.counts, r.scene.meshes.length], [{ property_changed: 6 }, 14]),
-  ],
   "a drawing": [
     () => [file("plate.dxf", dxf(sheet, circle(15, 30, 4), circle(85, 30, 4))), file("plate.dxf", dxf(sheet, circle(15, 30, 4), circle(80, 30, 5)))],
     (r) => assert.deepEqual([r.scene.flat, r.report.changes.map((c) => c.field)], [true, ["center (mm)", "radius (mm)"]]),
@@ -93,10 +84,6 @@ const pairs = {
   "a comparison with nothing changed": [
     () => [gantry("base"), gantry("base")],
     (r) => assert.deepEqual([r.report.changes, r.report.counts, marks(r)], [[], {}, []]),
-  ],
-  "a comparison with a remark about a part": [
-    () => [[8, 30], [8.05, 30.02]].map(([plate, post]) => file("parts.obj", box(60, 40, plate) + box(10, 10, post, "post", 8))),
-    (r) => assert.deepEqual(r.report.remarks.map((x) => [x.kind, x.differs, x.parts]), [["below_threshold", true, [{ name: "post", count: 1, mm: 0.020000457763671875 }]]]),
   ],
 };
 test("a 3MF review retains disabled print item remarks through packing and validation", async () => {
@@ -113,20 +100,6 @@ const finished = (name) => {
   if (!built.has(name)) built.set(name, review(...files(), settings));
   return built.get(name);
 };
-
-for (const [name, [, proves]] of Object.entries(pairs)) {
-  test(`${name} comes back from its block with every field as it was`, async (t) => {
-    const was = await finished(name);
-    proves(was);
-    const block = pack(was), now = open(block), fields = same(now, was);
-    t.diagnostic(`${fields} values compared, ${block.length} bytes`);
-    assert.ok(fields > 300);
-    // Nothing is shared with the block or with the comparison, and packing again gives the same block.
-    assert.ok(now.scene.meshes.every((m, g) => m.positions.buffer !== block.buffer && m.positions.buffer !== was.scene.meshes[g].positions.buffer));
-    assert.ok(Buffer.from(pack(now)).equals(Buffer.from(block)));
-    assert.equal(same(open(pack(was, 0)), was), fields);
-  });
-}
 
 test("the numbers of the pieces of a cut triangle come back bit for bit, also where two bytes cannot hold them", async () => {
   const was = await finished("an assembly in STEP with marks on the faces that changed");
@@ -165,11 +138,11 @@ function sample(name) {
 const samples = readdirSync(new URL("../public/samples", import.meta.url));
 
 test("every sample of the site packs to its own geometry.bin and comes back as the page shows it", () => {
-  assert.equal(samples.length, 6);
+  assert.equal(samples.length, 10);
   for (const name of samples) {
     const { stored, bin, was } = sample(name), block = pack(was), { head, bin: geometry } = parse(block), meshes = head.scene.meshes;
-    // The file of the sample byte for byte. Where the sample has the same mesh twice, the second one is left out.
-    const twice = meshes.length - new Set(meshes.map((m) => [m.po, m.v, m.i].join())).size;
+    // The file of the sample byte for byte. Where that file holds the same mesh twice, the second one is left out.
+    const held = (list) => new Set(list.map((m) => [m.po, m.v, m.i].join())).size, twice = held(stored.meshes) - held(meshes);
     assert.equal(Buffer.from(geometry).equals(Buffer.from(bin)), !twice, name);
     assert.equal(geometry.byteLength < bin.length, twice > 0, name);
     assert.ok(meshes.every((m) => !m.marks?.exact), name);

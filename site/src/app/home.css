@@ -767,6 +767,7 @@ html[data-studio-theme="dark"] .home,
 }
 
 .format-suffixes {
+  position: relative; /* above the light, also when nothing moves */
   --format-gap: clamp(16px, 3vw, calc(32 * var(--u)));
   overflow-x: auto;
   padding: calc(12 * var(--u)) calc(4 * var(--u));
@@ -800,6 +801,10 @@ html[data-studio-theme="dark"] .home,
 .format-suffixes li {
   flex: 0 0 auto;
   white-space: nowrap;
+}
+
+.format-suffixes small {
+  font-size: var(--text-small);
 }
 
 /* The loop: the list and its copy move left by the width of one, then start again. Each is at least as wide as

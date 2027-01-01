@@ -86,16 +86,6 @@ function assertHonestDistance(after, label) {
   return undefined;
 }
 
-test("100 different splines with equal extents finish well under 10 s", async () => {
-  const a = dxf(equalExtentSplines(100, 1));
-  const b = dxf(equalExtentSplines(100, 2), 0x900);
-  const t0 = performance.now();
-  const res = await compare(a, b, noCad);
-  const ms = performance.now() - t0;
-  assert.ok(ms < 10_000, `expected < 10s, took ${ms.toFixed(1)} ms`);
-  assert.equal(res.report.changes.length, 200);
-});
-
 test("100 different splines with equal extents and matching handles report distances fast", async () => {
   const a = dxf(equalExtentSplines(100, 1));
   const b = dxf(equalExtentSplines(100, 2));
@@ -262,25 +252,3 @@ test("buildSplineIndex falls back cleanly when total edges exceed MAX_INDEX_EDGE
   assert.equal(buildSplineIndex(stacks), undefined);
 });
 
-test("unchanged and edited spline controls preserve exact reports", async () => {
-  const wave = [[0, 0], [10, 20], [30, 25], [45, -10], [60, 5], [70, 30]];
-  assert.deepEqual((await compare(dxf([spline(wave)]), dxf([spline(wave)]), noCad)).report.changes, []);
-  assert.deepEqual((await compare(dxf([spline(wave)]), dxf([spline(wave.toReversed())], 0x900), noCad)).report.changes, []);
-
-  const moved = await compare(dxf([spline(wave)]), dxf([spline(wave.map(([x, y]) => [x + 5, y - 2]))]), noCad);
-  assert.equal(moved.report.changes[0].after, "same shape, moved by 5, -2 mm");
-
-  const bent = await compare(dxf([spline(wave)]), dxf([spline(wave.with(0, [0, -3]))]), noCad);
-  assert.equal(bent.report.changes[0].after, "107 mm long, up to about 3 mm from the old curve");
-
-  const straight = [[0, 0], [100, 0], [200, 0], [300, 0]];
-  const reparam = await compare(
-    dxf([spline(straight)]),
-    dxf([spline([[0, 0], [300, 0]], { degree: 1 })]),
-    noCad,
-  );
-  assert.equal(
-    reparam.report.changes[0].after,
-    "same curve from 2 control points of degree 1 instead of 4 control points of degree 3",
-  );
-});

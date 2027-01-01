@@ -16,7 +16,7 @@ export const trace = (arc: Arc) => {
 };
 
 // A bulge is the tangent of a quarter of the angle that the arc covers, above 0 when it runs counterclockwise.
-function arcFrom([x, y]: Point, [u, v]: Point, bulge: number): Arc | undefined {
+export function arcFrom([x, y]: Point, [u, v]: Point, bulge: number): Arc | undefined {
   const chord = Math.hypot(u - x, v - y);
   if ((Math.abs(bulge) * chord) / 2 < 1e-6) return undefined; // straight
   const across = (1 - bulge * bulge) / (4 * bulge);
@@ -48,6 +48,9 @@ function corner(o: Point, p: Point, q: Point, r: Point, { radius, sweep }: Arc, 
 }
 
 export function outline(points: Point[], bulges: number[], closed: boolean, unit = 1) {
+  // A corner that is written twice in a row, up to the last of six decimals, is one corner.
+  const once = points.flatMap(([x, y], i) => (points[i + 1] && Math.hypot(points[i + 1][0] - x, points[i + 1][1] - y) < 2e-6 ? [] : [i]));
+  if (once.length > 1 && once.length < points.length) [points, bulges] = [once.map((i) => points[i]), once.map((i) => bulges[i])];
   const repeats = points.length > 2 && samePoint(points[0], points.at(-1)!);
   if (repeats) points = points.slice(0, -1);
   const loop = closed || repeats,

@@ -2,7 +2,7 @@ import { DocsShell } from "./DocsShell";
 import { pageMetadata } from "@/lib/discovery";
 import { asset } from "@/lib/paths";
 import { DEFAULT_SAMPLE, DOCS_URL, SOURCE_URL } from "@/lib/site";
-import { browserFormats, formatLabel } from "@/formats/registry";
+import { browserFormats } from "@/formats/registry";
 import "../home.css";
 import "./docs.css";
 
@@ -18,11 +18,14 @@ const sections = [
 ] as const;
 
 const families = [
-  { label: "CAD exports", formats: browserFormats.filter(f => f.group === "cad"), note: "Part, placement, shape and quantity changes. Names and assemblies depend on the export." },
-  { label: "3D meshes", formats: browserFormats.filter(f => f.group === "mesh"), note: "Static surfaces and placements. Use self-contained files. Textures, alternative poses and some slicer or format-specific features are not compared." },
-  { label: "Robot descriptions", formats: browserFormats.filter(f => f.family === "robot"), note: "Links, joints and properties. Expand Xacro first; external mesh contents are not read." },
-  { label: "2D drawings", formats: browserFormats.filter(f => f.family === "drawing"), note: "ASCII DXF model-space geometry. Text, dimensions and filled areas are not visualized; limitations are reported." },
-];
+  ["CAD exports", browserFormats.filter(f => f.group === "cad")],
+  ["3D meshes", browserFormats.filter(f => f.group === "mesh")],
+  ["Robot descriptions", browserFormats.filter(f => f.family === "robot")],
+  ["2D drawings", browserFormats.filter(f => f.family === "drawing")],
+  ["Circuit boards", browserFormats.filter(f => f.family.endsWith("board"))],
+  ["Schematics", browserFormats.filter(f => f.family.endsWith("schematic"))],
+  ["Chip layouts", browserFormats.filter(f => f.family === "layout")],
+] as const;
 
 export default function DocsPage() {
   return (
@@ -44,7 +47,7 @@ export default function DocsPage() {
           <section id="local-review" aria-labelledby="local-title">
             <h2 id="local-title">Compare local files</h2>
             <ol className="docs-steps">
-              <li><strong>Choose the original and revised files.</strong> One base model and up to four CAD or mesh revisions, or one pair of robot descriptions or DXF drawings.</li>
+              <li><strong>Choose the original and revised files.</strong> One base model and up to four CAD or mesh revisions, or one pair of robot descriptions, drawings, boards, schematics or GDSII layouts.</li>
               <li><strong>Check the settings.</strong> Set units for unitless files. Export both revisions with the same origin and units.</li>
               <li><strong>Inspect the changes.</strong> Select a row to see it in both revisions, then approve or flag it where available.</li>
             </ol>
@@ -52,20 +55,25 @@ export default function DocsPage() {
           </section>
           <section id="formats" aria-labelledby="formats-title">
             <h2 id="formats-title">Supported formats</h2>
-            <p>Compare models with models, robots with robots and drawings with drawings. Export self-contained files and unpack archives first.</p>
-            <dl className="docs-formats">
-              {families.map(({ label, formats, note }) => (
-                <div key={label}>
-                  <dt>{label}</dt>
-                  <dd><div className="docs-extensions">{formats.map(formatLabel).join(" · ")}</div><p>{note}</p></dd>
-                </div>
-              ))}
-            </dl>
+            <p>Compare models with models, robots with robots and drawings with drawings. Export self-contained files and unpack archives first. <span className="docs-beta">Beta</span> types are still being tested, so check important results another way.</p>
+            {families.map(([label, formats]) => (
+              <div className="docs-formats" key={label}>
+                <h3>{label}</h3>
+                <dl>
+                  {formats.map(({ name, extensions, beta, about }) => (
+                    <div key={name}>
+                      <dt>{name}{beta && <> <span className="docs-beta">Beta</span></>}<code>{extensions.map(extension => "." + extension).join(" ")}</code></dt>
+                      <dd>{about}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </div>
+            ))}
             <p><a href={DOCS_URL + "formats.md"}>Full format limits and supported entities</a></p>
           </section>
           <section id="accuracy" aria-labelledby="accuracy-title">
             <h2 id="accuracy-title">Units and accuracy</h2>
-            <p>STL and OBJ files do not declare units; BREP and DXF can need a fallback unit. The surface threshold for models is 0.15 mm unless you change it in the comparison settings. Automatic CAD precision adapts to the files and available memory and does not guarantee measurement accuracy.</p>
+            <p>STL, OBJ and PLY files do not declare units; BREP, DXF and DWG can need a fallback unit. The surface threshold for models is 0.15 mm unless you change it in the comparison settings. Automatic CAD precision adapts to the files and available memory and does not guarantee measurement accuracy.</p>
             <div className="docs-note">
               <strong>Check the evidence, not just the change count.</strong>
               <p>Browser comparisons sample tessellated surfaces and can miss small edits. Partial or inconclusive coverage is not proof of unchanged geometry. Use the CLI or GitHub Action for exact STEP checks, and verify critical tolerances separately.</p>
@@ -83,6 +91,7 @@ export default function DocsPage() {
             <h2 id="sharing-title">Share and export</h2>
             <p>Export a Markdown or JSON report from Share. In the workbench it covers the base and the active revision, not all revisions. Reports can contain file names and other source details, so check what you share.</p>
             <p>View links do not include the contents of local files, so teammates need their own copies. Links to local files contain file fingerprints, units, the view and an issue or pull request you linked. Public PR links include the repository and revisions. Studio links to samples and public pull requests also include version names you typed, which our host receives when the link is opened. Links from the earlier viewer retain layout and camera settings, but old numbered changes and parts cannot be matched; select them again.</p>
+            <p>Recent comparisons of your own files are kept in this browser, files included, so that they open again. Remove one of them or clear the list to delete them; the oldest go when newer ones need the room. They are not uploaded.</p>
             <p>Review decisions stay on your device. The same files, settings and report can restore them. Decisions from the earlier viewer remain saved but cannot be matched to this report. Decisions and previous-revision flags saved before this fix may have been assigned to the wrong changes; they stay on your device but are not restored. Review the changes again. Fresh decisions are saved separately.</p>
             <p>This site counts page views with Vercel Web Analytics, without cookies. It records the page, the site you came from, browser and device type, and approximate location. It does not record file contents or names.</p>
             <p>The site also counts finished comparisons of your own files, samples and public pull requests. A comparison counts after you click, scroll or press a key, and a sample after you do so on the model or its changes, once per browser tab and day. The counter stores only the kind, the day and a number: no file or repository names, IP addresses, identifiers or cookies. The IP address and browser type are used only to filter out automated requests. The tab remembers what it counted until it closes, and that list is not sent. Files you open are not uploaded.</p>

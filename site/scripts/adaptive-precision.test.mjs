@@ -118,7 +118,10 @@ test("adaptivePrecision selects tiers across sizes, headroom, refusals, and over
   assert.equal(adaptivePrecision(mk(4000, 800, 60), mk(4000, 800, 60), undefined, { mode: "auto" }).tier, "standard");
 
   // Heavy -> coarse
-  assert.equal(adaptivePrecision(mk(4001, 800, 60), mk(4001, 800, 60), undefined, { mode: "auto" }).tier, "coarse");
+  assert.equal(adaptivePrecision(mk(16000, 5000, 60), mk(16000, 5000, 60), undefined, { mode: "auto" }).tier, "standard");
+  assert.equal(adaptivePrecision(mk(16001, 5000, 60), mk(16001, 5000, 60), undefined, { mode: "auto" }).tier, "coarse");
+  const many = mk(4001, 800, 60), room = (share) => ({ mode: "auto", maxMemoryMb: share * many.kernel });
+  assert.deepEqual([1.3, 1.4].map((share) => adaptivePrecision(many, many, undefined, room(share)).tier), ["coarse", "standard"]);
   assert.equal(adaptivePrecision(mk(100, 10, 61), mk(100, 10, 61), undefined, { mode: "auto" }).tier, "coarse");
 
   // Tight headroom -> coarse

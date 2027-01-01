@@ -4,7 +4,6 @@
 
 import { useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import { changeRows } from "@/lib/rows";
-import { partName } from "@/lib/review";
 import { partChanges } from "@/lib/partChanges";
 import type { Mask } from "@/lib/visibility";
 import type { Category, Side } from "@/types";
@@ -12,7 +11,7 @@ import Viewer3D, { type CameraStore, type ViewMode, type ViewerColors } from "..
 import { ViewerGuard } from "../app/ViewerGuard";
 import type { OccurrenceKeys } from "./occurrenceIdentity";
 import {
-  cleanDisplayName, statusLabelFor, STUDIO_PALETTES, targetAt,
+  shownName, statusLabelFor, STUDIO_PALETTES, targetAt,
   type HoverInfo, type OverlayFocus, type SelectedTarget, type SingleMode, type StudioLayout, type StudioTheme, type VariantRevision,
 } from "./StudioViewport";
 
@@ -54,7 +53,7 @@ export function DrawingStage({
 }: DrawingStageProps) {
   const { report, scene } = variant;
   const { model, stacks } = useMemo(() => partChanges(scene, report), [scene, report]);
-  const names = useMemo(() => new Map(changeRows(report, scene, variant.fileName).map(row => [row.i, cleanDisplayName(partName(row))])),
+  const names = useMemo(() => new Map(changeRows(report, scene, variant.fileName).map(row => [row.i, shownName(row)])),
     [report, scene, variant.fileName]);
   // Each pair starts with its own cameras, also in the same slot.
   const pair = useRef({ variant, count: 0, cameras: {} as CameraStore });
@@ -82,7 +81,7 @@ export function DrawingStage({
       const picked = own.length > 0 || parts.has(key);
       // The standard view is the new revision, with what was removed and where the selected part was.
       const old = standard && side === "base" && occ.s !== "removed" && !own.some(change => change.category === "position_modified");
-      if (hiddenKeys.has(key) || old || (!picked && ((isolated && selection.length > 0) || (occ.s && hiddenCats.has(occ.s))))) hidden[side].add(i);
+      if (old || (!picked && (hiddenKeys.has(key) || (isolated && selection.length > 0) || (occ.s && hiddenCats.has(occ.s))))) hidden[side].add(i);
       else if (picked) chosen[side].add(i);
     });
     return [chosen, hidden];
@@ -140,7 +139,7 @@ export function DrawingStage({
             if (i === null) return onHover(null);
             const target = targetAt(variant, side, i, identities.key(variant.id, side, i));
             onHover({
-              name: target.kind === "change" ? names.get(target.changeIndex) ?? "" : cleanDisplayName(target.name),
+              name: target.kind === "change" ? names.get(target.changeIndex) ?? "" : target.name,
               statusLabel: statusLabelFor(target.kind === "change" ? report.changes[target.changeIndex].category : target.category),
               ...pointer.current,
             });

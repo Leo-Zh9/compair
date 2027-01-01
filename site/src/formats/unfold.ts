@@ -67,7 +67,7 @@ export function checkGltf({ scene = 0, scenes = [], nodes = [], meshes = [], acc
     [indices, ...Object.entries<number>(attributes).flatMap(([name, id]) => (extensions!.KHR_draco_mesh_compression.attributes?.[name] === undefined ? [] : id))]));
   const empty = (inside: boolean) => accessors.reduce((sum, { bufferView, count }, id) => sum + (bufferView === undefined && packed.has(id) === inside ? count : 0), 0);
   if (empty(false) > 6000000 || empty(true) > 24000000 || accessors.some(({ type = "", sparse }, id) => packed.has(id) && (sparse || !/^(SCALAR|VEC[234])$/.test(type))))
-    throw new Error("Invalid or oversized glTF accessor.");
+    throw new Error("Invalid or oversized glTF accessor. Export the file again.");
   for (const { bufferView, count, type = "", componentType = 0, sparse } of accessors) {
     if (sparse === undefined) continue;
     const size = components[type] * componentBytes[componentType];

@@ -74,7 +74,8 @@ const a = new Vector3(), b = new Vector3(), c = new Vector3(), normal = new Vect
 const cross = (fan: Float32Array | Float64Array, i: number) =>
   b.fromArray(fan, i + 3).sub(a.fromArray(fan, i)).cross(c.fromArray(fan, i + 6).sub(a));
 
-function repair(fan: Float32Array | Float64Array) {
+// Cuts a face that was read as a fan from its first corner so that no triangle lies outside it.
+export function repair(fan: Float32Array | Float64Array) {
   normal.set(0, 0, 0);
   for (let i = 0; i < fan.length; i += 9) normal.add(cross(fan, i));
   // A fan is right when no triangle in it faces the other way.

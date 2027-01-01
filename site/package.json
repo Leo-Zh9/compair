@@ -19,6 +19,7 @@
     "@tanstack/react-table": "8.21.3",
     "@vercel/analytics": "2.0.1",
     "draco3d": "1.5.9",
+    "dwgdxf": "2.2.0",
     "fflate": "0.8.4",
     "geist": "1.10.0",
     "linkedom": "0.18.15",
@@ -26,9 +27,11 @@
     "occt-import-js": "0.0.23",
     "react": "19.3.1",
     "react-dom": "19.3.1",
+    "rhino3dm": "9.2.0",
     "saxes": "6.0.0",
     "three": "0.187.0",
-    "three-mesh-bvh": "0.8.3"
+    "three-mesh-bvh": "0.8.3",
+    "web-ifc": "0.0.81"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "4.3.5",

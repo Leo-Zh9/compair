@@ -139,6 +139,7 @@ for (const [name, [files, proves, settings]] of Object.entries(pairs)) {
       // Nothing was put in another order or written another way: the checked review packs to the same block.
       assert.ok(Buffer.from(pack(now, filter)).equals(Buffer.from(block)));
       same(now, open(block));
+      assert.ok(now.scene.meshes.every((m, g) => m.positions.buffer !== was.scene.meshes[g].positions.buffer));
     }
   });
 }
@@ -156,7 +157,7 @@ const samples = readdirSync(new URL("../public/samples", import.meta.url));
 // What a sample has and the page does not read, so no review has a place for it.
 const without = (thing, names) => Object.fromEntries(Object.entries(thing).filter(([name]) => !names.includes(name)));
 test("every sample of the site passes the check and comes back as the page shows it", () => {
-  assert.equal(samples.length, 6);
+  assert.equal(samples.length, 10);
   let left = 0;
   for (const name of samples) {
     const dir = `../public/samples/${name}/`, json = (from) => JSON.parse(new TextDecoder().decode(read(dir + from)));
@@ -313,10 +314,10 @@ const many = (count, one) => Array.from({ length: count }, (_, k) => (typeof one
 test("each list of a review ends at its limit", () => {
   const block = pack(full()), row = headOf(block).report.changes[2], space = { ...part(-1), id: "none" };
   const limits = {
-    formats: [2, "step"], notes: [50, "note"], "report.notes": [50, "note"], "report.changes": [20_000, { category: "added", level: "part", name: "post", occ: { base: [], head: [1] } }], "report.changes.0.occ.base": [5000, 1], "report.changes.0.occ.head": [5000, 0],
+    formats: [2, "step"], notes: [50, "note"], "report.notes": [50, "note"], "report.changes": [30_000, { category: "added", level: "part", name: "post", occ: { base: [], head: [1] } }], "report.changes.0.occ.base": [15_000, 1], "report.changes.0.occ.head": [15_000, 0],
     "report.changes.2.numbers": [200, row.numbers[0]], "report.bom": [10_000, { name: "plate", kind: "part", base_qty: 1, head_qty: 1, delta: 0 }], "report.geometry_bom": [10_000, { name: "plate", kind: "part", base_qty: 1, head_qty: 1, delta: 0 }],
     "report.impacted_assemblies": [5000, { head: "d0", name: "top", because: [] }], "report.impacted_assemblies.0.because": [50, "plate: added"], "report.remarks": [100, { kind: "left_out", text: "One part was left out.", differs: false }],
-    "report.remarks.0.parts": [200, { name: "post", count: 1, mm: 0.02 }], "report.undrawn": [5000, { name: "plate", base: 1, head: 0 }], "scene.pairs": [10_000, [1, 0]], "scene.base": [5000, space], "scene.head": [5000, space],
+    "report.remarks.0.parts": [200, { name: "post", count: 1, mm: 0.02 }], "report.undrawn": [5000, { name: "plate", base: 1, head: 0 }], "scene.pairs": [15_000, [1, 0]], "scene.base": [15_000, space], "scene.head": [15_000, space],
     "report.changes.2.after": [5000, 1], "report.changes.2.evidence": [5000, "word"],
   };
   for (const [path, [most, one]] of Object.entries(limits)) {
@@ -331,10 +332,10 @@ test("each list of a review ends at its limit", () => {
       if (less) thing[name].pop();
       else thing[name].push(value);
     }), path);
-  // Meshes: 10,000 names of one mesh are one mesh.
+  // Meshes: 30,000 names of one mesh are one mesh.
   const name = headOf(block).scene.meshes[0];
-  assert.equal(new Set(opens(changed(block, set("scene.meshes", many(10_000, name)))).scene.meshes).size, 1);
-  refused(changed(block, set("scene.meshes", many(10_001, name))), "10,001 meshes");
+  assert.equal(new Set(opens(changed(block, set("scene.meshes", many(30_000, name)))).scene.meshes).size, 1);
+  refused(changed(block, set("scene.meshes", many(30_001, name))), "30,001 meshes");
 });
 
 test("a part, a pair and a change name only what is there", () => {
@@ -353,7 +354,7 @@ test("a part, a pair and a change name only what is there", () => {
 test("names and texts come back without characters that do not show or turn the reading around, and cut at their length", () => {
   const block = pack(full()), head = headOf(block);
   const lengths = [
-    [/^made\.app$/, 64], [/^made\.at$/, 32], [/^formats\./, 8], [/^timing$/, 200], [/\.level$/, 32], [/\.field$/, 100],
+    [/^made\.app$/, 64], [/^made\.at$/, 32], [/^formats\./, 16], [/^timing$/, 200], [/\.level$/, 32], [/\.field$/, 100],
     [/^(notes\.|report\.notes\.)|\.because\.|\.text$|\.path$|^report\.changes\.\d\.name$|^report\.changes\.\d\.(before|after|evidence)\./, 2000], [/./, 300],
   ];
   let texts = 0;
@@ -715,9 +716,9 @@ test("a revision shows at most as many parts and triangles as the site reads fro
   refused(showing([...full, 1]), "4,000,001 triangles in the old revision");
   refused(showing([0], [1, ...full]), "4,000,001 triangles in the new revision");
   refused(showing(many(5000, 0)), "10 million triangles");
-  assert.equal(opens(showing(many(5000, 1), many(5000, -1))).scene.head.length, 5000);
-  refused(showing(many(5001, 1)), "5,001 parts");
-  refused(showing([0], many(5001, -1)), "5,001 parts");
+  assert.equal(opens(showing(many(15_000, 1), many(15_000, -1))).scene.head.length, 15_000);
+  refused(showing(many(15_001, 1)), "15,001 parts");
+  refused(showing([0], many(15_001, -1)), "15,001 parts");
 });
 
 test("checking reads each number of the geometry once, however often the head names it", () => {

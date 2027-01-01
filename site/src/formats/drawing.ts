@@ -2,7 +2,7 @@ import { Curve, Matrix4, TubeGeometry, Vector3 } from "three";
 import { fromGeometry, numbers } from "./parts.ts";
 import { describe, marks, type Drawing, type Entity, type Point, type Shape } from "./entities.ts";
 import { behind, blockName, counter, placed, places, polyline, tooMany, turned, type Block, through, type Insert, type Place, type Raw } from "./blocks.ts";
-import { maxParts } from "./limits.ts";
+import { maxParts, maxShapes } from "./limits.ts";
 import { ellipse } from "./ellipse.ts";
 import { fitted, spline } from "./spline.ts";
 import { middle, outline, trace, turn } from "./outline.ts";
@@ -14,19 +14,27 @@ import { Unsupported } from "./unsupported.ts";
 
 // The other entities of the DXF reference. Any other name is damage, or an entity of an application.
 const known = new Set(
-  ("3DFACE 3DSOLID ACAD_PROXY_ENTITY BODY DGNUNDERLAY DWFUNDERLAY HELIX " +
-    "IMAGE LIGHT MESH MLINE MULTILEADER OLE2FRAME OLEFRAME PDFUNDERLAY POLYLINE RAY REGION " +
-    "SHAPE SUN SURFACE TOLERANCE VERTEX VIEWPORT WIPEOUT XLINE").split(" "),
+  ("3DFACE 3DSOLID ACAD_PROXY_ENTITY BODY DGNUNDERLAY DWFUNDERLAY EXTRUDEDSURFACE HELIX LIGHT LOFTEDSURFACE " +
+    "MESH MLINE NURBSURFACE OLE2FRAME OLEFRAME PDFUNDERLAY PLANESURFACE POLYLINE REGION REVOLVEDSURFACE " +
+    "SHAPE SUN SURFACE SWEPTSURFACE VERTEX VIEWPORT").split(" "),
 );
 // Left out of the comparison of shapes, and compared as they are written, with their lengths in mm.
 const annotations = new Map([
   ["TEXT", "text"],
   ["MTEXT", "text"],
   ["DIMENSION", "dimension"],
+  ["ARC_DIMENSION", "dimension"],
+  ["LARGE_RADIAL_DIMENSION", "dimension"],
+  ["TOLERANCE", "tolerance"],
   ["LEADER", "leader"],
+  ["MULTILEADER", "leader"],
   ["HATCH", "filled area"],
   ["SOLID", "filled area"],
   ["TRACE", "filled area"],
+  ["IMAGE", "image"],
+  ["WIPEOUT", "masked area"],
+  ["XLINE", "construction line"],
+  ["RAY", "construction line"],
   ["POINT", "point"],
   ["ATTRIB", "block attribute"],
   ["ATTDEF", "attribute definition"], // what a block asks for when it is placed
@@ -39,14 +47,16 @@ const reference = (code: number) =>
 const numeric = (code: number) => (code >= 10 && code < 100) || (code >= 110 && code < 180) || (code >= 210 && code < 240);
 // Whether an annotation or a dimension style holds a length under this code, which is then compared in mm. Every
 // other number is an angle, a factor, a count or a direction, and is compared as written.
+const lengthsUpTo: Record<string, number> = { MTEXT: 1, HATCH: 2, TOLERANCE: 1, XLINE: 1, RAY: 1, IMAGE: 3, WIPEOUT: 3 }; // of the points 10 to 19
 function length(type: string, code: number, data: Map<number, string[]>) {
   if (type === "DIMSTYLE") return (code >= 41 && code < 50) || [140, 141, 142, 147].includes(code);
   if (code >= 210) return type === "LEADER" && code % 10 > 1; // offsets; the others are directions
-  if (code >= 10 && code < 40) return code % 10 < (type === "MTEXT" ? 1 : type === "HATCH" ? 2 : 10);
+  if (code >= 10 && code < 40) return !(type === "MULTILEADER" && code % 2) && code % 10 < (lengthsUpTo[type] ?? 10);
   if (code === 40) return type !== "HATCH" || data.get(72)?.at(-1) === "2"; // in a filled area, the radius of an arc
   if (type === "MTEXT") return [41, 42, 43, 46].includes(code);
   if (type === "HATCH") return [43, 44, 45, 46, 49].includes(code);
   if (type === "LEADER") return code === 41;
+  if (type === "MULTILEADER") return [41, 43, 44, 140, 145].includes(code);
   return type === "DIMENSION" && code === 42 && ![2, 5].includes(Number(data.get(70)?.[0]) & 7); // not an angle
 }
 
@@ -62,7 +72,8 @@ const lengths = new Map([[1, 25.4], [2, 304.8], [4, 1], [5, 10], [6, 1000], [9, 
 const tooFar = new Map([[3, "miles"], [7, "kilometers"], [8, "microinches"], [11, "angstroms"], [12, "nanometers"]]);
 const round = (n: number, step: number) => (Math.abs(n) < 1e9 ? Math.round(n / step + 0.13) * step : n).toPrecision(12);
 const maxCorners = 10_000; // of one polyline
-const maxPoints = 325_000; // as many as 5,000 circles take
+const tooManyEntities = "Choose a drawing with at most 15,000 entities.";
+export const maxPoints = 325_000; // as many as 5,000 circles take
 const longest = 500; // characters of a number or a name. The format allows 255.
 const decimalComma = /^[+-]?(?:\d+(?:\.\d{3})*,\d+|,\d+)(?:[eE][+-]?\d+)?$/;
 function readNumber(value: string | undefined) {
@@ -114,7 +125,8 @@ export function drawing(text: string, unit: Unit, sheet?: Sheet, placeless = fal
     work = 0,
     held = 0, // entities in blocks
     corners = 0, // and of old-style polylines there
-    refused: Unsupported | undefined;
+    refused: Unsupported | undefined,
+    height: number | undefined; // of the plane that the whole drawing lies in
   let items: Drawing["items"] = new Map(),
     reading = false, // true for a block by itself, not where it is placed
     members: Entity[] = []; // the entities of the block that is being placed
@@ -127,6 +139,7 @@ export function drawing(text: string, unit: Unit, sheet?: Sheet, placeless = fal
     loose = new Set<Raw["data"]>(), // placed blocks whose scale or angle was rounded
     blocks = new Map<string, Block>(),
     styles = new Map<string, Long>(), // a dimension takes its tolerance and scale from its style
+    pictures = new Map<string, Long>(), // the file name of each picture, by its handle
     sounds = new Set<Raw["data"]>();
   let written: string[] = []; // the entity as the file has it
   // Every number of a refused entity must be sound. The others are checked where they are used.
@@ -143,10 +156,11 @@ export function drawing(text: string, unit: Unit, sheet?: Sheet, placeless = fal
   // Too much for the blocks of a drawing. The end of a polyline comes with its start.
   const full = (type: string) =>
     type === "VERTEX" ? ++corners > maxPoints : type !== "SEQEND" && ++held > 10 * maxParts;
-  // Points that do not go with the sheet: the direction of a paragraph, and in a filled area the one before
+  // Points that do not go with the sheet: a direction or the side of a picture, and in a filled area the one before
   // its outline (91), which is a height, the axis of an ellipse (an edge of kind 3) and the directions at the ends of a spline.
-  const free = (nth: number) => (type === "MTEXT" ? nth > 0 : type === "HATCH" && (nth > 1 || (nth ? data.get(72)?.at(-1) === "3" : !data.has(91))));
+  const free = (nth: number) => (type === "MULTILEADER" ? nth % 2 > 0 : type !== "HATCH" && lengthsUpTo[type] ? nth > 0 : type === "HATCH" && (nth > 1 || (nth ? data.get(72)?.at(-1) === "3" : !data.has(91))));
   const styleName = (code: number) => (data.get(code)?.[0] ?? "").toUpperCase();
+  const pictureOf = (handle = "") => pictures.get(handle) ?? (pictures.set(handle, { text: "" }), pictures.get(handle)!);
   const grid = (code: number) => {
     const n = data.has(code) ? readNumber(data.get(code)![0]) : 1;
     if (!Number.isInteger(n) || n < 0) throw new Error("Invalid DXF block. A block grid has an invalid row or column count. Export the drawing again.");
@@ -189,7 +203,8 @@ export function drawing(text: string, unit: Unit, sheet?: Sheet, placeless = fal
     if (noun) {
       sound();
       raw.text ??= { text: [type, ...written].join("\n") };
-      const style = ["DIMENSION", "LEADER"].includes(type) && styles.get(styleName(3) || "STANDARD"); // the default of the format
+      const style = type === "IMAGE" ? pictureOf(data.get(340)?.[0])
+        : [/DIMENSION$/, /^LEADER$/, /^TOLERANCE$/].some((kind) => kind.test(type)) && styles.get(styleName(3) || "STANDARD"); // the default of the format
       return leave(noun, style ? [raw.text, style] : [raw.text], at);
     }
     const other = unseen.get(type);
@@ -197,7 +212,8 @@ export function drawing(text: string, unit: Unit, sheet?: Sheet, placeless = fal
       return skip(type === "VIEWPORT" && Number(data.get(69)?.[0]) === 1 && !sheets++ ? "" : other);
     const shown = ["LINE", "CIRCLE", "ARC", "ELLIPSE", "LWPOLYLINE", "SPLINE", "INSERT"].includes(type);
     if (!at && onPaper()) return skip("layout shape");
-    if (!shown && !known.has(type)) throw new Error("Unknown DXF entity.");
+    if (Number(data.get(60)?.[0]) === 1) return skip("hidden shape"); // such as those of the other states of a dynamic block
+    if (!shown && !known.has(type)) throw new Error("Unknown DXF entity. Export the file again.");
     if (!shown) {
       const what = "DXF entity " + type + (type === "POLYLINE" ? " in 3D, with a width or with a fitted curve" : type === "VIEWPORT" ? " in model space or a block" : "");
       return refuse("Unsupported " + what + ". Export lines, arcs, circles, ellipses, splines or lightweight polylines.");
@@ -216,15 +232,23 @@ export function drawing(text: string, unit: Unit, sheet?: Sheet, placeless = fal
     const thicknesses = data.has(39) ? data.get(39)!.map((_, i) => mm(39, i)) : [];
     if (thicknesses.some((t) => Math.abs(t - thicknesses[0]) > 1e-3))
       throw new Error("A " + (raw.label ?? type) + " in the DXF lists conflicting thickness values. Export the drawing again.");
-    if (raw.flat === undefined) raw.flat = !(
-      [30, 31, 38, 67, ...(type === "INSERT" ? [39] : []), ...flat].some((k) => data.get(k)?.some((_, i) => Math.abs(mm(k, i)) > (k < 40 ? 1e-3 : k > 200 ? 1e-6 : 0))) ||
-      (type !== "SPLINE" && get(230) && Math.abs(Math.abs(val(230)) - 1) > 1e-9)
-    );
-    if (!raw.flat) refuse("Use flat DXF model space. The file has a " + (raw.label ?? type) + " outside it.");
     // Mirroring a part turns its entities to the back. Lines, ellipses and splines have their real coordinates anyway.
     const flipped = get(230) !== undefined && val(230) < 0,
-      back = flipped && !["LINE", "ELLIPSE", "SPLINE"].includes(type),
-      here = at ?? whole,
+      back = flipped && !["LINE", "ELLIPSE", "SPLINE"].includes(type);
+    if (raw.flat === undefined) {
+      const levels = type === "LINE" ? [30, 31].map((k) => (data.has(k) ? mm(k) : 0))
+        : [30, 38, ...(type === "SPLINE" ? [31] : [])].flatMap((k) => (data.get(k) ?? []).map((_, i) => mm(k, i)));
+      if (raw.label && levels.length > val(90) && !levels[0]) levels.shift(); // only the corners of this one have the height
+      raw.height = (levels[0] ?? 0) * (back ? -1 : 1);
+      raw.flat = !(
+        levels.some((z) => Math.abs(z - levels[0]) > 1e-3) ||
+        [67, ...(type === "ELLIPSE" ? [31] : type === "INSERT" ? [39] : []), ...flat].some((k) => data.get(k)?.some((_, i) => Math.abs(mm(k, i)) > (k < 40 ? 1e-3 : k > 200 ? 1e-6 : 0))) ||
+        (type !== "SPLINE" && get(230) && Math.abs(Math.abs(val(230)) - 1) > 1e-9)
+      );
+    }
+    // Some programs draw a flat part at the height where it is cut. Then everything has that height.
+    if (!raw.flat || Math.abs(raw.height! - (at ? 0 : (height ??= raw.height!))) > 1e-3) refuse("Use flat DXF model space. The file has a " + (raw.label ?? type) + " outside it.");
+    const here = at ?? whole,
       to = back ? behind(here) : here;
     const own = get(5) ?? "#" + (index + 1),
       handle = (at?.handle ?? "") + own;
@@ -238,13 +262,14 @@ export function drawing(text: string, unit: Unit, sheet?: Sheet, placeless = fal
     if (type === "LWPOLYLINE" && val(90) === 1) return leave("single-point polyline", [[layerOf(get(8)), mm(10), mm(20)].join("\n")], at);
     if (type === "ELLIPSE" && !mm(11) && !mm(21)) return leave("single-point ellipse", [[layerOf(get(8)), mm(10), mm(20)].join("\n")], at);
     if (items.has(handle)) throw new Error("Two items in the DXF share the same ID (handle). Export the drawing again.");
-    if (items.size >= maxParts) throw new Error("Choose a drawing with at most 5,000 entities.");
+    if (items.size >= maxShapes) throw new Error(tooManyEntities);
     const name = (at?.name ?? "") + (raw.label ?? type) + " " + own;
     const put = (p: Point) => (to ? placed(to, p) : p),
       scaled = to?.scale ?? 1;
     const round = () => {
       if (!scaled) refuse("A block is stretched in one direction. That makes an ellipse of its " + type + ".");
     };
+    const stretched = !scaled && (type === "CIRCLE" || type === "ARC"); // to an ellipse
     let shape: Shape, points: Point[], course = () => marks(shape);
     if (type === "LINE") {
       points = [put([mm(10), mm(20)]), put([mm(11), mm(21)])];
@@ -274,16 +299,15 @@ export function drawing(text: string, unit: Unit, sheet?: Sheet, placeless = fal
         : fitted(all(11, place), !!(flags & 1), [12, 13].map((k) => (data.has(k) ? direction(k, 0) : [0, 0])));
       points = shape.curve!.path;
       course = () => Array.from({ length: 33 }, (_, i) => shape.curve!.at(i / 32));
-    } else if (type === "ELLIPSE") {
-      const [x, y] = [mm(11), mm(21)], ratio = val(40) * (flipped ? -1 : 1), // seen from the back it runs the other way
-        [from, to] = [41, 42].map((k) => (get(k) === undefined ? (k === 41 ? 0 : 360) : (val(k) * 180) / Math.PI));
-      const [u, v] = ([[x, y], [-y * ratio, x * ratio]] as Point[]).map((p) => (here ? turned(here, p) : p));
-      const sweep = turn(to - from), closed = sweep < 1e-3 || sweep > 360 - 1e-3;
+    } else if (type === "ELLIPSE" || stretched) {
+      const [x, y] = stretched ? [mm(40), 0] : [mm(11), mm(21)], ratio = stretched ? 1 : val(40) * (flipped ? -1 : 1), // seen from the back it runs the other way
+        [from, end] = type === "ARC" ? [val(50), val(51)] : [41, 42].map((k) => (stretched || get(k) === undefined ? (k === 41 ? 0 : 360) : (val(k) * 180) / Math.PI));
+      const [u, v] = ([[x, y], [-y * ratio, x * ratio]] as Point[]).map((p) => (to ? turned(to, p) : p));
+      const sweep = turn(end - from), closed = sweep < 1e-3 || sweep > 360 - 1e-3;
       const read = ellipse(put([mm(10), mm(20)]), u, v, from, closed ? 360 : sweep);
       ({ shape, path: points } = read);
       course = () => read.course;
     } else {
-      round();
       const center = put([mm(10), mm(20)]),
         radius = to ? +(mm(40) * scaled).toPrecision(12) : mm(40);
       shape = { kind: type, points: [center], radius };
@@ -332,7 +356,7 @@ export function drawing(text: string, unit: Unit, sheet?: Sheet, placeless = fal
     // Count first, because a small file can place a block a million times.
     const { shapes, steps } = count(raw, (type) => annotations.has(type) || unseen.has(type));
     if (!outer) work += steps;
-    if (items.size + shapes > maxParts || work > 10 * maxParts) throw new Error("Choose a drawing with at most 5,000 entities.");
+    if (items.size + shapes > maxShapes || work > 10 * maxParts) throw new Error(tooManyEntities);
     const read = (from: Raw["data"], code: number, otherwise = 0) =>
       from.has(code) ? readNumber(from.get(code)![0]) : otherwise;
     const base = definition!.data;
@@ -387,7 +411,7 @@ export function drawing(text: string, unit: Unit, sheet?: Sheet, placeless = fal
   for (let i = 0; i < lines.length; i += 2) {
     const code = Number(lines[i]);
     let value = lines[i + 1]?.trim();
-    if (!Number.isInteger(code) || value === undefined) throw new Error("Expected ASCII DXF. The file does not look like a plain-text DXF drawing.");
+    if (!Number.isInteger(code) || value === undefined) throw new Error("This is not an ASCII DXF file, or it is damaged. Export the drawing again as ASCII DXF.");
     if (code === 0) {
       let raw: Raw = { type, data, written };
       if (chain && type === "SEQEND") {
@@ -408,6 +432,7 @@ export function drawing(text: string, unit: Unit, sheet?: Sheet, placeless = fal
       }
       else if (type === "ENDBLK") block = undefined;
       else if (type && section === "BLOCKS") block?.entities.push(raw);
+      else if (type === "IMAGEDEF") pictureOf(data.get(5)?.[0]).text = (data.get(1)?.[0] ?? "").replace(/^.*[\\/]/, "");
       else if (type === "DIMSTYLE") styles.set(styleName(2), { text: written.join("\n") });
       data = new Map();
       written = [];
@@ -419,7 +444,7 @@ export function drawing(text: string, unit: Unit, sheet?: Sheet, placeless = fal
         block.cut = true;
         chain = undefined;
       }
-      else if (section === "ENTITIES" || section === "BLOCKS" || (section === "TABLES" && value === "DIMSTYLE")) type = value;
+      else if (section === "ENTITIES" || section === "BLOCKS" || (section === "TABLES" && value === "DIMSTYLE") || (section === "OBJECTS" && value === "IMAGEDEF")) type = value;
     } else if (section === "HEADER" && code === 9 && value === "$INSUNITS") {
       const id = Number(lines[i + 3]);
       const other = tooFar.get(id);
@@ -427,7 +452,7 @@ export function drawing(text: string, unit: Unit, sheet?: Sheet, placeless = fal
       if (other) refused ??= new Unsupported(`The drawing is in ${other}. Export it in millimeters or micrometers.`);
       scale = lengths.get(id) ?? scale;
     } else if (type) {
-      if (value.length > longest && numeric(code)) throw new Error("Missing or invalid numeric value. A number in the DXF is too long to read.");
+      if (value.length > longest && numeric(code)) throw new Error("Missing or invalid numeric value. A number in the DXF is too long to read. Export the file again.");
       if (code >= 10 && code < 60 && type !== "DIMSTYLE") {
         const name = valueOf(type, code), short = fewer?.digits.get(name);
         const whole = value;
@@ -446,12 +471,13 @@ export function drawing(text: string, unit: Unit, sheet?: Sheet, placeless = fal
       if (reference(code) || (type === "DIMENSION" && code === 2 && value.startsWith("*"))) continue;
       // 1.50 is 1.5, but spaces count in a text.
       let number = numeric(code) ? Number(value) : NaN;
+      if (type === "MULTILEADER" && code >= 110 && code < 140) continue; // the plane that it lies in
       if (placeless && !Number.isNaN(number) && (type === "HATCH" || code < 30 || code === 50 || code >= 210)) continue;
       const axis = Math.floor(code / 10) - 1;
       if (sheet && section === "ENTITIES" && (axis === 0 || axis === 1) && !free(code % 10) && !onPaper()) number += sheet.move[axis] / scale;
       // Another export can differ in the last digits.
-      const long = !Number.isNaN(number) && length(type, code, data);
-      written.push(code + " " + (long ? +round(number * scale, 1e-4) : !Number.isNaN(number) ? +round(number, code < 40 ? 1e-4 : 1e-6)
+      const long = !Number.isNaN(number) && length(type, code, data), far = /^(IMAGE|WIPEOUT|XLINE|RAY)$/.test(type) && code % 10 > 0; // a direction, or the size of one pixel
+      written.push(code + " " + (long ? +round(number * scale, far ? 1e-7 : 1e-4) : !Number.isNaN(number) ? +round(number, far ? 1e-7 : code < 40 ? 1e-4 : 1e-6)
         : code === 8 ? value.toUpperCase() : code < 10 ? lines[i + 1] : value));
     }
   }
@@ -469,6 +495,7 @@ export function drawing(text: string, unit: Unit, sheet?: Sheet, placeless = fal
     definitions,
     digits,
     scale,
+    height,
     notes: [
       "DXF centerlines in millimeters. Entities match by geometry, then by handle, then by position. The preview uses a fixed stroke width. Styles, dimensions and tolerances are excluded.",
       ...([...items.values()].some(({ shape }) => shape.curve?.ends)

@@ -31,7 +31,12 @@ export interface ParsedPart {
   painted?: Painted; // in a format whose colors are read
   shape?: string; // the same for all copies of a part in one file
   undrawn?: number; // faces that the CAD kernel could not make triangles for
+  torn?: boolean; // whether it has a hole that a closed solid cannot have
   faces?: number; // of a part from an exact format
+  id?: string; // of the same object in both files, where the program keeps one
+  data?: string; // its surfaces as the file has them, where the triangles are only a picture of them
+  kind?: string; // what an IFC file says that it is, such as IfcWall
+  facts?: string; // its properties in an IFC file, as sorted pairs of name and value in JSON
 }
 
 export interface Parsed {
@@ -46,6 +51,8 @@ export interface Parsed {
   unread?: { what: string; text: string | null }; // what nobody compares, and how the file has it, null when that is not known
   besides?: string | null; // what a 3MF or OBJ file holds besides its triangles, null when that is not known
   unmeasured?: Unmeasured;
+  hidden?: number; // objects that only one of the files shows
+  units?: string; // of the properties in an IFC file
   loose?: "sorted" | "apart"; // an IGES file without solids: its surfaces were sorted into parts, or they do not meet
 }
 
@@ -76,6 +83,7 @@ interface Desc {
 interface Part extends ParsedPart {
   key: string; // normalised name
   group: string; // the key, or one group for all parts that nobody named
+  borrowed: boolean; // whether the name is that of its assembly, as its own says nothing
   label: string; // name shown to people
   d: Desc;
 }
@@ -386,13 +394,16 @@ export const GENERIC = /^(solid|body|shape|brep)?\s*\d*$/i;
 // Names that a program made up. Their number says little: one more part shifts all that follow.
 const MADE_UP = /^(unnamed|((solid|body|shape|brep|object|mesh|part__feature|open cascade step translator [\d.]+)[\s_]*)?[\d.]*)$/;
 const NAMELESS = "#";
+// A name that says which program wrote the file. The component around it says which part it is.
+const WRITER = /^open cascade step translator\b/i;
 
 function prepare(parsed: Parsed): Part[] {
   return parsed.parts.map((p) => {
     const own = GENERIC.test(p.name.trim()) ? "" : p.name;
     const raw = own || p.node || p.name || "unnamed";
     const key = normaliseName(raw);
-    return { ...p, key, group: MADE_UP.test(key) ? NAMELESS : key, label: raw, d: describe(p.positions, p.index) };
+    const label = WRITER.test(raw) ? [...p.path].reverse().find((name) => name && !WRITER.test(name)) ?? raw : raw;
+    return { ...p, key, group: MADE_UP.test(key) ? NAMELESS : key, borrowed: !own && raw !== "unnamed", label, d: describe(p.positions, p.index) };
   });
 }
 
@@ -737,24 +748,28 @@ export function approximateDiff(
     return sameShape(b.d, h.d, tol) && orient(f, g).opposite;
   };
   const alike = (b: Part, h: Part) => sameShape(b.d, h.d, tol) && !opposite(b, h);
+  // An object that keeps its id is the same one, whatever else changed.
+  const byId = new Map(head.flatMap((h): [string, Part][] => (h.id ? [[h.id, h]] : [])));
+  take(base.flatMap((b): [Part, Part][] => { const h = b.id && byId.get(b.id); return h ? [[b, h]] : []; }));
   const named: [Part[], Part[]][] = [];
   for (const [k, bs] of before) {
     const hs = after.get(k);
     if (!k || !hs) continue;
-    take(pairsAt(shift, bs, hs, tol, (b, h) => sameShape(b.d, h.d, tol)));
+    take(pairsAt(shift, free(bs), free(hs), tol, (b, h) => sameShape(b.d, h.d, tol)));
     if (reg) { // left behind by the model
       const at = new Map(free(bs).map((b) => [oldOf.get(b)!, b]));
       take(pairsAt([0, 0, 0], [...at.keys()], free(hs), tol, alike).map(([b, h]) => [at.get(b)!, h]));
     }
     named.push([bs, hs]);
   }
-  // The same shape in the same place under another name was renamed, if no part of the other
-  // revision has its name, or if two different parts swapped theirs. Otherwise the name counts.
+  // The same shape in the same place under another name was renamed, if no part left in the
+  // other revision has its name, which its assembly did not lend it, or if two different parts swapped theirs. Otherwise the name counts.
   const inPlace = pairsAt(shift, free(base), free(head), tol, alike);
+  const namesakes = [free(head), free(base)].map((ps) => new Set(ps.filter((p) => !p.borrowed).map((p) => p.group)));
   const swaps = new Map(inPlace.map((pair) => [JSON.stringify(pair.map((p) => p.group)), pair[0]]));
   take(inPlace.filter(([b, h]) => {
     const other = swaps.get(JSON.stringify([h.group, b.group]));
-    return (other && !alike(b, other)) || [b, h].every((p, i) => p.group === NAMELESS || !(i ? before : after).has(p.group));
+    return (other && !alike(b, other)) || [b, h].every((p, i) => p.group === NAMELESS || p.borrowed || !namesakes[i].has(p.group));
   }));
   const groups = named.map(([bs, hs]) => ({ bs: free(bs), hs: free(hs) })).map((g) => ({ ...g, sameCount: g.bs.length === g.hs.length }));
   // Identical copies cannot say which one went where, and the nearest one is often
@@ -1012,7 +1027,8 @@ export function approximateDiff(
         return place.gap < 0.75 * x.gap && !keepsProof(b, x, place) ? place : x;
       }, places[0].aligned().closely());
       const enough = (gap: number) => (best.kind === "turn" && !pc.isTurned ? 0.25 : 0.45) * gap <= best.gap;
-      return best.kind !== "stay" && enough(boxGap(b, h, shift)) && enough(stayed().aligned().closely().gap) ? stayed().aligned().closely() : best;
+      const stays = best.kind === "stay" || (enough(boxGap(b, h, shift)) && enough(stayed().aligned().closely().gap));
+      return stays ? stayed().closely() : best; // a part that stayed is measured where it was
     };
     if (!pc.isMoved && !pc.isTurned && !stayed().found) return stayed();
     const boxes = boxShifts(b, h, shift); // a box that kept its size says more than a centre, which an edit shifts
@@ -1115,7 +1131,7 @@ export function approximateDiff(
     }
     if ((!same && meshed !== "same") || sampled || reflected) {
       // A face that only one of the two shows is no difference between them.
-      const gap = (b.undrawn ?? 0) !== (h.undrawn ?? 0);
+      const gap = (b.undrawn ?? 0) !== (h.undrawn ?? 0) || !b.torn !== !h.torn;
       add({
         category: gap || meshed ? "geometry_inconclusive" : "geometry_modified", name: h.label, occ,
         // The gap to a mirror image says nothing more.
@@ -1300,7 +1316,7 @@ export function approximateDiff(
     geometry_bom: geometryBom,
     impacted_assemblies: impactedList,
   };
-  const opened = pairs.filter(([b, h]) => b.d.closed && !h.d.closed).length;
+  const opened = pairs.filter(([b, h]) => b.d.closed && !h.d.closed && h.data === undefined).length;
   return { report, scene, opened, compared: { parts: base, shift, laid } };
 }
 
