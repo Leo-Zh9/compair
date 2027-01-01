@@ -1,0 +1,7 @@
+Compute Blade
+License: CC-BY-SA-4.0 (see LICENSE.txt)
+
+Changed from the public source files below: converted to meshes, compared and packed for this viewer. The result keeps the design licence.
+
+base: https://github.com/uptime-lab/compute-blade/blob/9c7e472f4fb5c74401d17cdc7a766254d78a32c6/models/blade/v1/v1_DEV.step
+head: https://github.com/uptime-lab/compute-blade/blob/9c7e472f4fb5c74401d17cdc7a766254d78a32c6/models/blade/v1.0-mk4/v1.0_mk4_DEV.step

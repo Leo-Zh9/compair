@@ -179,5 +179,123 @@
    "unresolved_identity": 5
   },
   "bytes": 2924878
+ },
+ {
+  "name": "upsat-power-board",
+  "project": "UPSat",
+  "title": "Satellite power board",
+  "label": "Satellite Board",
+  "host": "https://gitlab.com/",
+  "repo": "librespacefoundation/upsat/upsat-structural",
+  "license": "CERN-OHL-1.2",
+  "license_url": "https://ohwr.org/cern_ohl_v_1_2.txt",
+  "upstream_label": "+GPS Antenna",
+  "base": {
+   "commit": "246b89ca575c1d5194c82d724f56cebbcefd8ed6",
+   "path": "UPSAT_GR02.STEP"
+  },
+  "head": {
+   "commit": "9656c462503b802c05673dfd956050f74323ef2f",
+   "path": "UPSAT_GR02.STEP"
+  },
+  "summary": "Version 4 of the power board was replaced with version 6. Only this board of the satellite is shown, without its batteries.",
+  "hook": "Power board version 4 to version 6.",
+  "counts": {
+   "position_modified": 117,
+   "metadata_changed": 135,
+   "geometry_modified": 3,
+   "removed": 101,
+   "added": 230,
+   "quantity_changed": 1
+  },
+  "bytes": 3335159
+ },
+ {
+  "name": "openhand-prosthetic",
+  "project": "OpenHand",
+  "title": "Prosthetic hand",
+  "label": "Prosthetic Hand",
+  "repo": "AleksaHeler/OpenHand",
+  "license": "MIT",
+  "license_url": "https://opensource.org/license/mit",
+  "upstream_label": "Update mechanical hand and finger design",
+  "base": {
+   "commit": "539acbbaf80713d79f4b22e0a1a918c76b8655eb",
+   "path": "mechanical/OpenHandDesign/OpenHand.step"
+  },
+  "head": {
+   "commit": "53d8b936832edd910b3f797943b6466b2e426fa6",
+   "path": "mechanical/OpenHand/OpenHand.step"
+  },
+  "summary": "The fingers were redesigned, and a battery and a circuit board were added.",
+  "hook": "Redesigned fingers, a battery and a circuit board.",
+  "counts": {
+   "geometry_modified": 3,
+   "hierarchy_changed": 1,
+   "removed": 82,
+   "added": 242,
+   "quantity_changed": 42,
+   "metadata_changed": 2
+  },
+  "bytes": 6395296
+ },
+ {
+  "name": "compute-blade",
+  "project": "Compute Blade",
+  "title": "Compute Blade server board",
+  "label": "Server Board",
+  "repo": "uptime-lab/compute-blade",
+  "license": "CC-BY-SA-4.0",
+  "license_url": "https://creativecommons.org/licenses/by-sa/4.0/",
+  "upstream_label": "Compute Blade v1 and v1.0 Mk4",
+  "base": {
+   "commit": "9c7e472f4fb5c74401d17cdc7a766254d78a32c6",
+   "path": "models/blade/v1/v1_DEV.step"
+  },
+  "head": {
+   "commit": "9c7e472f4fb5c74401d17cdc7a766254d78a32c6",
+   "path": "models/blade/v1.0-mk4/v1.0_mk4_DEV.step"
+  },
+  "summary": "83 parts were added and 9 removed, most of them small components, and connectors moved.",
+  "hook": "New components and moved connectors.",
+  "counts": {
+   "geometry_modified": 4,
+   "position_modified": 31,
+   "removed": 9,
+   "added": 83,
+   "quantity_changed": 17,
+   "metadata_changed": 46
+  },
+  "bytes": 14134229
+ },
+ {
+  "name": "easyrc-car",
+  "project": "EasyRC",
+  "title": "Remote-controlled car",
+  "label": "RC Car",
+  "repo": "TRD-B/EasyRC",
+  "license": "MIT",
+  "license_url": "https://opensource.org/license/mit",
+  "upstream_label": "Updated car assembly",
+  "base": {
+   "commit": "de93c869a40aafc4159165493f40fe615400475a",
+   "path": "Easy RC car.7z/Easy RC car.step"
+  },
+  "head": {
+   "commit": "c6aa79622f93cbc4e68a07e0dea8ca1f9782dc17",
+   "path": "CAD files/Assembly/Easy RC car.7z/Easy RC car.step"
+  },
+  "summary": "The receiver board was replaced, and the rear body and the chassis top changed shape.",
+  "hook": "A new receiver board and a reshaped rear body.",
+  "counts": {
+   "metadata_changed": 604,
+   "hierarchy_changed": 1,
+   "position_modified": 346,
+   "geometry_modified": 27,
+   "removed": 311,
+   "added": 341,
+   "quantity_changed": 17
+  },
+  "bytes": 26292034
  }
 ]
