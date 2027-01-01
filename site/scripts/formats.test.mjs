@@ -2663,6 +2663,12 @@ test("glTF parts keep the names in the file and one node is one part", async () 
     const { parts } = await model(gltf([bracket, bolt(0, "a"), bolt(0.053, "b")], [6, 30], undefined, { scenes, scene }), "mm", noCad);
     assert.deepEqual(parts.map((p) => p.name), expected);
   }
+
+  // A file without a scene, or without nodes too, shows all that it has.
+  const without = { scene: undefined, scenes: undefined };
+  const names = async (nodes, more) => (await model(gltf(nodes, [36], undefined, { ...without, ...more }), "mm", noCad)).parts.map((p) => p.name);
+  assert.deepEqual(await names([{ name: "group", children: [1] }, bolt(0, "a"), bolt(0.053, "b")]), ["a", "b"]);
+  assert.deepEqual(await names([], { nodes: undefined }), ["screw", "bracket"]);
 });
 
 test("URDF defaults and the order of shapes are not changes", async () => {

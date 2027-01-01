@@ -275,6 +275,15 @@ async function ifcModel(file: Input, { ifc: start, limit }: Reader) {
   return result;
 }
 
+// A glTF can leave out the scene, and even the nodes, when it only holds shapes for other files. All of them are shown.
+function withScene(file: any) {
+  if (file.scenes) return file;
+  if (!file.nodes?.length) file.nodes = (file.meshes ?? []).map((_: object, mesh: number) => ({ mesh }));
+  const inside = new Set(file.nodes.flatMap(({ children = [] }: { children?: number[] }) => children));
+  file.scenes = [{ nodes: [...file.nodes.keys()].filter((node) => !inside.has(node)) }];
+  return file;
+}
+
 export async function model(
   { name, bytes }: Input,
   unit: Unit,
@@ -383,7 +392,7 @@ export async function model(
       if (type === "glb" && new DataView(data).getUint32(8, true) > data.byteLength) throw new Error("This is not a GLB file, or it is cut off. Download or export it again.");
       if (type === "glb" && new DataView(data).getUint32(4, true) === 1) throw older();
       const length = type === "glb" ? new DataView(data).getUint32(12, true) : 0;
-      const json = JSON.parse(decoder.decode(type === "glb" ? new Uint8Array(data, 20, length) : data));
+      const json = withScene(JSON.parse(decoder.decode(type === "glb" ? new Uint8Array(data, 20, length) : data)));
       if (/^1\./.test(json.asset?.version)) throw older();
       // A file can also use one without listing it. That is not valid, but it is no reason to skip it.
       const extensions: string[] = [...(json.extensionsUsed ?? []), ...(json.extensionsRequired ?? []),
@@ -416,7 +425,7 @@ export async function model(
       const loader = new GLTFLoader(manager);
       // The loader reads every scene, but keeps the nodes of the last one only. Leave it the one to show.
       loader.register(({ json: file }) => {
-        if (file.scenes) file.scenes = [file.scenes[selected]];
+        withScene(file).scenes = [file.scenes[selected]];
         file.scene = 0;
         // Only the shape is needed. Without materials no image is decoded or fetched.
         for (const mesh of file.meshes ?? []) for (const primitive of mesh.primitives) delete primitive.material;
