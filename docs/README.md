@@ -2,9 +2,10 @@
 
 ## Use Compair
 
-- [Formats and limits](formats.md)
+- [Formats and limits](formats.md), with [drawings](drawings.md) and [boards and chip layouts](boards.md)
 - [Reviews on GitHub](github-review.md)
 - [Compare STEP files in a terminal](integrations/step-cli.md)
+- [Report a comparison problem](contributing.md#report-a-comparison-problem)
 - [Coding agents](../AGENTS.md), with a [skill](../skills/compair/SKILL.md)
 
 ## Work on it
@@ -14,13 +15,13 @@
 - [Site and samples](../site/README.md)
 - [Architecture](architecture.md)
 - [Revision matching](revisions.md) and [geometry checks](geometry.md) for STEP
-- [Release quality criteria](release-quality.md)
+- [Goals for release quality](release-quality.md)
 - [Product positioning](product-positioning.md) and [workflow evidence](workflow-evidence.md)
 
-## Accuracy and evidence
+## Accuracy
 
-- [Browser comparison](browser-evaluation.md)
-- [Controlled accuracy diagnostic](accuracy-benchmark.md): known edits, precision limits and measurements by format
-- [Benchmark summary](benchmarks.md) and [recorded evidence](EVIDENCE.md)
+- [Browser comparison](browser-evaluation.md): test pairs and limits
+- [Accuracy on known edits](accuracy-benchmark.md), by format
+- [Exact STEP engine](benchmarks.md): results, [how they were measured](evaluation.md) and [recorded runs](EVIDENCE.md)
 
 `results/` holds recorded runs. They describe the versions they were made with.

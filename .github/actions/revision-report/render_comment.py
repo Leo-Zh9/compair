@@ -190,7 +190,7 @@ def differences(files):
 # The print files by what to do with them. The words stand for themselves when the list is copied elsewhere.
 PRINTS = {
     "again": "Print again",
-    "unknown": "May have changed, check before printing",
+    "unknown": "May have changed, check yourself before printing",
     "unfinished": "Not compared, the run was stopped",
     "new": "New",
     "removed": "Removed",
