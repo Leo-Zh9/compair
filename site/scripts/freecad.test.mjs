@@ -1,24 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { strToU8, zipSync } from "fflate";
+import { strToU8 } from "fflate";
 import { compare } from "../src/formats/compare.ts";
 import { model } from "../src/formats/model.ts";
+import { at, file, fixture, links, shape } from "./freecad-file.mjs";
 
 const reader = createRequire(import.meta.url)("occt-import-js");
-const fixture = (name) => new Uint8Array(readFileSync(new URL(`../../fixtures/accuracy/${name}.brep`, import.meta.url)));
-const at = (x = 0) => `<Property name="Placement"><PropertyPlacement Px="${x}" Py="0" Pz="0" Q0="0" Q1="0" Q2="0" Q3="1"/></Property>`;
-const links = (name, all) => `<Property name="${name}"><LinkList count="${all.length}">${all.map((value) => `<Link value="${value}"/>`).join("")}</LinkList></Property>`;
-const shape = (file) => `<Property name="Shape"><Part file="${file}"/></Property>`;
-
-// Objects are [name, type, properties, visible]. Without any `visible` the file has no view, as when a script saved it.
-function file(objects, files = {}) {
-  const document = `<Document><Objects>${objects.map(([name, type]) => `<Object type="${type}" name="${name}"/>`).join("")}</Objects><ObjectData>${objects
-    .map(([name, , properties = ""]) => `<Object name="${name}"><Properties><Property name="Label"><String value="${name}"/></Property>${properties}</Properties></Object>`).join("")}</ObjectData></Document>`;
-  const view = `<Document><ViewProviderData>${objects.map(([name, , , visible]) => `<ViewProvider name="${name}"><Property name="Visibility"><Bool value="${!!visible}"/></Property></ViewProvider>`).join("")}</ViewProviderData></Document>`;
-  return zipSync({ "Document.xml": strToU8(document), ...(objects.some((o) => o.length > 3) && { "GuiDocument.xml": strToU8(view) }), "box.brp": fixture("box"), "grown.brp": fixture("box-grown"), ...files });
-}
 const read = async (bytes) => model({ name: "a.FCStd", bytes }, "mm", reader);
 const names = ({ parts }) => parts.map(({ path }) => path.join("/"));
 const left = ({ positions }) => Math.min(...positions.filter((_, i) => i % 3 === 0));

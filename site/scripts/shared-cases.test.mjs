@@ -1,12 +1,16 @@
 // Every file type in the registry passes the same short list of cases. A type without an entry here fails by its name.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { strToU8, zipSync } from "fflate";
 import occt from "occt-import-js";
+import rhino3dm from "rhino3dm";
 import { compare } from "../src/formats/compare.ts";
 import { extensions } from "../src/formats/registry.ts";
 import { Damaged, Unsupported } from "../src/formats/unsupported.ts";
 import { turnedStepPart } from "./accuracy/turned.mjs";
+import { dwgReader } from "./dwg-reader.mjs";
+import { file as freecad, shape } from "./freecad-file.mjs";
 
 // The design: a plate with a pin and a stop on it, in millimetres. A writer gets its parts in the order of the file.
 const plate = { name: "plate", at: [0, 0, 0], size: [40, 20, 4] };
@@ -137,35 +141,84 @@ const robot = (parts) => `<robot name="r">${parts.map(({ name, at, size }) =>
   `<link name="${name}"><visual><geometry><box size="${size.map((x) => x / 1000).join(" ")}"/></geometry></visual></link>`
   + (name === "plate" ? "" : `<joint name="${name}-joint" type="fixed"><parent link="plate"/><child link="${name}"/><origin xyz="${at.map((x) => x / 1000).join(" ")}"/></joint>`)).join("")}</robot>`;
 
+const sdf = (parts) => `<sdf version="1.9"><model name="m">${parts.map(({ name, at, size }) => `<link name="${name}"><pose>${at.map((x) => x / 1000).join(" ")} 0 0 0</pose>`
+  + `<visual name="look"><geometry><box><size>${size.map((x) => x / 1000).join(" ")}</size></box></geometry></visual></link>`).join("")}</model></sdf>`;
+
 // The plate from above, with a circle for each part on it
 const dxf = (parts) => [0, "SECTION", 2, "ENTITIES", ...parts.flatMap(({ name, at: [x, y], size: [w, d] }) => name === "plate"
   ? [0, "LWPOLYLINE", 8, name, 90, 4, 70, 1, 10, x, 20, y, 10, x + w, 20, y, 10, x + w, 20, y + d, 10, x, 20, y + d]
   : [0, "CIRCLE", 8, name, 10, x, 20, y, 40, w / 2]), 0, "ENDSEC", 0, "EOF"].join("\n") + "\n";
+
+const svg = (parts) => `<svg xmlns="http://www.w3.org/2000/svg" width="50mm" height="30mm" viewBox="0 0 50 30"><g fill="none" stroke="red">${parts.map(({ name, at: [x, y], size: [w, d] }) =>
+  name === "plate" ? `<rect id="${name}" x="${x}" y="${y}" width="${w}" height="${d}"/>` : `<circle id="${name}" cx="${x}" cy="${y}" r="${w / 2}"/>`).join("")}</g></svg>`;
+
+const lightburn = (parts) => `<LightBurnProject AppVersion="1.7.08" FormatVersion="1">${parts.map(({ name, at: [x, y], size: [w, d] }) => name === "plate"
+  ? `<Shape Type="Rect" CutIndex="0" W="${w}" H="${d}" Cr="0"><XForm>1 0 0 1 ${x + w / 2} ${y + d / 2}</XForm></Shape>`
+  : `<Shape Type="Ellipse" CutIndex="0" Rx="${w / 2}" Ry="${w / 2}"><XForm>1 0 0 1 ${x} ${y}</XForm></Shape>`).join("")}</LightBurnProject>`;
+
+// The plate is the outline of the board. Each part on it is a footprint with one pad.
+const board = (parts) => `(kicad_pcb (version 20221018) (generator pcbnew) (general (thickness 1.6)) (layers (0 "F.Cu" signal) (31 "B.Cu" signal) (44 "Edge.Cuts" user)) (net 0 "")
+  ${parts.map(({ name, at: [x, y], size: [w, d] }) => name === "plate" ? `(gr_rect (start ${x} ${y}) (end ${x + w} ${y + d}) (stroke (width 0.05) (type solid)) (layer "Edge.Cuts"))`
+    : `(footprint "lib:${name}" (layer "F.Cu") (at ${x} ${y}) (property "Reference" "${name}" (at 0 0) (layer "F.SilkS")) (pad "1" smd rect (at 0 0) (size ${w} ${d}) (layers "F.Cu")))`).join("\n")})`;
+
+const ply = (parts, again) => {
+  const all = parts.map((part) => box(part, again)), points = all.flatMap((one) => one.points), triangles = all.flatMap((one, n) => one.triangles.map((t) => t.map((i) => i + 8 * n)));
+  return `ply\nformat ascii 1.0\nelement vertex ${points.length}\nproperty float x\nproperty float y\nproperty float z\nelement face ${triangles.length}\nproperty list uchar int vertex_indices\nend_header\n`
+    + [...points, ...triangles.map((t) => [3, ...t])].map((row) => row.join(" ") + "\n").join("");
+};
+
+const fcstd = (parts) => freecad(parts.map(({ name }) => [name, "Part::Feature", shape(name + ".brp"), true]), Object.fromEntries(parts.map((part) => [part.name + ".brp", strToU8(brep([part]))])));
+
+// The library only reads DWG files, so these are two versions of one drawing that AutoCAD saved. An edit is read as in a DXF.
+const dwg = (_, again) => readFileSync(new URL(`../../fixtures/dwg/attrib-${again ? 2013 : 2018}.dwg`, import.meta.url));
+
+const r = await rhino3dm();
+function rhino(parts, again) {
+  const file = new r.File3dm();
+  file.settings.modelUnitSystem = r.UnitSystem.Millimeters;
+  for (const part of parts) {
+    const { points, triangles } = box(part, again), mesh = new r.Mesh(), attributes = new r.ObjectAttributes();
+    for (const point of points) mesh.vertices.add(...point);
+    for (const [a, b, c] of triangles) mesh.faces.addFace(a, b, c, c);
+    attributes.name = part.name;
+    file.objects.add(mesh, attributes);
+  }
+  return file.toByteArray(new r.File3dmWriteOptions());
+}
 
 // What each type has to list for the edits below. A model gives the distance of a move.
 const model = (pinName = "pin", stopName = "stop") => ({
   moved: [["position_modified", pinName, "2, 0, 0"]], reshaped: [["geometry_modified", pinName]],
   removed: [["removed", stopName], ["quantity_changed", stopName]], added: [["added", stopName], ["quantity_changed", stopName]],
 });
-const oneMesh = Object.fromEntries(["moved", "reshaped", "removed", "added"].map((edit) => [edit, [["geometry_modified", "Mesh"]]])); // an STL has no parts
+const oneMesh = Object.fromEntries(["moved", "reshaped", "removed", "added"].map((edit) => [edit, [["geometry_modified", "Mesh"]]])); // an STL or PLY has no parts
 const links = {
   moved: [["property_changed", "pin-joint", "origin xyz (m)", "0.005 0.005 0.004", "0.007 0.005 0.004"]],
   reshaped: [["property_changed", "pin", "visual geometry box size (m)", "0.003 0.003 0.01", "0.004 0.003 0.01"]],
   removed: [["removed", "stop"], ["removed", "stop-joint"]], added: [["added", "stop"], ["added", "stop-joint"]],
 };
-const shapes = {
-  moved: [["property_changed", "CIRCLE #2", "center (mm)", "5, 5", "7, 5"]], reshaped: [["property_changed", "CIRCLE #2", "radius (mm)", "1.5", "2"]],
-  removed: [["removed", "CIRCLE #3"]], added: [["added", "CIRCLE #3"]],
+const poses = {
+  moved: [["property_changed", "pin", "pose xyz (m)", "0.005 0.005 0.004", "0.007 0.005 0.004"]], reshaped: links.reshaped, removed: [["removed", "stop"]], added: [["added", "stop"]],
 };
-// The writer, the changes, and how a message calls the type
+const footprints = {
+  moved: model().moved, reshaped: [["property_changed", "pin pad 1", "size (mm)", "3, 3", "4, 3"]], removed: [["removed", "stop · lib:stop"]], added: [["added", "stop · lib:stop"]],
+};
+const shapes = (pinName, stopName, y = "5") => ({
+  moved: [["property_changed", pinName, "center (mm)", "5, " + y, "7, " + y]], reshaped: [["property_changed", pinName, "radius (mm)", "1.5", "2"]],
+  removed: [["removed", stopName]], added: [["added", stopName]],
+});
+// The writer, the changes that an edit has to list, and how a message calls the type
 const types = {
   step: [step, model(), /STEP/], stp: [step, model(), /STEP/], iges: [iges, model("SOLID", "SOLID"), /IGES/], igs: [iges, model("SOLID", "SOLID"), /IGE?S/],
   brep: [brep, model("unnamed", "unnamed"), /BREP/], stl: [stl, oneMesh, /STL/], obj: [obj, model(), /OBJ/], "3mf": [threeMF, model(), /3MF/],
   glb: [glb, model(), /GLB/], gltf: [gltf, model(), /GLTF/], dae: [dae, model(), /DAE/],
-  urdf: [robot, links, /URDF|robot description/], xacro: [robot, links, /XACRO|robot description/], dxf: [dxf, shapes, /DXF/],
+  urdf: [robot, links, /URDF|robot description/], xacro: [robot, links, /XACRO|robot description/], dxf: [dxf, shapes("CIRCLE #2", "CIRCLE #3"), /DXF/],
+  ply: [ply, oneMesh, /PLY/], fcstd: [fcstd, model(), /FreeCAD/], "3dm": [rhino, model(), /Rhino/], sdf: [sdf, poses, /SDF|robot description/], kicad_pcb: [board, footprints, /KiCad/],
+  svg: [svg, shapes("circle pin", "circle stop", "25"), /SVG/], lbrn: [lightburn, shapes("ellipse #2", "ellipse #3"), /LightBurn|LBRN/], lbrn2: [lightburn, shapes("ellipse #2", "ellipse #3"), /LightBurn|LBRN2/],
+  dwg: [dwg, {}, /DWG/],
 };
 
-const kernel = await occt();
+const kernel = await occt(), reader = Object.assign(async () => kernel, { dwg: dwgReader, rhino: async () => r });
 const page = "<!DOCTYPE html><html><head><title>Page not found</title></head><body>404: Not Found</body></html>";
 const listed = ({ category, name, field, before, after }) => category === "position_modified" ? [category, name, after.map((x, i) => +(x - before[i]).toFixed(6)).join(", ")]
   : category === "property_changed" ? [category, name, field, before, after] : [category, name];
@@ -173,7 +226,7 @@ const listed = ({ category, name, field, before, after }) => category === "posit
 for (const type of extensions) test(`.${type} passes the shared cases`, async () => {
   assert.ok(types[type], `.${type} has no entry in this file. Add a writer and the changes that it has to list.`);
   const [write, changes, called] = types[type];
-  const run = (...pair) => compare(...pair.map((data) => ({ name: "part." + type, bytes: typeof data === "string" ? strToU8(data) : new Uint8Array(data) })), async () => kernel);
+  const run = (...pair) => compare(...pair.map((data) => ({ name: "part." + type, bytes: typeof data === "string" ? strToU8(data) : new Uint8Array(data) })), reader);
   const lists = async (edit, base, head, expected) => {
     const { report } = await run(base, head);
     assert.deepEqual(report.changes.map(listed), expected, edit);
@@ -182,10 +235,10 @@ for (const type of extensions) test(`.${type} passes the shared cases`, async ()
   const all = write([plate, pin, stop]), two = write([plate, pin]);
   await lists("the same file twice", all, all, []);
   await lists("saved again in another order", all, write([stop, pin, plate], true), []);
-  await lists("a moved part", all, write([plate, { ...pin, at: [7, 5, 4] }, stop]), changes.moved);
-  await lists("a part of another size", all, write([plate, { ...pin, size: [4, 3, 10] }, stop]), changes.reshaped);
-  await lists("a part less", all, two, changes.removed);
-  await lists("a part more", two, all, changes.added);
+  for (const [edit, base, head] of [
+    ["moved", all, write([plate, { ...pin, at: [7, 5, 4] }, stop])], ["reshaped", all, write([plate, { ...pin, size: [4, 3, 10] }, stop])],
+    ["removed", all, two], ["added", two, all],
+  ]) if (changes[edit]) await lists(edit, base, head, changes[edit]);
 
   // A refusal is one of our sentences. It names the type and says what to do. The other file is sound.
   const refuses = async (what, data, message) => {
@@ -195,7 +248,7 @@ for (const type of extensions) test(`.${type} passes the shared cases`, async ()
       for (const part of message) assert.match(error.message, part, what);
     }
   };
-  const clear = [called, /(Export|Download) .+\.$/];
+  const clear = [called, /(Export|Download|Save|Choose|Only) .+\.$/i];
   await refuses("an empty file", "", [/^Choose non-empty files\.$/]);
   await refuses("a file that is cut off", all.slice(0, 0.6 * all.length), clear);
   await refuses("a web page", page, clear);
