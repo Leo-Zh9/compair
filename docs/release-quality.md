@@ -24,6 +24,7 @@ The 100% target applies to the verified in-scope release corpus, not to all desi
 | 3MF | Model units, build-item transforms, nested components, disabled prints, multiple plates and supported project features. Report exclusions rather than comparing unsupported print settings as if understood. |
 | GLB and glTF | Embedded geometry, scenes, node transforms, instancing, supported compression, static pose and material/texture handling within the documented subset. Measure static shape separately from appearance; refuse unsupported shape-changing extensions. |
 | DAE | Coordinate system, units, transforms, mesh primitives and supported scene attributes. Test common exporters separately. |
+| Rhino 3DM | Units, layers, hidden objects and nested blocks; equal surface data under other mesh settings; objects without a saved mesh; what is counted or refused instead of compared. |
 | URDF and expanded Xacro | Link/joint declarations, frame and axis, mass, inertia, limits, primitive and collision geometry; referenced mesh changes require their own mesh comparison. |
 | DXF | Model-space entity geometry, units, relative and far-origin coordinates, blocks, splines, arcs, circles, supported layers and precision; distinguish ignored annotations from compared entities. |
 

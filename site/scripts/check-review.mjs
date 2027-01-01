@@ -119,7 +119,7 @@ async function homeFormats() {
     assert.match(await credit.getByRole("link", { name: "CC BY 4.0", exact: true }).getAttribute("href"), /^https:/);
     const section = p.locator('section[aria-label="Supported formats"]');
     await section.waitFor();
-    const expected = [".step", ".stp", ".iges", ".igs", ".brep", ".stl", ".obj", ".3mf", ".glb", ".gltf", ".dae", ".urdf", ".xacro", ".dxf"];
+    const expected = [".step", ".stp", ".iges", ".igs", ".brep", ".stl", ".obj", ".3mf", ".glb", ".gltf", ".dae", ".3dm Beta", ".urdf", ".xacro", ".dxf"];
     const suffixes = section.getByRole("list");
     assert.deepEqual(await suffixes.getByRole("listitem").allTextContents(), expected);
     assert.equal(await suffixes.textContent(), expected.join(""));

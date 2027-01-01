@@ -1,6 +1,7 @@
 // Copies the STEP reader into public/vendor/<dir>/ before every dev run and build:
 // occt-import-js unmodified, with its licences, so it is served as separate,
-// replaceable files (LGPL-2.1), and the worker that drives it (scripts/parse-worker.ts).
+// replaceable files (LGPL-2.1), rhino3dm, which is loaded only for Rhino files, and
+// the worker that drives them (scripts/parse-worker.ts).
 //
 // <dir> carries the library version and a hash of the worker and reader files, so a change to
 // any of them is a new URL. That lets the host cache the directory for a year
@@ -22,11 +23,12 @@ const files = [
     join(site, "node_modules", name, "LICENSE"),
     "license." + name + ".txt",
   ]),
-  ...["saxes", "meshoptimizer"].map((name) => [join(site, "licenses", name + ".txt"), "license." + name + ".txt"]),
+  ...["saxes", "meshoptimizer", "rhino3dm"].map((name) => [join(site, "licenses", name + ".txt"), "license." + name + ".txt"]),
   ...["occt-import-js.js", "occt-import-js.wasm", "license.occt-import-js.txt", "license.occt.txt"].map((f) => [
     join(lib, "dist", f),
     f,
   ]),
+  ...["rhino3dm.min.js", "rhino3dm.wasm"].map((f) => [join(site, "node_modules/rhino3dm", f), f]),
 ];
 const worker = (
   await build({

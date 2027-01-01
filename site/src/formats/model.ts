@@ -25,12 +25,14 @@ import { begun, incomplete, otherForm } from "./incomplete.ts";
 import { shapeIds } from "./shapes.ts";
 import { nameSolids } from "./solidNames.ts";
 import { threeMF } from "./threeMF.ts";
+import { rhino } from "./rhino.ts";
 import { ext, units, type Unit } from "./settings.ts";
 import { joinFaces, type CadMesh } from "./shells.ts";
 import { partsElsewhere } from "./stepShapes.ts";
 import { undrawnFaces } from "./undrawn.ts";
 import { meshText } from "./text.ts";
 import { checkGltf, checkGroups, checkSparse, positionTargets } from "./unfold.ts";
+import type { RhinoModule } from "rhino3dm";
 import { Damaged, unreadable, Unsupported } from "./unsupported.ts";
 
 type CadResult = {
@@ -82,7 +84,10 @@ const size = (kernel: object) => (kernel as { HEAP8?: Int8Array }).HEAP8?.length
 type Kernel = Record<string, (bytes: Uint8Array, options: TessellationParams) => CadResult>;
 // `limit` is the budget for the kernel's memory, in bytes. `over` is called once when a file asks for more, and returns
 // what the visitor is told.
-export type Reader = (() => Promise<Kernel>) & { limit?: { bytes: number; over: (file: Input) => string } };
+export type Reader = (() => Promise<Kernel>) & {
+  limit?: { bytes: number; over: (file: Input) => string };
+  rhino?: () => Promise<RhinoModule>; // a new one each time, so that its memory is free when the files are read
+};
 export type Input = { name: string; bytes: Uint8Array };
 const decoder = new TextDecoder();
 const another = (kind: string) => new Damaged(`This is not ${kind} file, or it is damaged. Download or export it again.`);
@@ -191,6 +196,18 @@ function objWires(text: string, scale: number) {
 // Whether a DAE says that its Z axis points up.
 export const zUpDae = (bytes: Uint8Array) => /<up_axis>Z_UP<\/up_axis>/.test(meshText(bytes).replace(/<!--[^]*?-->/g, ""));
 
+export async function rhinoModels(files: Input[], { rhino: start, limit }: Reader) {
+  const module = await Promise.resolve().then(start).catch((error) => {
+    throw new Error("The Rhino reader could not be loaded. Try again.", { cause: error });
+  });
+  if (!module) throw new Error("Rhino files cannot be read here.");
+  return rhino(files, module, (file, read) => {
+    const { result, short, stopped } = watched(read, limit?.bytes ?? 1e9, () => limit?.over(file) ?? "These Rhino files need too much memory.");
+    if (!result || short || stopped) throw new Error(stopped ?? unreadable("3dm"));
+    return result;
+  });
+}
+
 export async function model(
   { name, bytes }: Input,
   unit: Unit,
@@ -206,6 +223,8 @@ export async function model(
   switch (type) {
     case "3mf":
       return threeMF(bytes);
+    case "3dm":
+      return (await rhinoModels([{ name, bytes }], reader))[0];
     case "obj": {
       const text = meshText(bytes).replace(/\\\r?\n/g, ""); // a backslash continues a record
       if (/^[ \t]*surf\s/m.test(text)) throw new Unsupported("Export the OBJ as a mesh. Its free-form surfaces cannot be read.");

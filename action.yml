@@ -7,7 +7,7 @@ branding:
 inputs:
   paths:
     description: Space-separated git pathspecs of the CAD files to report on.
-    default: ":(icase)*.step :(icase)*.stp :(icase)*.iges :(icase)*.igs :(icase)*.brep :(icase)*.stl :(icase)*.obj :(icase)*.3mf :(icase)*.gltf :(icase)*.glb :(icase)*.dae :(icase)*.urdf :(icase)*.xacro :(icase)*.dxf"
+    default: ":(icase)*.step :(icase)*.stp :(icase)*.iges :(icase)*.igs :(icase)*.brep :(icase)*.stl :(icase)*.obj :(icase)*.3mf :(icase)*.gltf :(icase)*.glb :(icase)*.dae :(icase)*.3dm :(icase)*.urdf :(icase)*.xacro :(icase)*.dxf"
   unit:
     description: Units for STL, OBJ, BREP and unitless DXF (mm, cm, m or in).
     default: "mm"
