@@ -89,7 +89,7 @@ To compare files instead, ask it to compare them and give it the same link. [AGE
 | Files | What is compared |
 | --- | --- |
 | STEP | Shape, placement, assembly and quantities |
-| IGES, BREP, STL, OBJ, 3MF, GLB, glTF, DAE | Shape and placement of parts or meshes |
+| IGES, BREP, FreeCAD, STL, OBJ, 3MF, GLB, glTF, DAE | Shape and placement of parts or meshes |
 | URDF, expanded Xacro | Link and joint properties, not the meshes they refer to |
 | Basic ASCII DXF | Lines, circles, arcs, ellipses, splines, polylines and blocks |
 

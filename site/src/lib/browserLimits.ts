@@ -5,8 +5,10 @@ const any = (format: RegExp) => (formats: string[]) => formats.some((x) => forma
 const same = (ext: string) => ({ stp: "step", igs: "iges", gltf: "glb", xacro: "urdf" })[ext] ?? ext;
 
 const LIMITS: [(formats: string[]) => boolean, string][] = [
-  [any(/^(ste?p|ige?s|brep)$/),
-    "STEP, IGES and BREP are converted to meshes. Export native CAD as STEP to retain assembly structure. Feature history and constraints are excluded."],
+  [any(/^(ste?p|ige?s|brep|fcstd)$/),
+    "STEP, IGES, BREP and FreeCAD files are converted to meshes. Export native CAD as STEP to retain assembly structure. Feature history and constraints are excluded."],
+  [any(/^fcstd$/),
+    "FreeCAD files are read as they were last saved. Objects hidden in both files, colors, meshes and parts in other files are not compared."],
   [any(/^(stl|obj|brep)$/),
     "STL, OBJ and BREP default to millimeters. A single mesh loses individual part identities."],
   [(formats) => new Set(formats.map(same)).size > 1,
