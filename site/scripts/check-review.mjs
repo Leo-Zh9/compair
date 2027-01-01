@@ -3272,6 +3272,7 @@ async function studioUnitRefit() {
       return box.left >= pane.left && box.right <= innerWidth + 1 && box.top >= pane.top && box.bottom <= pane.bottom + 1 && box.height >= 40;
     }), "short drawer keeps the explicit fit action reachable");
     await p.setViewportSize({ width: 1440, height: 900 });
+    await p.locator('.studio-panel[role="dialog"]').waitFor({ state: "detached" }); // a drawer keeps the focus
     await waitRefit(true);
     assert.equal(await opened(p).evaluate(el => document.activeElement === el), true,
       "successful refit does not steal focus after the user moves it");
