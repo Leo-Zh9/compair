@@ -20,6 +20,7 @@ export type BrowserFormat = {
   triangles?: true; // the surfaces in the file are triangles already
   printed?: true; // made for printing. The same triangles in both files are no change
   zUp?: true; // written with Z up
+  fullNames?: true; // short names keep the ending
   largest?: { bytes: number; error: string }; // instead of 100 MB
 };
 
