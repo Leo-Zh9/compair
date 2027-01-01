@@ -1,5 +1,5 @@
 // Read a polyline the way a drafter sees it: corners with a radius, straight edges and arcs.
-import { bounds, samePoint, type Point, type Shape } from "./entities.ts";
+import { bounds, samePoint, tolerance, type Point, type Shape } from "./entities.ts";
 
 type Arc = { center: Point; radius: number; start: number; sweep: number }; // degrees, clockwise below 0
 export const turn = (degrees: number) => ((degrees % 360) + 360) % 360;
@@ -48,10 +48,16 @@ function corner(o: Point, p: Point, q: Point, r: Point, { radius, sweep }: Arc, 
 }
 
 export function outline(points: Point[], bulges: number[], closed: boolean, unit = 1) {
-  // A corner that is written twice in a row, up to the last of six decimals, is one corner.
-  const once = points.flatMap(([x, y], i) => (points[i + 1] && Math.hypot(points[i + 1][0] - x, points[i + 1][1] - y) < 2e-6 ? [] : [i]));
+  // A corner that is written twice in a row, up to the last of six decimals, is one corner. So are two within the
+  // tolerance, between longer edges. In a closed line the last corner and the first one are in a row as well.
+  const gaps = points.map(([x, y], i) => {
+    const next = points[i + 1] ?? (closed ? points[0] : [Infinity, 0]);
+    return Math.max(Math.abs(next[0] - x), Math.abs(next[1] - y)) * (1 + Math.abs(bulges[i] ?? 0));
+  });
+  const apart = (i: number) => gaps.at(i % gaps.length)! > tolerance + 1e-8; // 0.3 - 0.2999 is a bit more
+  const once = points.flatMap((_, i) => (gaps[i] < 2e-6 || (!apart(i) && apart(i - 1) && apart(i + 1)) ? [] : [i]));
   if (once.length > 1 && once.length < points.length) [points, bulges] = [once.map((i) => points[i]), once.map((i) => bulges[i])];
-  const repeats = points.length > 2 && samePoint(points[0], points.at(-1)!);
+  const repeats = !closed && points.length > 2 && samePoint(points[0], points.at(-1)!);
   if (repeats) points = points.slice(0, -1);
   const loop = closed || repeats,
     n = points.length;
