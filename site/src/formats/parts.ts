@@ -49,7 +49,7 @@ export function join(parts: ParsedPart[]): ParsedPart {
     vertex += p.positions.length;
   }
   const undrawn = parts.reduce((sum, p) => sum + (p.undrawn ?? 0), 0);
-  return { ...parts[0], positions, index, look: parts.flatMap((p) => p.look ?? []), shape: parts.map((p) => p.shape).join(";"), undrawn, painted: parts.every((p) => p.painted) ? parts.flatMap((p) => p.painted!) : undefined };
+  return { ...parts[0], positions, index, look: parts.flatMap((p) => p.look ?? []), shape: parts.map((p) => p.shape).join(";"), undrawn, ...(parts.some((p) => p.torn) && { torn: true }), painted: parts.every((p) => p.painted) ? parts.flatMap((p) => p.painted!) : undefined };
 }
 
 // glTF targets were checked against the source before loading. Keep their initial pose in double precision, with a

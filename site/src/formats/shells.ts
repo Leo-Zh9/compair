@@ -1,18 +1,8 @@
-import { cornerNumbers, mix } from "../approx/corners.ts";
 import type { OcctNode } from "../approx/flatten.ts";
+import { openEdges } from "./undrawn.ts";
 
 type Range = { first: number; last: number; color?: number[] | null };
 export type CadMesh = { name: string; partOf?: number; defId?: string; attributes: { position: { array: number[] } }; index: { array: number[] }; color?: number[]; brep_faces?: Range[] };
-
-// The edges that one triangle uses alone, by the place of their ends to 0.0001 mm.
-function rim(mesh: CadMesh) {
-  const place = cornerNumbers(Float64Array.from(mesh.attributes.position.array, (v) => Math.round(v * 1e4))), { array: index } = mesh.index, edges = new Set<number>();
-  index.forEach((from, i) => {
-    const [a, b] = [place[from], place[index[i % 3 === 2 ? i - 2 : i + 1]]].sort((x, y) => x - y), edge = mix(mix(7, a), b);
-    if (a !== b && !edges.delete(edge)) edges.add(edge);
-  });
-  return edges;
-}
 
 export function join(meshes: CadMesh[]): CadMesh {
   const positions: number[] = [], index: number[] = [], brep_faces: Range[] = [];
@@ -35,7 +25,7 @@ export function joinFaces(root: OcctNode, meshes: CadMesh[]): { root: OcctNode; 
     const first = (i: number): number => { while (joined.has(i)) i = joined.get(i)!; return i; };
     for (const i of node.meshes) {
       if (meshes[i].brep_faces?.length !== 1) continue;
-      for (const edge of rim(meshes[i])) {
+      for (const edge of openEdges({ positions: meshes[i].attributes.position.array, index: meshes[i].index.array })) {
         const key = edge + meshes[i].name, [a, b] = [first(owner.get(key) ?? i), first(i)];
         if (a !== b) joined.set(Math.max(a, b), Math.min(a, b));
         owner.set(key, i);

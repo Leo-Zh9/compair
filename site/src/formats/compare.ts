@@ -160,9 +160,37 @@ export type CompareOptions = {
   };
   precisionTier?: PrecisionTier;
   mixedDeflection?: boolean;
+  doubted?: Map<number, number>; // new parts by number, and how far a coarser reading put them from the old ones, in mm
 };
 
-export async function compare(
+const PATIENCE = 20_000; // ms that the first look may have taken for a second one
+const finer: Partial<Record<PrecisionTier, PrecisionTier>> = { coarse: "high", standard: "high", high: "ultra" };
+
+// A curve is read only to within a certain distance, so a difference of that size can come from the reading. Before it
+// is reported, both files are read again more finely: then such a difference shrinks, and an edit keeps its size.
+export async function compare(...[base, head, reader, settings = defaults, progress = () => {}, second, options]: Parameters<typeof compareOnce>) {
+  const start = performance.now(), first = await compareOnce(base, head, reader, settings, progress, second, options);
+  const { tessellationDeflectionMm: reach, precisionTier } = first.report.error_bounds ?? {}, tier = precisionTier && finer[precisionTier];
+  if (!reach || !tier || options?.preParsed || performance.now() - start > PATIENCE) return first;
+  const doubted = new Map<number, number>();
+  for (const { category, evidence, occ } of first.report.changes) {
+    const mm = Number(evidence?.max_sample_mm);
+    if (category === "geometry_modified" && !evidence?.mirrored && mm <= 4 * reach) for (const i of occ.head) doubted.set(i, mm);
+  }
+  if (!doubted.size) return first;
+  progress("Looking closely at the changed parts…");
+  const { limit } = reader, again: Reader = Object.assign(() => reader(), limit && { limit: { bytes: limit.bytes, over: () => "The finer reading needs too much memory." } });
+  try {
+    const result = await compareOnce(base, head, again, { ...settings, precision: tier }, () => {}, undefined, { ...options, precisionTier: tier, doubted });
+    result.timing.readMs += first.timing.readMs + first.timing.diffMs;
+    return result;
+  } catch (error) {
+    console.warn(error);
+    return first;
+  }
+}
+
+async function compareOnce(
   base: Input,
   head: Input,
   reader: Reader,
@@ -305,6 +333,7 @@ export async function compare(
   const bothCadKnown = ours === 2 && defA !== undefined && defB !== undefined;
   const deflectionsAgree = bothCadKnown && defA === defB;
   const usedDeflection = bothCadKnown ? Math.max(defA, defB) : undefined;
+  const doubted = new Map(Array.from(options?.doubted ?? [], ([i, mm]) => [b.parts[i]?.positions, mm]));
   let left = 1000000; // triangles
   const facets = (one: ParsedPart, two: ParsedPart, shift: number[], distance: boolean, slack = 0) => {
     left -= (one.index.length + two.index.length) / 3;
@@ -318,6 +347,11 @@ export async function compare(
       [base, head].every((f) => /\.(obj|stl|3mf|dae|gltf|glb)$/i.test(f.name))) return sampled as Record<string, number>;
     const found = facets(one, two, shift, !sampled, moved ? SLACK : 0);
     if (!found || found.gap < meanGap || (sampled && !found.explained)) return;
+    const before = usedDeflection && doubted.get(two.positions);
+    if (!sampled && before && found.gap <= 2 * usedDeflection && found.gap < 0.6 * before) {
+      explained.add(one.positions);
+      return "same";
+    }
     if (!found.explained) return { max_sample_mm: found.gap, threshold_mm: settings.tolerance, samples: found.samples };
     // The threshold says nothing about a part that is hardly larger than it.
     if (sampled || found.gap > Math.min(settings.tolerance, across([one]) / 20)) return "unclear";
