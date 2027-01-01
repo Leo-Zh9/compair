@@ -101,6 +101,19 @@ async function worstContrast({ ink, png }) {
   }
   return worst;
 }
+
+// How many color values the text clearly changes, from a picture with it and one without it. Runs in the page.
+async function inked(pngs) {
+  const [shown, bare] = await Promise.all(pngs.map(async png => {
+    const image = new Image();
+    image.src = "data:image/png;base64," + png;
+    await image.decode();
+    const canvas = new OffscreenCanvas(image.width, image.height).getContext("2d");
+    canvas.drawImage(image, 0, 0);
+    return canvas.getImageData(0, 0, image.width, image.height).data;
+  }));
+  return shown.filter((value, i) => Math.abs(value - bare[i]) > 60).length;
+}
 async function homeFormats() {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined, args: ["--no-sandbox"] });
   const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
@@ -147,10 +160,12 @@ async function homeFormats() {
         for (const selector of [".pitch-proof", ".assembly-title", ".format-suffixes", ".assembly figcaption small"]) {
           const text = p.locator(selector).first();
           const ink = await text.evaluate(el => getComputedStyle(el).color);
+          const shown = (await text.screenshot()).toString("base64");
           const hidden = await p.addStyleTag({ content: `${selector}, ${selector} * { color: transparent !important; transition: none !important } ${selector} *::before { visibility: hidden }` });
           const png = (await text.screenshot()).toString("base64");
           await hidden.evaluate(el => el.remove());
           contrast.push(await p.evaluate(worstContrast, { ink, png }));
+          assert.ok(await p.evaluate(inked, [shown, png]) > 300, `${theme} ${selector} is painted at ${width}px`);
         }
         assert.ok(contrast.every(ratio => ratio >= 4.5), `${theme} proof and sample credit text contrast: ${contrast}`);
         if (width === 320) assert.ok(await p.locator(".pitch-links .home-btn").evaluateAll(buttons => {
