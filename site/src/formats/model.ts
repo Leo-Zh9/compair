@@ -350,6 +350,14 @@ export async function model(
       // The loader stands a Z-up model upright, as glTF and OBJ files are written.
       if (asWritten) scene.quaternion.identity();
       const { parts, unmeasured } = fromScene(scene, 1000, undefined, undefined, textured ? undefined : materials);
+      const names: string[] = [];
+      scene.traverse((o) => void (o instanceof Mesh && names.push(o.userData.beside ? o.parent!.name : "")));
+      parts.forEach((p, i) => {
+        if (!names[i]) return;
+        p.name = p.node = names[i];
+        p.path.pop();
+        delete p.unnamed;
+      });
       if (!parts.length) say(noShape(type, bytes, text));
       return { parts, warning, unmeasured };
     }
