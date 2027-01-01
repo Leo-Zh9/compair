@@ -1,3 +1,4 @@
+import { lacksUnit } from "../formats/registry.ts";
 import { defaults, ext, extensions, kind, validate, type Settings, type Unit } from "../formats/settings.ts";
 
 export type Preview = {
@@ -182,8 +183,8 @@ export function previewScope({ files, index, total }: Preview) {
 
 export function previewNote({ note, run, files, settings, index }: Preview) {
   const { old, next } = files[index];
-  const unitless = !run && [old, next].some((path) => /\.(stl|obj|brep)$/i.test(path));
-  return [note, unitless && `STL, OBJ and BREP are read in ${settings.base === "in" ? "inches" : settings.base}.`].filter(Boolean).join(" ");
+  const unitless = !run && [old, next].some(lacksUnit);
+  return [note, unitless && `Files without a unit are read in ${settings.base === "in" ? "inches" : settings.base}.`].filter(Boolean).join(" ");
 }
 
 export async function findPreview(text: string, signal: AbortSignal): Promise<Preview> {
@@ -223,8 +224,9 @@ export async function findPreview(text: string, signal: AbortSignal): Promise<Pr
     omitted.length ? `${showing(files.length, total)} Not shown: ${list(omitted)}.` : "",
     cut,
   );
-  // A large mixed listing opens on a model.
-  const index = files.length > 3 ? Math.max(0, files.findIndex(file => kind(file.next) === "model")) : 0;
+  // A large mixed listing opens on a model. Most XML files are no robots, so they come last.
+  const model = files.length > 3 ? files.findIndex(file => kind(file.next) === "model") : -1;
+  const index = Math.max(0, model < 0 ? files.findIndex(file => ext(file.next) !== "xml") : model);
   return {
     repo, pr, run: "", base, head, files, settings: defaults, index, note,
     ...(omitted.length && { omitted }), ...((omitted.length || cut) && { total }),

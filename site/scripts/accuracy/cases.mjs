@@ -310,11 +310,11 @@ export function limits() {
   refused("OBJ/cut-off", edited(obj(cube), / \d+\n$/, " "), /cut off/);
   refused("OBJ/not-a-number", edited(obj(cube), "v 0 0 0", "v nan 0 0"), /Invalid vertices/);
   refused("OBJ/git-lfs-pointer", input("part.obj", "version https://git-lfs.github.com/spec/v1\n"), /Git LFS/);
-  refused("STL-binary/cut-off", cut(binaryStl(cube)), /triangle count/);
+  refused("STL-binary/cut-off", cut(binaryStl(cube)), /cut off/);
   refused("STL-ASCII/cut-off", cut(stl(cube)), /cut off/);
   refused("3MF/cut-off", cut(threeMF(cube)), /damaged/);
   refused("3MF/required-extension", threeMF(cube, "millimeter", 1, { model: ' xmlns:x="urn:x" requiredextensions="x"' }), /extension/);
-  refused("GLB/cut-off", cut(gltf(cube, true), 0.9), /Incomplete/);
+  refused("GLB/cut-off", cut(gltf(cube, true), 0.9), /cut off/);
   refused("glTF/external-buffer", edited(gltf(cube), /data:[^"]+/, "part.bin"), /External assets/);
   refused("DAE/cut-off", cut(dae(cube), 0.6), /cannot be read/);
   for (const ext of ["step", "iges", "brep"]) refused(ext.toUpperCase() + "/cut-off", cut(cad(ext, "box")), /cut off/);

@@ -43,12 +43,20 @@ async function get(url: string, signal?: AbortSignal) {
   return r;
 }
 
-export async function loadSample(name: string, signal?: AbortSignal): Promise<{ scene: Scene; report: Report }> {
-  const dir = asset(`/samples/${name}/`);
+export async function loadSample(name: string, signal?: AbortSignal, onBytes?: (more: number) => void): Promise<{ scene: Scene; report: Report }> {
+  const read = async (file: string) => {
+    const response = await get(asset(`/samples/${name}/${file}`), signal);
+    return new Response(response.body?.pipeThrough(new TransformStream<Uint8Array<ArrayBuffer>, Uint8Array<ArrayBuffer>>({
+      transform(chunk, to) {
+        onBytes?.(chunk.length);
+        to.enqueue(chunk);
+      },
+    })));
+  };
   const [sceneJson, reportJson, bin] = await Promise.all([
-    get(dir + "scene.json", signal).then((r) => r.json()),
-    get(dir + "report.json", signal).then((r) => r.json()),
-    get(dir + "geometry.bin", signal).then((r) => r.arrayBuffer()),
+    read("scene.json").then((r) => r.json()),
+    read("report.json").then((r) => r.json()),
+    read("geometry.bin").then((r) => r.arrayBuffer()),
   ]);
   signal?.throwIfAborted();
   const scene: Scene = {
@@ -64,9 +72,10 @@ export async function loadSample(name: string, signal?: AbortSignal): Promise<{ 
 const asked = new Map<string, Promise<unknown>>();
 let kernel: Promise<WebAssembly.Module | undefined> | undefined;
 let kernelReady = false;
-const needsKernel = (names: string[]) => names.some((name) => /\.(ste?p|ige?s|brep)$/i.test(name));
+const needsKernel = (names: string[]) => names.some((name) => /\.(ste?p|ige?s|brep|fcstd)$/i.test(name));
 const isStepPair = (names: string[]) => names.every((name) => /\.ste?p$/i.test(name));
-// Get the code of the reader before it is needed: its worker, and the CAD kernel (3 MB) for files that need it.
+// Get the code of the reader before it is needed: its worker, and the CAD kernel (3 MB) or the DWG reader (1.4 MB)
+// for files that need it.
 // A download that fails counts as finished. The comparison asks again and says so.
 export function prepareReader(names: string[]) {
   const files = ["parse-worker.js"];
@@ -80,6 +89,9 @@ export function prepareReader(names: string[]) {
       return mod;
     })().catch((error) => void console.warn(error));
   }
+  if (names.some((name) => /\.dwg$/i.test(name))) files.push("dwgdxf.js", "dwgdxf_bg.wasm");
+  if (names.some((name) => /\.3dm$/i.test(name))) files.push("rhino3dm.min.js", "rhino3dm.wasm");
+  if (names.some((name) => /\.ifc$/i.test(name))) files.push("web-ifc-api-iife.js", "web-ifc.wasm");
   for (const file of files)
     if (!asked.has(file)) asked.set(file, fetch(VENDOR + file).then((r) => r.arrayBuffer()).then(() => {}).catch(console.warn));
   return Promise.all([...files.map((file) => asked.get(file)), kernel]);
@@ -121,7 +133,8 @@ export async function compareFiles(
   const resolvedSettings: Settings = { ...settings, precision: resolved.tier };
   const totalBytes = base.bytes.length + head.bytes.length;
   const anyCad = needsKernel([base.name, head.name]);
-  const bothCad = needsKernel([base.name]) && needsKernel([head.name]);
+  // Two FreeCAD files are read by one reader, which takes the shapes that both have only once.
+  const bothCad = needsKernel([base.name]) && needsKernel([head.name]) && ![base, head].every(({ name }) => /\.fcstd$/i.test(name));
   const headroomRatio =
     originalPlan?.kernel !== undefined
       ? originalPlan.kernel / Math.max(1, Math.max(oldCounted.kernel, nowCounted.kernel))

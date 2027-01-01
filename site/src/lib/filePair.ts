@@ -1,5 +1,5 @@
 import { sizeError } from "../formats/limits.ts";
-import { defaults, ext, extensions, kind, validate, type Settings } from "../formats/settings.ts";
+import { defaults, ext, extensions, kind, onlySdf, validate, type Settings } from "../formats/settings.ts";
 import type { Side } from "../types.ts";
 
 export type Files = Partial<Record<Side, File>>;
@@ -8,6 +8,7 @@ export function pairError({ base, head }: Files, settings: Settings) {
   for (const f of [base, head]) {
     if (!f) continue;
     if (/\.(zip|7z|rar|tar|t?gz)$/i.test(f.name)) return `Unpack ${f.name} first and choose a file from it.`;
+    if (/\.(oas|oasis)$/i.test(f.name)) return `Save ${f.name} as GDSII first. OASIS is not supported.`;
     if (!extensions.includes(ext(f.name))) return f.name + " is unsupported. Export a STEP file or mesh first.";
     if (!f.size) return f.name + " is empty.";
     const error = sizeError(f);
@@ -15,7 +16,8 @@ export function pairError({ base, head }: Files, settings: Settings) {
   }
   if (!base || !head) return "";
   const family = kind(base.name);
-  if (family !== kind(head.name)) return "Select two 3D models, two robot descriptions or two DXF drawings.";
+  if (family !== kind(head.name)) return "Select two 3D models, two robot descriptions, two drawings, two GDSII layouts, or two boards or two schematics from the same program.";
+  if (onlySdf(base.name, head.name)) return onlySdf(base.name, head.name);
   try {
     validate(family === "model" ? settings : { ...settings, tolerance: defaults.tolerance });
   } catch {

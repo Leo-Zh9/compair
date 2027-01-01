@@ -1,0 +1,7 @@
+UPSat
+License: CERN-OHL-1.2 (see LICENSE.txt)
+
+Changed from the public source files below: converted to meshes, compared and packed for this viewer. Only part of the assembly is kept. The result keeps the design licence.
+
+base: https://gitlab.com/librespacefoundation/upsat/upsat-structural/-/blob/246b89ca575c1d5194c82d724f56cebbcefd8ed6/UPSAT_GR02.STEP
+head: https://gitlab.com/librespacefoundation/upsat/upsat-structural/-/blob/9656c462503b802c05673dfd956050f74323ef2f/UPSAT_GR02.STEP

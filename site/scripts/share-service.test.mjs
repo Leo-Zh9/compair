@@ -403,6 +403,8 @@ test("pieces at the same moment never get more room than the day has", async () 
   assert.equal(over.headers.get("retry-after"), String(14 * 3600 - 30)); // until midnight UTC
   await refusal(over, 429, "day_full");
   assert.equal([...w.kv.rows.values()].reduce((all, row) => all + row.bytes.length, 0), 100 * MiB);
+  w.clock.now = Date.UTC(2026, 11, 25) + 1;
+  assert.equal((await w.post(5000)).status, 201);
 });
 
 test("pieces at the same moment: twelve are in flight, the next waits, and all are counted once", async () => {
@@ -434,18 +436,6 @@ test("pieces at the same moment: twelve are in flight, the next waits, and all a
   assert.equal(w.kv.puts.length, 14); // no refused piece reached the store
   assert.deepEqual(w.day(), { bytes: 14 * MiB, writes: 14, deletes: 0 });
   assert.deepEqual([w.flying(), w.rings.size], [0, 0]);
-});
-
-test("the day's limit holds through the service and names midnight", async () => {
-  const w = world();
-  await w.stored(48 * MiB);
-  await w.stored(48 * MiB);
-  await w.stored(4 * MiB);
-  const full = await w.post(5000);
-  assert.equal(full.headers.get("retry-after"), String(14 * 3600 - 30));
-  await refusal(full, 429, "day_full");
-  w.clock.now = Date.UTC(2026, 11, 25) + 1;
-  assert.equal((await w.post(5000)).status, 201);
 });
 
 test("after 7 days a share is gone: by the time in its id, and by the expiry of every piece", async () => {

@@ -12,6 +12,15 @@ export function nearestOn(tree: MeshBVH) {
   // Eight numbers for each box: its two corners, then where the second box in it or its first triangle is. For a
   // box with triangles the last number holds how many there are, and a mark. The first box in a box follows it.
   const trees = roots.map((root) => ({ box: new Float32Array(root), u32: new Uint32Array(root), u16: new Uint16Array(root) }));
+  // The tree rounds its boxes to 32 bits. In national coordinates that is up to half a meter, and a triangle can stand
+  // out of its box. Wider boxes hold it again, also for who uses the tree itself.
+  if (p instanceof Float64Array) {
+    const wider = p.reduce((reach, v) => Math.max(reach, Math.abs(v)), 0) * 2 ** -22;
+    for (const { box } of trees) for (let n = 0; n < box.length; n += 8) for (let k = 0; k < 3; k++) {
+      box[n + k] -= wider;
+      box[n + k + 3] += wider;
+    }
+  }
   const nodes = new Uint32Array(64), offs = new Float64Array(64); // boxes to look into later, and how far off they are
 
   return (point: Vector3, hit: Hit, enough = 0, most = Infinity): Hit | null => {

@@ -8,6 +8,7 @@ export interface StudioPrefs {
   singleMode?: PersistedSingleMode;
   fadeUnchanged?: boolean;
   synced?: boolean;
+  lit?: boolean;
   panelOpen?: boolean;
   panelWidth?: number;
   versionNames: Record<string, string>;
@@ -46,6 +47,7 @@ export function readStudioPrefs(): StudioPrefs {
     }
     if (typeof parsed.fadeUnchanged === "boolean") out.fadeUnchanged = parsed.fadeUnchanged;
     if (typeof parsed.synced === "boolean") out.synced = parsed.synced;
+    if (typeof parsed.lit === "boolean") out.lit = parsed.lit;
     if (typeof parsed.panelOpen === "boolean") out.panelOpen = parsed.panelOpen;
     if (typeof parsed.panelWidth === "number" && parsed.panelWidth > 0) out.panelWidth = parsed.panelWidth;
     if (isObject(parsed.versionNames)) {

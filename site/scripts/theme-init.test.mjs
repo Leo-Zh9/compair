@@ -30,13 +30,14 @@ function run(basePath, pathname, saved) {
 
 test("browser chrome initializes the same way at the root and under Pages", () => {
   for (const [base, prefix] of [["", ""], ["/compair", "/compair"], ["/compair/", "/compair"]]) {
-    for (const path of ["/", "/studio/", "/compare/", "/studio", "/compare", ""]) {
+    for (const path of ["/", "/studio/", "/compare/", "/docs/", "/studio", "/compare", "/docs", ""]) {
       const pathname = prefix + path;
       if (pathname === "") continue;
       for (const theme of ["light", "dark"]) {
         const { html, tags, observers } = run(base, pathname, JSON.stringify({ theme }));
         assert.equal(html.dataset.studioTheme, theme);
         assert.equal(html.style.colorScheme, theme);
+        assert.equal(html.style.backgroundColor, theme === "light" ? "#F4F3EE" : "#050505");
         assert.deepEqual(tags, [
           { name: "theme-color", content: theme === "light" ? "#FAF9F5" : "#050505" },
           { name: "color-scheme", content: theme },
@@ -54,8 +55,9 @@ test("browser chrome initializes the same way at the root and under Pages", () =
 });
 
 test("base paths match exact boundaries and malformed preferences default to light", () => {
-  for (const path of ["/compair-other/studio/", "/studio/", "/compair/unrelated/"]) {
-    assert.equal(run("/compair", path, null).tags.length, 0, path);
+  for (const path of ["/compair-other/studio/", "/studio/", "/compair/unrelated/", "/docs/", "/compair-other/docs/", "/compair/docs/unknown"]) {
+    const { html, tags } = run("/compair", path, '{"theme":"dark"}');
+    assert.deepEqual([html.dataset, tags.length], [{}, 0], path);
   }
   assert.equal(run("/compair", "/compair/studio/", "{").html.dataset.studioTheme, "light");
   assert.doesNotMatch(themeInitScript("/</script>"), /<\/script>/i);

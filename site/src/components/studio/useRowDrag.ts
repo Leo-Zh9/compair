@@ -9,13 +9,15 @@ function keepInView(row: Element) {
   const list = row.closest(".studio-list-scroll");
   watch?.disconnect();
   if (!list) return;
+  let timer: ReturnType<typeof setTimeout>;
   const observer = watch = new ResizeObserver(() => {
+    clearTimeout(timer);
+    timer = setTimeout(() => observer.disconnect(), 1000); // from the last change that was drawn, which a slow computer does late
     const box = list.getBoundingClientRect(), { top, bottom } = row.getBoundingClientRect();
     if (bottom > box.bottom) list.scrollTop += bottom - box.bottom + 8;
     else if (top < box.top + EDGE) list.scrollTop += top - box.top - EDGE;
   });
   observer.observe(list); // it also reports the size at the start
-  setTimeout(() => observer.disconnect(), 1000);
 }
 
 /**

@@ -29,6 +29,16 @@ function area(p: ParsedPart) {
   return sums;
 }
 
+// How much a model of several parts grew or shrank as a whole, when its sides and its surface say the same. One part
+// alone may well have been edited like that.
+function proportional(a: Parsed, b: Parsed, old: number[], now: number[]) {
+  const surface = (parts: ParsedPart[]) => parts.reduce((sum, p) => sum + area(p).at(-1)!, 0);
+  const by = now[2] / old[2], slack = Math.abs(by - 1) / 20;
+  if (a.parts.length < 2 || a.parts.length !== b.parts.length || !(slack > 0.0001) || !now.every((side, i) => near(side, old[i] * by, slack))) return;
+  if (!near(Math.sqrt(surface(b.parts) / surface(a.parts)), by, slack)) return;
+  return `${Number((100 * Math.abs(by - 1)).toPrecision(3))}% ${by > 1 ? "larger" : "smaller"}`;
+}
+
 // Points spread evenly over the surface.
 function points(p: ParsedPart, sums: Float64Array, n = 400) {
   const [a, b, c] = [new Vector3(), new Vector3(), new Vector3()];
@@ -89,6 +99,8 @@ export function doubt(a: Parsed, b: Parsed): { text: string; larger?: "base" | "
     text: `The ${larger ? "new" : "old"} file is ${larger ?? smaller} times as large as the other one. Check the units.`,
     larger: larger ? "head" : "base", times: larger ?? smaller,
   };
+  const growth = proportional(a, b, old, now);
+  if (growth) return { text: `The whole model is ${growth} in every direction, as after a change of scale.` };
   if (a.parts.length !== 1 || b.parts.length !== 1 || old.some((side) => now.some((other) => near(other, side, 0.01)))) return;
   const areas = [area(a.parts[0]), area(b.parts[0])];
   if (near(areas[1].at(-1)!, areas[0].at(-1)!, 0.2) || shared(a.parts[0], b.parts[0], areas) >= 0.1) return;

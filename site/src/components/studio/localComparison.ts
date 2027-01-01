@@ -1,5 +1,5 @@
 import { defaults, ext, units, validate, type Settings, type Unit } from "../../formats/settings.ts";
-import { formatForExtension } from "../../formats/registry.ts";
+import { formatForExtension, lacksUnit } from "../../formats/registry.ts";
 import { pairError } from "../../lib/filePair.ts";
 
 type Precision = NonNullable<Settings["precision"]>;
@@ -9,8 +9,8 @@ export type LocalSlot = { id: number; file: File | null; customName: string | nu
 export type LocalOptions = { tolerance: number; precision: Precision };
 export const localDefaults: Readonly<LocalOptions> = Object.freeze({ tolerance: defaults.tolerance, precision: "auto" });
 
-// A DXF that states its unit is read in that one.
-export const canLackUnit = (file: File | null) => !!file && /^(stl|obj|brep|dxf)$/.test(ext(file.name));
+// A DXF or DWG that states its unit is read in that one.
+export const canLackUnit = (file: File | null) => !!file && (lacksUnit(file.name) || /^(dxf|dwg)$/.test(ext(file.name)));
 export const needsCadPrecision = (file: File | null) => !!file && formatForExtension(ext(file.name))?.group === "cad";
 
 export const isModel = (file: File | null) => !!file && formatForExtension(ext(file.name))?.family === "model";
@@ -38,7 +38,7 @@ export function localComparison(base: File, baseUnit: Unit, slots: readonly Loca
     const error = pairError({ base, head: slot.file }, settings);
     if (error) throw new Error(error);
     if (!model && filled.length > 1)
-      throw new Error("Compare URDF, expanded Xacro or DXF files one pair at a time.");
+      throw new Error("Compare robot descriptions, drawings, boards, schematics or GDSII layouts one pair at a time.");
     return { id: slot.id, file: slot.file, customName: slot.customName, settings: Object.freeze(settings) };
   });
 }

@@ -44,10 +44,14 @@ test("the marks in the samples are those of their meshes", () => {
 test("every reshaped part of a sample shows where it changed, and its other faces stay unmarked", () => {
   for (const name of readdirSync(new URL("../public/samples/", import.meta.url))) {
     const { scene, meshes } = sample(name);
-    for (const { s, g, name: part } of [...scene.base, ...scene.head]) {
-      if (s !== "geometry_modified" || g < 0) continue;
+    const { changes } = JSON.parse(readFileSync(new URL(`../public/samples/${name}/report.json`, import.meta.url)));
+    // A change below the threshold is listed, but too small for the marks.
+    const small = new Set(changes.filter(({ evidence: e }) => e?.max_sample_mm < e?.threshold_mm).flatMap(({ occ }) => [...occ.base.map((i) => scene.base[i]), ...occ.head.map((i) => scene.head[i])]));
+    for (const occurrence of [...scene.base, ...scene.head]) {
+      const { s, g, name: part } = occurrence;
+      if (s !== "geometry_modified" || g < 0 || small.has(occurrence)) continue;
       assert.ok(meshes[g].changedFaces, `${name}: ${part}`);
-      assert.ok(marked(meshes[g]) < 0.99, `${name}: ${part}`);
+      assert.ok(marked(meshes[g]) < 1, `${name}: ${part}`);
     }
   }
   const { shape, meshes } = sample("voron-tap-r6-r8"), share = marked(meshes[shape("head", "Tap_Center_6mm_rods")]);

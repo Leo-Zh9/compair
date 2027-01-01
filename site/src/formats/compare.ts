@@ -1,3 +1,4 @@
+import { lacksUnit } from "./registry.ts";
 import { setCoverage } from "../lib/coverage.ts";
 import { Box3, Vector3 } from "three";
 import { numericNoise, type Coordinates } from "../approx/precision.ts";
@@ -6,19 +7,42 @@ import { recolored } from "./colors.ts";
 import { compareHelpers, compareUnmeasured } from "./helpers.ts";
 import { doubt, fittingUnit } from "./doubts.ts";
 import { records } from "./records.ts";
-import { belowThreshold, byName, comparePieces, count, notCompared, perPart, remark, type Gap } from "./remarks.ts";
+import { belowThreshold, byName, compareCounts, comparePieces, count, notCompared, perPart, remark, type Gap } from "./remarks.ts";
 import { matchJoints, matchShapes, robot } from "./robot.ts";
-import { drawing, refuseBinary } from "./drawing.ts";
+import { matchSdf, sdf } from "./sdf.ts";
+import { isMjcf, matchMjcf, mjcf } from "./mjcf.ts";
+import { board } from "./board.ts";
+import { compareBoards } from "./boardChanges.ts";
+import { placeStep } from "./kicad.ts";
+import { eagleFile, type Layers } from "./eagle.ts";
+import { eagleBoard, sameNames } from "./eagleBoard.ts";
+import { eagleSchematic, together } from "./eagleSchematic.ts";
+import { schematic, type Schematic } from "./schematic.ts";
+import { compareSchematics } from "./schematicChanges.ts";
+import { gds } from "./gds.ts";
+import { compareLayouts } from "./gdsChanges.ts";
+import { drawLayouts } from "./gdsDraw.ts";
+import { drawing } from "./drawing.ts";
+import { dwgVersion, inDwg, sourceText } from "./dwg.ts";
 import { matchDrawings } from "./placements.ts";
-import { tolerance } from "./entities.ts";
+import { tolerance, type Drawing } from "./entities.ts";
 import { resolveOcctParams, type PrecisionTier } from "../approx/flatten.ts";
+import { toolbox } from "./apertures.ts";
+import { boardRemarks, closer } from "./boardLayers.ts";
+import { drillReader } from "./drill.ts";
+import { gerberReader } from "./gerber.ts";
+import { lightburnReader } from "./lightburn.ts";
+import { cutFileRemarks, plain, sameJoins } from "./mixed.ts";
+import { formatForExtension } from "./registry.ts";
+import { svgReader } from "./svg.ts";
 import { approximateDiff, type Parsed, type ParsedPart, type SecondLook } from "../approx/diff.ts";
 import { adaptivePrecision, counted, MB } from "./budget.ts";
-import { defaults, ext, finest, kind, scaleBracket, validate, type Settings } from "./settings.ts";
+import { defaults, ext, finest, kind, onlySdf, scaleBracket, validate, type Settings } from "./settings.ts";
 import { changedNumbers } from "./partNumbers.ts";
 import { sameSplit } from "./sameSplit.ts";
 import { nativeSphere, sameNativeSphere } from "./nativeSphere.ts";
-import { model, zUpDae, type Input, type Reader } from "./model.ts";
+import { besideFreecad, model, rhinoModels, zUpDae, type Input, type Reader } from "./model.ts";
+import { changedFacts } from "./ifc.ts";
 import { compareLooks } from "./look.ts";
 import { join } from "./parts.ts";
 import { flatGapDetails, remeshed, SLACK } from "./remeshed.ts";
@@ -26,7 +50,7 @@ import { areaOf } from "./spread.ts";
 import { changedHoles } from "./holes.ts";
 import { exactFaces, solidsOf, untouched } from "./solids.ts";
 import { CLOSE, surfaces, type Closeness } from "./surface.ts";
-import { drawingText, xmlText } from "./text.ts";
+import { drawingText, kicadText, xmlText } from "./text.ts";
 import { laidOut, tellSheet, type Sheet } from "./sheet.ts";
 import { sameDecimals, type Fewer } from "./fewer.ts";
 import { sameTriangles } from "./triangles.ts";
@@ -34,9 +58,10 @@ import { nameCounter } from "./unfold.ts";
 import { Damaged, unreadable, Unsupported } from "./unsupported.ts";
 import type { Change } from "../types.ts";
 
+const sameBytes = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((byte, i) => byte === b[i]);
 const reads = (name: string) => ext(name).replace("stp", "step").replace("igs", "iges");
-export const unitless = /\.(stl|obj|brep)$/i,
-  printed = /\.(stl|3mf|obj)$/i;
+const printed = /\.(stl|3mf|obj|ply)$/i,
+  single = /\.(stl|ply)$/i; // one mesh for the whole model
 
 export function check(parsed: Parsed, name: string) {
   if (parsed.disabledItems && !parsed.parts.length) return;
@@ -56,7 +81,7 @@ export function check(parsed: Parsed, name: string) {
       !positions.every(Number.isFinite) ||
       index.some((i) => i >= positions.length / 3)
     )
-      throw new Error("Invalid vertices or triangles.");
+      throw new Error("Invalid vertices or triangles. Export the file again.");
   }
 }
 
@@ -89,6 +114,7 @@ export const boundsOf = (parts: ParsedPart[]) => {
 };
 const across = (parts: ParsedPart[]) => boundsOf(parts).getSize(new Vector3()).length();
 
+const same = <T>(value: T) => value;
 const isShape = (c: Change) => !["metadata_changed", "hierarchy_changed", "quantity_changed"].includes(c.category);
 
 // What the threshold hides in the parts that are not listed: a file without a unit may be drawn in
@@ -147,7 +173,10 @@ async function readable<T>(file: Input, read: () => T) {
   } catch (error) {
     const { message, constructor } = error as Error,
       place = /^(\d+):(\d+): /.exec(message); // from the XML reader
-    if ((error instanceof Unsupported || error instanceof Damaged || constructor === Error) && !place && !message.startsWith("THREE.")) throw error;
+    if ((error instanceof Unsupported || error instanceof Damaged || constructor === Error) && !place && !message.startsWith("THREE.")) {
+      if (ext(file.name) === "dwg") (error as Error).message = inDwg(message);
+      throw error;
+    }
     const where = place ? ` The fault is at line ${place[1]}, character ${place[2]}.` : "";
     throw new Error(unreadable(ext(file.name), where), { cause: error });
   }
@@ -160,9 +189,37 @@ export type CompareOptions = {
   };
   precisionTier?: PrecisionTier;
   mixedDeflection?: boolean;
+  doubted?: Map<number, number>; // new parts by number, and how far a coarser reading put them from the old ones, in mm
 };
 
-export async function compare(
+const LOOKS = 30e6; // bytes of both files for a second look. Not a time: every computer has to give the same answer
+const finer: Partial<Record<PrecisionTier, PrecisionTier>> = { coarse: "high", standard: "high", high: "ultra" };
+
+// A curve is read only to within a certain distance, so a difference of that size can come from the reading. Before it
+// is reported, both files are read again more finely: then such a difference shrinks, and an edit keeps its size.
+export async function compare(...[base, head, reader, settings = defaults, progress = () => {}, second, options]: Parameters<typeof compareOnce>) {
+  const first = await compareOnce(base, head, reader, settings, progress, second, options);
+  const { tessellationDeflectionMm: reach, precisionTier } = first.report.error_bounds ?? {}, tier = precisionTier && finer[precisionTier];
+  if (!reach || !tier || options?.preParsed || base.bytes.length + head.bytes.length > LOOKS) return first;
+  const doubted = new Map<number, number>();
+  for (const { category, evidence, occ } of first.report.changes) {
+    const mm = Number(evidence?.max_sample_mm);
+    if (category === "geometry_modified" && !evidence?.mirrored && mm <= 4 * reach) for (const i of occ.head) doubted.set(i, mm);
+  }
+  if (!doubted.size) return first;
+  progress("Looking closely at the changed parts…");
+  const { limit, rhino } = reader, again: Reader = Object.assign(() => reader(), { rhino }, limit && { limit: { bytes: limit.bytes, over: () => "The finer reading needs too much memory." } });
+  try {
+    const result = await compareOnce(base, head, again, { ...settings, precision: tier }, () => {}, undefined, { ...options, precisionTier: tier, doubted });
+    result.timing.readMs += first.timing.readMs + first.timing.diffMs;
+    return result;
+  } catch (error) {
+    console.warn(error);
+    return first;
+  }
+}
+
+async function compareOnce(
   base: Input,
   head: Input,
   reader: Reader,
@@ -174,7 +231,8 @@ export async function compare(
   const start = performance.now();
   validate(settings);
   const family = kind(base.name);
-  if (family !== kind(head.name)) throw new Error("Select two models, two robot descriptions or two drawings.");
+  if (family !== kind(head.name)) throw new Error("Select two models, two robot descriptions, two drawings, two GDSII layouts, or two boards or two schematics from the same program.");
+  if (onlySdf(base.name, head.name)) throw new Unsupported(onlySdf(base.name, head.name));
   for (const file of [base, head]) {
     if (!file.bytes.length) throw new Error("Choose non-empty files.");
     const error = sizeError({ name: file.name, size: file.bytes.length });
@@ -183,34 +241,89 @@ export async function compare(
       throw new Error("Resolve the Git LFS pointer before comparing.");
   }
   if (family !== "model") {
-    const run = async <T>(read: (bytes: Uint8Array, side: "base" | "head") => T, diff: (a: T, b: T) => ReturnType<typeof records>) => {
-      const a = await readable(base, () => read(base.bytes, "base")),
-        b = await readable(head, () => read(head.bytes, "head"));
+    const run = async <T>(read: (file: Input, side: "base" | "head") => T | Promise<T>, diff: (a: T, b: T) => ReturnType<typeof records>) => {
+      const a = await readable(base, () => read(base, "base")),
+        b = await readable(head, () => read(head, "head"));
       const parsed = performance.now();
       const result = diff(a, b);
-      setCoverage(result.report, family);
+      setCoverage(result.report, family === "robot" ? "robot" : "drawing");
       return { ...result, timing: { readMs: parsed - start, diffMs: performance.now() - parsed } };
     };
-    if (family === "robot") return run((bytes) => robot(xmlText(bytes)), (a, b) => {
-      const result = records(a, matchShapes(a, matchJoints(a, b))), other = compareUnmeasured(a.unmeasured, b.unmeasured);
+    if (family === "robot") return run(({ bytes }, side) => ({ sdf, xml: mjcf }[ext({ base, head }[side].name)] ?? robot)(xmlText(bytes)), (a, b) => {
+      const matched = ext(base.name) === "sdf" ? matchSdf(a, b) : isMjcf(a) || isMjcf(b) ? matchMjcf(a, b) : matchShapes(a, matchJoints(a, b));
+      const result = records(a, matched), other = compareUnmeasured(a.unmeasured, b.unmeasured);
       if (other) remark(result.report, other);
       return result;
     });
+    const names: Layers = new Map(); // of the layers of Eagle. The old file is read first, so its names are shown.
+    if (family === "board" || family === "eagle board") return run(({ bytes }) => (family === "board" ? board(kicadText(bytes)) : eagleBoard(eagleFile(bytes, "board"), names)), (a, b) => {
+      const { documents, remarks, moved } = compareBoards(...(family === "board" ? [a, b] as const : sameNames(a, b))), result = records(...documents);
+      result.report.threshold_mm = placeStep;
+      if (moved) result.report.registration = {
+        translation_mm: [...moved.by, 0], rotation_deg: 0, agreeing_occurrences: moved.found, next_largest_group: 0, of_occurrences: moved.of, drawing: true,
+      };
+      for (const found of remarks) remark(result.report, found);
+      result.scene.flat = true;
+      return result;
+    });
+    if (family === "layout") return run(({ bytes }) => gds(bytes), (a, b) => {
+      const result = records(...drawLayouts(a, b, compareLayouts(a, b))), left = compareCounts(a.left, b.left);
+      if (left) remark(result.report, left);
+      result.scene.flat = true;
+      return result;
+    });
+    const sheets = (a: Schematic, b: Schematic) => {
+      const { documents, remarks } = compareSchematics(a, b), result = records(...documents);
+      result.report.threshold_mm = placeStep;
+      for (const found of remarks) remark(result.report, found);
+      result.scene.flat = true;
+      return result;
+    };
+    if (family === "schematic") return run(({ bytes }) => schematic(kicadText(bytes)), sheets);
+    if (family === "eagle schematic") return run(({ bytes }) => eagleSchematic(eagleFile(bytes, "schematic"), names), (a, b) => sheets(...together(a, b)));
     const layers = new Map<string, string>(); // the old file is read first, so its spelling is shown
+    const [before, after] = [base, head].map((file) => formatForExtension(ext(file.name))!.name), mixed = before !== after || dwgVersion(base.bytes) !== dwgVersion(head.bytes) && before === "AutoCAD DWG";
+    const cut = before !== after && [before, after].some((name) => name === "SVG" || name === "LightBurn"); // those sort lines in their own way
+    const layer = [before, after].some((name) => name === "Gerber" || name === "Excellon drill"), toolOf = toolbox(); // of a circuit board
+    if (mixed && layer) throw new Error("Compare a Gerber file with another Gerber file, and a drill file with another drill file.");
+    let page: number | undefined; // two SVGs count from the page of the old one
     return run(
-      (bytes, side) => {
-        refuseBinary(bytes);
-        const text = drawingText(bytes);
-        const again = (sheet?: Sheet, placeless?: boolean, fewer?: Fewer) => drawing(text, settings[side], sheet, placeless, fewer, layers);
+      async (file, side) => {
+        const type = side === "base" ? before : after;
+        if (layer) {
+          const again = (type === "Gerber" ? gerberReader : drillReader)(drawingText(file.bytes), toolOf);
+          return { drawing: again(), text: "", again };
+        }
+        if (type === "SVG" || type === "LightBurn") {
+          const read = (type === "SVG" ? svgReader : lightburnReader)(xmlText(file.bytes)), counted = page;
+          const again = (sheet?: Sheet, placeless?: boolean) => (cut ? plain : same)(read(sheet, placeless, counted));
+          const drawing = again();
+          page = drawing.page;
+          return { drawing, text: "", again };
+        }
+        const text = await sourceText(file, reader);
+        const again = (sheet?: Sheet, placeless?: boolean, fewer?: Fewer) =>
+          (cut ? plain : same)(drawing(text, settings[side], sheet, placeless, fewer, layers));
         return { drawing: again(), text, again };
       },
       (old, now) => {
-        const rounded = sameDecimals(old, now), { a, b, found } = rounded ? { ...rounded, found: undefined } : laidOut(old, now);
+        let rounding: ReturnType<typeof closer> | undefined;
+        if (layer) {
+          const { again } = old, near = (drawing: Drawing, moved: boolean) => (rounding = closer(drawing, now.drawing, moved)).drawing;
+          old = { ...old, drawing: near(old.drawing, false), again: (sheet) => near(again(sheet), !!sheet) };
+        }
+        const rounded = sameDecimals(old, now), laid = rounded ? { ...rounded, found: undefined } : laidOut(old, now), { found } = laid;
+        const [a, b] = cut ? sameJoins(laid.a, laid.b) : [laid.a, laid.b];
         const matched = matchDrawings(a, b), near = matched.noise.length;
         const result = records(rounded ? old.drawing : a, matched),
-          left = comparePieces(a.left, b.left, !found?.turn && !found?.mirrored);
+          left = mixed ? undefined : comparePieces(a.left, b.left, !found?.turn && !found?.mirrored);
         result.report.threshold_mm = tolerance;
         if (found) tellSheet(result, found);
+        if (rounding?.count) {
+          const { count: n, most } = rounding, one = n === 1;
+          const text = `${count(n, "shape")} ${one ? "differs" : "differ"} only by the rounding of the files, by ${+most.toPrecision(2)} mm or less, and ${one ? "is" : "are"} not listed. An edit as small as this would not show.`;
+          remark(result.report, { kind: "fewer_decimals", text, differs: true });
+        }
         if (rounded) {
           const { side, count: n, most } = rounded;
           const text = `The ${side} file has fewer decimals. ${count(n, "shape")} ${n === 1 ? "differs" : "differ"} only by that, up to ${+most.toPrecision(2)} mm, and ${n === 1 ? "is" : "are"} not listed. An edit as small as this would not show.`;
@@ -221,15 +334,25 @@ export async function compare(
           remark(result.report, { kind: "fewer_decimals", text, differs: true });
         }
         if (left) remark(result.report, left);
-        const skipped = notCompared(old.drawing.skipped, now.drawing.skipped);
+        // Two file types or versions of DWG write the same text in their own way, so then it is only counted.
+        const [was, is] = [old, now].map(({ drawing: { skipped, left } }) =>
+          (mixed ? new Map([...skipped, ...[...left].map(([noun, list]) => [noun, list.length] as const)]) : skipped));
+        const skipped = notCompared(was, is);
         if (skipped) remark(result.report, skipped);
+        const heights = [old, now].map(({ drawing }) => +(drawing.height ?? 0).toFixed(3));
+        if (heights[0] !== heights[1]) remark(result.report, {
+          kind: "not_compared", text: `The old drawing lies at a height of ${heights[0]} mm and the new one at ${heights[1]} mm. They are compared as flat.`, differs: true,
+        });
+        for (const said of cutFileRemarks(old.drawing, now.drawing, cut)) remark(result.report, said);
+        if (layer) for (const said of boardRemarks(a, b, [base.name, head.name])) remark(result.report, said);
+        if ([base, head].every(({ name }) => ext(name) === "dwg")) result.report.notes = result.report.notes?.map(inDwg);
         result.scene.flat = true;
         return result;
       },
     );
   }
   const reading = (side: string, file: Input) =>
-    progress(`Reading the ${side} revision…` + (file.bytes.length > 8e6 && /\.(ste?p|ige?s|brep)$/i.test(file.name) ? " A file of this size can take some minutes." : ""));
+    progress(`Reading the ${side} revision…` + (file.bytes.length > 8e6 && /\.(ste?p|ige?s|brep|fcstd)$/i.test(file.name) ? " A file of this size can take some minutes." : ""));
   // Two readers at the same time can run out of memory where one does not. What they could not read is read here
   // when they are done.
   const beside = async (read: () => Promise<Parsed>) => {
@@ -245,11 +368,15 @@ export async function compare(
     : { tier: mode, params: resolveOcctParams(mode), reason: `Explicit ${mode} precision requested.` };
   let a: Parsed & { linearDeflection?: number };
   let b: Parsed & { linearDeflection?: number };
-  if (options?.preParsed) {
-    a = options.preParsed.base;
+  const rhino = [base, head].every((f) => ext(f.name) === "3dm");
+  if (rhino) reading("old", base);
+  const both = rhino ? await readable(base, () => rhinoModels([base, head], reader)) : undefined; // equal objects get the same mesh
+  const ready = both ? { base: both[0], head: both[1] } : options?.preParsed;
+  if (ready) {
+    a = ready.base;
     check(a, base.name);
     a.parts.forEach(dropUnused);
-    b = options.preParsed.head;
+    b = ready.head;
     check(b, head.name);
     b.parts.forEach(dropUnused);
   } else {
@@ -257,8 +384,9 @@ export async function compare(
     // A Z-up DAE beside a file that is Z-up as written keeps its own coordinates. Beside any other it stands
     // upright, as such files do.
     const asWritten = (file: Input, other: Input) => ext(file.name) === "dae" &&
-      (ext(other.name) === "dae" ? zUpDae(other.bytes) : /^(stl|3mf|ste?p|ige?s|brep)$/.test(ext(other.name)));
-    const readOld = () => model(base, settings.base, reader, precision.params, asWritten(base, head));
+      (ext(other.name) === "dae" ? zUpDae(other.bytes) : /^(stl|3mf|3dm|ifc|ste?p|ige?s|brep|fcstd)$/.test(ext(other.name)));
+    const both = besideFreecad(base, head);
+    const readOld = () => model(base, settings.base, reader, precision.params, asWritten(base, head), both?.[0]);
     const old = second && (await beside(readOld)), spent = performance.now() - start;
     if (second) reading("new", head);
     const now = second && (await beside(() => second(spent)));
@@ -266,12 +394,12 @@ export async function compare(
     check(a, base.name);
     a.parts.forEach(dropUnused);
     if (!second) reading("new", head);
-    b = now ?? (await readable(head, () => model(head, settings.head, reader, precision.params, asWritten(head, base))));
+    b = now ?? (await readable(head, () => model(head, settings.head, reader, precision.params, asWritten(head, base), both?.[1])));
     check(b, head.name);
     b.parts.forEach(dropUnused);
   }
   const unchanged = [base, head].every((f) => printed.test(f.name)) && sameTriangles(a, b);
-  const merged = (ext(base.name) === "stl" && b.parts.length > 1) || (ext(head.name) === "stl" && a.parts.length > 1);
+  const merged = (single.test(base.name) && b.parts.length > 1) || (single.test(head.name) && a.parts.length > 1);
   if (merged) {
     if (a.parts.length > 1) combine(a);
     if (b.parts.length > 1) combine(b);
@@ -304,12 +432,13 @@ export async function compare(
   const points = Math.max(2000, Math.min(20000, Math.floor(500000 / pairs))), explained = new Set<Coordinates>();
   // The triangles of STEP, IGES and BREP files are made here. They follow flat faces exactly. At a curve, most
   // of all a free-form one, they can be off by any small amount, so they leave a doubt there.
-  const ours = [base, head].filter((f) => /\.(ste?p|ige?s|brep)$/i.test(f.name)).length, exact = ours > 0;
+  const ours = [base, head].filter((f) => /\.(ste?p|ige?s|brep|fcstd)$/i.test(f.name)).length, exact = ours > 0;
   const defA = (a as { linearDeflection?: number }).linearDeflection;
   const defB = (b as { linearDeflection?: number }).linearDeflection;
   const bothCadKnown = ours === 2 && defA !== undefined && defB !== undefined;
   const deflectionsAgree = bothCadKnown && defA === defB;
   const usedDeflection = bothCadKnown ? Math.max(defA, defB) : undefined;
+  const doubted = new Map(Array.from(options?.doubted ?? [], ([i, mm]) => [b.parts[i]?.positions, mm]));
   let left = 1000000; // triangles
   const facets = (one: ParsedPart, two: ParsedPart, shift: number[], distance: boolean, slack = 0) => {
     left -= (one.index.length + two.index.length) / 3;
@@ -320,9 +449,14 @@ export async function compare(
     // in the uploaded surfaces, even if area sampling missed it. Do not
     // reinterpret a planar polygon opening as a curved tessellation artifact.
     if (sampled?.surface_planar === 1 && Number(sampled.surface_lower_mm) > settings.tolerance &&
-      [base, head].every((f) => /\.(obj|stl|3mf|dae|gltf|glb)$/i.test(f.name))) return sampled as Record<string, number>;
+      [base, head].every((f) => /\.(obj|stl|ply|3mf|dae|gltf|glb)$/i.test(f.name))) return sampled as Record<string, number>;
     const found = facets(one, two, shift, !sampled, moved ? SLACK : 0);
     if (!found || found.gap < meanGap || (sampled && !found.explained)) return;
+    const before = usedDeflection && doubted.get(two.positions);
+    if (!sampled && before && found.gap <= 2 * usedDeflection && found.gap < 0.6 * before) {
+      explained.add(one.positions);
+      return "same";
+    }
     if (!found.explained) return { max_sample_mm: found.gap, threshold_mm: settings.tolerance, samples: found.samples };
     // The threshold says nothing about a part that is hardly larger than it.
     if (sampled || found.gap > Math.min(settings.tolerance, across([one]) / 20)) return "unclear";
@@ -366,9 +500,17 @@ export async function compare(
     }
     return surface(one, two, shift, quick);
   }, lookAgain, exactSphere);
-  for (const change of solids ? result.report.changes : []) {
+  for (const change of result.report.changes) {
     const pair = change.category === "geometry_modified" && !change.evidence?.mirrored && edited.get(b.parts[change.occ.head[0]]?.positions);
-    const said = pair && changedHoles(solids!)(...pair);
+    const { meshes, base: before, head: after } = result.scene, mm = Number(change.evidence?.max_sample_mm);
+    // Nothing of a tiny part may reach the threshold. Without marks all of it would look changed.
+    const bare = pair && mm <= settings.tolerance && [before[change.occ.base[0]], after[change.occ.head[0]]].map(({ g }) => meshes[g]);
+    if (bare && bare.every((mesh) => !mesh.changedFaces)) {
+      const [one, two] = [{ ...pair[0] }, { ...pair[1] }];
+      surfaces(mm / 4, 1)(one, two, pair[2]);
+      [one, two].forEach(({ changedFaces, outline }, i) => Object.assign(bare[i], { changedFaces, outline }));
+    }
+    const said = pair && solids && changedHoles(solids)(...pair);
     if (said) change.evidence = { ...change.evidence, round_faces: said.faces, ...(said.others && { other_changes: true }) };
   }
   result.report.threshold_mm = settings.tolerance;
@@ -402,10 +544,10 @@ export async function compare(
       settings.tolerance +
       " mm. Shape and placement use separate tolerances.",
   ];
-  if ([base, head].some((f) => unitless.test(f.name)))
+  if ([base, head].some((f) => lacksUnit(f.name)))
     result.report.notes.push("Units for unitless geometry · old " + settings.base + " · new " + settings.head + ".");
   if (hint) remark(result.report, { kind: "check_files", text: hint.text, differs: false });
-  const fits = hint?.larger && fittingUnit(hint.larger, hint.times!, settings, { base: unitless.test(base.name), head: unitless.test(head.name) });
+  const fits = hint?.larger && fittingUnit(hint.larger, hint.times!, settings, { base: lacksUnit(base.name), head: lacksUnit(head.name) });
   const others = result.report.changes.some(isShape);
   const sureOf = (one: ParsedPart, two: ParsedPart, shift: number[], mm: number) => {
     if (!exact) return facets(one, two, shift, false)?.explained === false ? mm : 0;
@@ -417,7 +559,7 @@ export async function compare(
   const cadUnverified = exact && observedGaps.some((gap) => !gap.sure);
   const gaps = perPart(observedGaps);
   if (gaps.length) {
-    const model = unitless.test(head.name) && !others ? { size: across(b.parts), unit: settings.head } : undefined;
+    const model = lacksUnit(head.name) && !others ? { size: across(b.parts), unit: settings.head } : undefined;
     // A CAD surface sampled from its tessellation can be farther away than the
     // observed gap. Where the mesh difference is itself uncertain, do not assert
     // that the native revision is below the selected threshold (#357).
@@ -425,6 +567,12 @@ export async function compare(
     const text = belowThreshold(gaps, settings.tolerance, others, exact || look.apart <= CLOSE, model, cadUnverified, source);
     const parts = pairs > 1 && gaps.some((gap) => gap.name) && { parts: byName(gaps) };
     remark(result.report, { kind: cadUnverified ? "cad_threshold_unverified" : "below_threshold", text, differs: true, ...parts });
+  }
+  const listed = new Set(result.report.changes.filter(isShape).flatMap((c) => c.occ.head));
+  const data = result.scene.pairs.filter(([i, j]) => a.parts[i].data !== undefined && b.parts[j].data !== undefined && a.parts[i].data !== b.parts[j].data && !listed.has(j)).length;
+  if (data && !result.report.registration) {
+    const text = `The surface data of ${count(data, "object")} ${data === 1 ? "differs" : "differ"}, but the saved meshes show no change above the threshold.`;
+    remark(result.report, { kind: "not_compared", text, differs: true });
   }
   // An edit does this, but so can other rounding in an export, so it is not a change of shape.
   if (opened && !exact) {
@@ -434,14 +582,16 @@ export async function compare(
   const alike = reads(base.name) === reads(head.name); // another format often has other colors for the same model
   const numbers = alike && reads(head.name) === "step" && changedNumbers(base.bytes, head.bytes);
   const colors = alike ? recolored(a, b, result.scene, result.report.changes, compared.laid, settings.tolerance) : { found: [], open: 0 };
+  const facts = changedFacts(a, b, result.scene);
   const details = [
-    ...colors.found.map((change) => ({ level: "part", ...change })),
+    ...[...colors.found, ...facts.found].map((change) => ({ level: "part", ...change })),
     ...(numbers ? [{ level: "file", ...numbers }] : []),
   ];
   if (details.length) {
     result.report.changes.push(...details);
-    result.report.counts.metadata_changed = (result.report.counts.metadata_changed ?? 0) + details.length;
+    for (const { category } of details) result.report.counts[category] = (result.report.counts[category] ?? 0) + 1;
   }
+  if (facts.left) remark(result.report, facts.left);
   if (colors.open) {
     const text = `Whether the same colors are on other faces of ${count(colors.open, "part")} was not compared.`;
     // Most of these parts are listed as reshaped or turned. Beside a list this is a detail for the Report tab.
@@ -470,6 +620,11 @@ export async function compare(
   if (helpers) remark(result.report, helpers);
   const unmeasured = compareUnmeasured(a.unmeasured, b.unmeasured);
   if (unmeasured) remark(result.report, unmeasured);
+  const half = Math.max(a.hidden ?? 0, b.hidden ?? 0);
+  if (half) {
+    const text = `${count(half, "object")} ${half === 1 ? "is" : "are"} hidden in one of the files and ${half === 1 ? "was" : "were"} compared as well.`;
+    remark(result.report, { kind: "left_out", text, differs: false });
+  }
   for (const text of new Set([a.warning, b.warning])) if (text) remark(result.report, { kind: "left_out", text, differs: false });
   if (a.gltfScenes || b.gltfScenes) {
     const selections = [a, b].flatMap((p, i) => p.gltfScenes ?
@@ -493,12 +648,12 @@ export async function compare(
   if (looks) remark(result.report, looks);
   // Where colors are not read, nobody may think that they are the same.
   const colored = !alike && [a, b].every(({ parts }) => parts.some((p) => p.painted?.some(({ color }) => color)));
-  const unread = a.unread ?? b.unread, equal = unread && unread.text !== null && a.unread?.text === b.unread?.text;
+  const unread = a.unread ?? b.unread, equal = unread && (sameBytes(base.bytes, head.bytes) || (unread.text !== null && a.unread?.text === b.unread?.text));
   if (!result.report.changes.length && !result.report.remarks?.some((r) => r.differs) && (colored || (unread && !equal)))
     remark(result.report, { kind: "left_out", text: (unread?.what ?? "Colors") + " were not compared.", differs: false });
   if (unchanged) result.report.same_triangles = true;
   if (merged) {
-    result.report.notes.unshift("Combined surfaces. STL has no assembly hierarchy, so part counts are unavailable.");
+    result.report.notes.unshift("Combined surfaces. STL and PLY have no assembly hierarchy, so part counts are unavailable.");
     result.report.bom = [];
     result.report.geometry_bom = null;
   }

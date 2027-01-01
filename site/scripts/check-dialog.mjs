@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { chromium } from "playwright";
+import { inBrowser, NO_3D, root } from "./browser.mjs";
 
 // Clicks a control in a dialog and reads the dialog at the start, middle and end of its glide,
 // by holding the animation: nothing here depends on how fast the browser draws.
@@ -43,19 +43,17 @@ function glided({ before, start, middle, after, others }, what) {
 const settle = (dialog) => dialog.evaluate((el) => el.getAnimations({ subtree: true }).forEach((a) => a.finish()));
 
 export async function checkDialog() {
-  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined, args: ["--no-sandbox", "--disable-gpu", "--disable-software-rasterizer", "--disable-3d-apis"] });
-  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
-  try {
+  await inBrowser(NO_3D, async (browser) => {
     const recent = Array.from({ length: 12 }, (_, i) => ({ kind: "local", key: `${i}`, title: `bracket-${i}.step`, files: [`bracket-${i}-b.step`], viewedAt: 1e12 + i }));
     for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) {
       const page = await browser.newPage({ viewport, reducedMotion: "no-preference" });
       page.setDefaultTimeout(30000);
       await page.addInitScript((recent) => localStorage.setItem("compair:recent-reviews:v1", recent), JSON.stringify(recent));
       await page.goto(root + "studio/?files=1");
-      const dialog = page.getByRole("dialog", { name: "Files and versions" });
-      await dialog.getByRole("tab", { name: "Local files" }).waitFor();
+      const dialog = page.getByRole("dialog", { name: /^(New comparison|Change files)$/ });
+      await dialog.getByRole("tab", { name: "Your files" }).waitFor();
       await settle(dialog);
-      for (const name of ["Pull request", "Recent", "Local files", "Recent", "Pull request", "Local files"]) {
+      for (const name of ["Pull request", "Your files", "Pull request", "Your files"]) {
         const seen = await change(dialog, name);
         glided(seen, `${viewport.width}px ${name}`);
         assert.equal(seen.middle.scroller, "hidden", "no scrollbar flashes during a glide");
@@ -74,7 +72,7 @@ export async function checkDialog() {
         };
         (await tab("Pull request")).currentTime = 90;
         const reached = el.offsetHeight;
-        const second = await tab("Recent");
+        const second = await tab("Your files");
         second.currentTime = 0;
         const from = el.offsetHeight;
         second.playbackRate = 1;
@@ -94,8 +92,9 @@ export async function checkDialog() {
       });
       assert.ok(short.bottom <= 520 && short.scrolled > 0 && short.scrollers === 1, JSON.stringify(short));
       await settle(dialog);
-      const next = await change(dialog, "Local files");
+      const next = await change(dialog, "Pull request");
       assert.equal(next.after.scrolled, 0);
+      assert.equal((await change(dialog, "Your files")).after.scrolled, 0);
       assert.equal(next.after.head, next.before.head, "the tabs stay when the old tab was scrolled");
 
       await page.emulateMedia({ reducedMotion: "reduce" });
@@ -106,7 +105,7 @@ export async function checkDialog() {
 
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 }, reducedMotion: "no-preference" });
     page.setDefaultTimeout(30000);
-    for (const [path, name, control] of [["?setup", "GitHub setup", "View workflow"], ["compare/?files=1", "Files and versions", "Comparison limits"]]) {
+    for (const [path, name, control] of [["?setup", "GitHub setup", "View workflow"], ["compare/?files=1", "New comparison", "Comparison limits"]]) {
       await page.goto(root + path);
       const dialog = page.getByRole("dialog", { name });
       await dialog.locator("summary").filter({ hasText: control }).waitFor();
@@ -115,7 +114,5 @@ export async function checkDialog() {
       glided(await change(dialog, control), `${name} closing`);
     }
     console.log("dialogs glide between heights with their head and controls in place");
-  } finally {
-    await browser.close();
-  }
+  });
 }

@@ -49,7 +49,7 @@ export function join(parts: ParsedPart[]): ParsedPart {
     vertex += p.positions.length;
   }
   const undrawn = parts.reduce((sum, p) => sum + (p.undrawn ?? 0), 0);
-  return { ...parts[0], positions, index, look: parts.flatMap((p) => p.look ?? []), shape: parts.map((p) => p.shape).join(";"), undrawn, painted: parts.every((p) => p.painted) ? parts.flatMap((p) => p.painted!) : undefined };
+  return { ...parts[0], positions, index, look: parts.flatMap((p) => p.look ?? []), shape: parts.map((p) => p.shape).join(";"), undrawn, ...(parts.some((p) => p.torn) && { torn: true }), painted: parts.every((p) => p.painted) ? parts.flatMap((p) => p.painted!) : undefined };
 }
 
 // glTF targets were checked against the source before loading. Keep their initial pose in double precision, with a
@@ -141,7 +141,7 @@ export function fromScene(root: Object3D, scale: number, owner = (mesh: Object3D
 
 export function numbers(value: string | undefined, n: number) {
   const v = value?.trim().split(/\s+/).map(Number);
-  if (!value?.trim() || !v || v.length !== n || !v.every(Number.isFinite))
-    throw new Error("Missing or invalid numeric value.");
+  if (!value?.trim() || /[^-+.\deE\s]/.test(value) || !v || v.length !== n || !v.every(Number.isFinite))
+    throw new Error("Missing or invalid numeric value. Correct the file or export it again.");
   return v;
 }

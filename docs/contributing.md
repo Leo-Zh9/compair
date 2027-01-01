@@ -31,7 +31,11 @@ Some details that help with particular formats:
 - STL and OBJ: report mesh resolution or tessellation settings, units and whether the geometry is closed.
 - 3MF: identify the plate, build item or nested component, and whether the item was enabled for printing.
 - GLB, glTF and DAE: identify the node, transform or mesh, and any relevant animation or export settings.
-- DXF: name the entity type, layer, relevant block and entity handle if known.
+- DXF and DWG: name the entity type, layer, relevant block and entity handle if known.
+- KiCad boards: name the KiCad version, the reference, net or layer, and whether the zones were filled again.
+- KiCad schematics: name the KiCad version, the reference, label or net, and the sheet.
+- Eagle boards and schematics: name the Eagle or Fusion version, the part, net or layer, and the sheet.
+- GDSII: name the tool that wrote the file, the cell, and the layer with its datatype.
 - URDF and expanded Xacro: identify the link, joint or property; state whether the macros were expanded and whether an external mesh changed.
 
 ### Make a small example
