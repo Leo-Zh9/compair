@@ -122,8 +122,15 @@ test("old, cut off and other files", async () => {
   let table = 32;
   while (view.getUint32(table, true) !== 0x10000015) table += 12 + Number(view.getBigInt64(table + 4, true));
   long[table + 23] = 0x53;
+  // The class in the first object says it is longer than the object.
+  const inner = whole.slice(), inside = new DataView(inner.buffer, inner.byteOffset);
+  let object = 32;
+  while (inside.getUint32(object, true) !== 0x10000013) object += 12 + Number(inside.getBigInt64(object + 4, true));
+  object += 12;
+  while (inside.getUint32(object, true) !== 0x27ffa) object++;
+  inner[object + 11] = 0x55;
   const unread = { rhino: async () => ({ File3dm: { fromByteArray: () => assert.fail("openNURBS reads it") } }) };
-  await assert.rejects(model({ name: "a.3dm", bytes: long }, "mm", unread), /not a Rhino file, or it is incomplete/);
+  for (const bytes of [long, inner]) await assert.rejects(model({ name: "a.3dm", bytes }, "mm", unread), /not a Rhino file, or it is incomplete/);
   for (const bytes of [whole.slice(0, -1), whole.slice(0, whole.length / 2), new TextEncoder().encode("3dm 2 1\ncone.png")]) await assert.rejects(read(bytes), /not a Rhino file, or it is incomplete/);
   const { warning } = await read(file((f) => { f.settings.modelUnitSystem = r.UnitSystem.None; f.objects.add(box(0), null); }));
   assert.match(warning, /read in millimeters/);
