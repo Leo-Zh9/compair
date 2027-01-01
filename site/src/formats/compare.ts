@@ -334,6 +334,10 @@ async function compareOnce(
           (mixed ? new Map([...skipped, ...[...left].map(([noun, list]) => [noun, list.length] as const)]) : skipped));
         const skipped = notCompared(was, is);
         if (skipped) remark(result.report, skipped);
+        const heights = [old, now].map(({ drawing }) => +(drawing.height ?? 0).toFixed(3));
+        if (heights[0] !== heights[1]) remark(result.report, {
+          kind: "not_compared", text: `The old drawing lies at a height of ${heights[0]} mm and the new one at ${heights[1]} mm. They are compared as flat.`, differs: true,
+        });
         for (const said of cutFileRemarks(old.drawing, now.drawing, cut)) remark(result.report, said);
         if (layer) for (const said of boardRemarks(a, b, [base.name, head.name])) remark(result.report, said);
         if ([base, head].every(({ name }) => ext(name) === "dwg")) result.report.notes = result.report.notes?.map(inDwg);
