@@ -154,6 +154,7 @@ test("the limits are those of the open formats", () => {
   assert.deepEqual(firstWords(["dwg", "dwg"]), ["Beta", "DWG"]);
   assert.deepEqual(firstWords(["gbr", "gtl"]), ["Gerber"]);
   for (const format of extensions) assert.ok(browserLimits([format]).length, format);
+  assert.deepEqual(firstWords(["txt", "stl"]), ["STL", "Check", "Surface"]); // an unsupported file is refused elsewhere
 });
 
 test("the export names the parts behind a count, whatever they are called", () => {
