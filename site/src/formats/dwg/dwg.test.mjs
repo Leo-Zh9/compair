@@ -61,6 +61,7 @@ test("what the library would leave out or what is not drawn is said", async () =
   await assert.rejects(read(drawn(entity("3DFACE", 5, "30", 8, "0"))), refused(/^Unsupported DWG entity 3DFACE/));
   await assert.rejects(read(dxf(...section("ENTITIES"))), /This DWG has no shapes in model space\./);
   await assert.rejects(read(drawn(entity("CIRCLE", 5, "30", 8, "0", 10, 0, 20, 0))), /^Error: A shape in the DWG lacks a value \(CIRCLE\)\. Export it again\.$/);
+  await assert.rejects(read(drawn(entity("NEWSHAPE", 5, "30", 8, "0", 60, 1, 40, "nan"))), /^Error: A number in the DWG cannot be read\. Export it again\.$/);
 });
 
 test("a spline whose control points the library works out in another way is refused", async () => {

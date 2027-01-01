@@ -12,6 +12,8 @@ import { sheetPlace, type Sheet } from "./sheet.ts";
 import { decimals, shorter, valueOf, type Cut, type Digits, type Fewer } from "./fewer.ts";
 import { Unsupported } from "./unsupported.ts";
 
+// The entities whose shape is compared.
+const compared = new Set(["LINE", "CIRCLE", "ARC", "ELLIPSE", "LWPOLYLINE", "SPLINE", "INSERT"]);
 // The other entities of the DXF reference. Any other name is damage, or an entity of an application.
 const known = new Set(
   ("3DFACE 3DSOLID ACAD_PROXY_ENTITY BODY DGNUNDERLAY DWFUNDERLAY EXTRUDEDSURFACE HELIX LIGHT LOFTEDSURFACE " +
@@ -41,6 +43,8 @@ const annotations = new Map([
 ]);
 // Not compared at all, because a part of what they show is elsewhere in the file. SEQEND ends the attributes of a block.
 const unseen = new Map([["VIEWPORT", "viewport"], ["ACAD_TABLE", "table"], ["SEQEND", ""]]);
+// Names that a message may repeat. Any other one is text of the file.
+const nameable = new Set([...compared, ...known, ...annotations.keys(), ...unseen.keys(), "BLOCK", "DIMSTYLE"]);
 // Handles and references to them differ between two exports of the same drawing.
 const reference = (code: number) =>
   [5, 102, 105, 480, 481, 999, 1005].includes(code) || (code >= 320 && code < 370) || (code >= 390 && code < 400);
@@ -140,9 +144,9 @@ export function drawing(text: string, unit: Unit, sheet?: Sheet, placeless = fal
     sounds = new Set<Raw["data"]>();
   let written: string[] = []; // the entity as the file has it
   // The words of the file are not repeated, as a program can put anything there.
-  const fault = (what: string) => new Error(`${what} (${now.label ?? now.type}, line ${now.line}). Export it again.`);
+  const fault = (what: string) => new Error(`${what} (${nameable.has(now.type) ? (now.label ?? now.type) + ", " : ""}line ${now.line}). Export it again.`);
   function readNumber(value: string | undefined, code: number) {
-    if (!value?.trim()) throw fault(`A shape in the DXF lacks ${code === 90 ? "the number of its corners" : code >= 10 && code < 40 ? "a coordinate" : "a value"}`);
+    if (!value?.trim()) throw fault(`A shape in the DXF lacks ${code === 90 && now.type === "LWPOLYLINE" ? "the number of its corners" : code >= 10 && code < 38 ? "a coordinate" : "a value"}`);
     if (decimalComma.test(value.trim())) throw new Error("A number in the DXF uses a decimal comma, as in 4,2. Export the drawing with decimal points (4.2).");
     const n = Number(value);
     if (/[^-+.\deE\s]/.test(value) || !Number.isFinite(n)) throw fault("A number in the DXF cannot be read");
@@ -218,7 +222,7 @@ export function drawing(text: string, unit: Unit, sheet?: Sheet, placeless = fal
     const other = unseen.get(type);
     if (other !== undefined && (type !== "VIEWPORT" || (!at && onPaper())))
       return skip(type === "VIEWPORT" && Number(data.get(69)?.[0]) === 1 && !sheets++ ? "" : other);
-    const shown = ["LINE", "CIRCLE", "ARC", "ELLIPSE", "LWPOLYLINE", "SPLINE", "INSERT"].includes(type);
+    const shown = compared.has(type);
     if (!at && onPaper()) return skip("layout shape");
     if (Number(data.get(60)?.[0]) === 1) return skip("hidden shape"); // such as those of the other states of a dynamic block
     if (!shown && !known.has(type)) throw new Error("Unknown DXF entity. Export the file again.");

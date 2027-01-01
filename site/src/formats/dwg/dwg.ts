@@ -67,7 +67,7 @@ async function dwgText(bytes: Uint8Array, load: Reader["dwg"]) {
 
 // What the reader of drawings says, in the words of this format.
 export function inDwg(message: string) {
-  message = message.replace(/, line \d+(?=\))/, ""); // of the DXF made here
+  message = message.replace(/, line \d+(?=\))| \(line \d+\)/, ""); // of the DXF made here
   if (message.includes("3DSOLID")) return "This DWG holds 3D solids, which are not compared. Export them as STEP.";
   if (message.startsWith("Incomplete or empty DXF")) return "This DWG has no shapes in model space.";
   return message.includes("DWG") ? message : message.replaceAll("DXF", "DWG"); // one from here can advise a DXF

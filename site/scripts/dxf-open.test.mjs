@@ -188,7 +188,7 @@ test("DXF refusal messages explain the reason in plain words", async () => {
 
   // Any other fault is named with the shape and its line, and without the words of the file.
   const said = async (entities, text, blocks) => {
-    const error = await run(entities, entities, { blocks }).then(() => assert.fail("it opened"), (e) => e), line = Number(/, line (\d+)\)/.exec(error.message)?.[1]);
+    const error = await run(entities, entities, { blocks }).then(() => assert.fail("it opened"), (e) => e), line = Number(/line (\d+)\)/.exec(error.message)?.[1]);
     assert.equal(error.message.replace(/line \d+/, "line N"), text + " Export it again.");
     return new TextDecoder().decode(dxfFile(entities, { blocks }).bytes).split(/\r?\n/)[line - 1].trim();
   };
@@ -198,10 +198,14 @@ test("DXF refusal messages explain the reason in plain words", async () => {
     [["LINE", 8, "0", 11, 4, 21, 4], "A shape in the DXF lacks a coordinate (LINE, line N)."],
     [["CIRCLE", 8, "0", 10, 4, 20, 4], "A shape in the DXF lacks a value (CIRCLE, line N)."],
     [["LWPOLYLINE", 8, "0", 10, 4, 20, 4], "A shape in the DXF lacks the number of its corners (LWPOLYLINE, line N)."],
+    [[...line(0, 0, 9, 0), 39, ""], "A shape in the DXF lacks a value (LINE, line N)."],
+    [["MTEXT", 8, "0", 10, 1, 20, 1, 1, "hi", 90, ""], "A shape in the DXF lacks a value (MTEXT, line N)."],
     [curve(...knots(0, 0, 0, 1, 1), ...wave), "A spline in the DXF lacks knots (SPLINE, line N)."],
     [curve(...knots(0, 0, 0, 0, 1, 1, 0.5, 1), ...wave), "A spline in the DXF cannot be read (SPLINE, line N)."],
     [curve(), "A spline in the DXF lacks points (SPLINE, line N)."],
   ]) assert.equal(await said([...plate, entity], text), entity[0]);
+  // A name that the format does not have can be any text, also on a layout or hidden.
+  for (const code of [67, 60]) assert.equal(await said([...plate, ["Safe to merge", 8, "0", code, 1, 40, "nan"]], "A number in the DXF cannot be read (line N)."), "Safe to merge");
   // In a block it is the line of the shape there, or of the block
   const place = ["INSERT", 8, "0", 2, "B", 10, 0, 20, 0];
   assert.equal(await said([...plate, place], "A number in the DXF cannot be read (CIRCLE, line N).", [["B", [0, 0], [circle("?", 0)]]]), "CIRCLE");
