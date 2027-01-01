@@ -11,7 +11,7 @@ Two comparison engines serve four entry points.
 
 ## Sampled engine
 
-`site/src/formats/compare.ts` dispatches models, robot descriptions, drawings, boards, schematics and chip layouts. Model importers convert coordinates to millimetres and keep available node transforms and component paths. The mesh comparator pairs parts, checks descriptors and samples matched surfaces in both directions. URDF, basic DXF and KiCad and Eagle files are compared by property, and GDSII layouts cell by cell. A DWG is turned into DXF first. External resources stay unopened.
+`site/src/formats/compare.ts` dispatches models, robot descriptions, drawings, boards, schematics and chip layouts. Model importers convert coordinates to millimetres and keep available node transforms and component paths. The mesh comparator pairs parts, checks descriptors and samples matched surfaces in both directions. Robots, drawings, boards and schematics are compared by property, and GDSII layouts cell by cell. A DWG is turned into DXF first. External resources stay unopened.
 
 In the browser, `site/scripts/parse-worker.ts` runs the comparison in a worker that can be cancelled. Files and review decisions stay on the device.
 
@@ -45,4 +45,4 @@ Baseline mode computes every distinct unit once. Incremental mode reads the cach
 
 ## Removed: self-hosted workbench
 
-A web app with uploads, a job queue, PostgreSQL, Kafka and object storage was part of this repository until commit [`a1bb0ac`](https://github.com/Leo-Zh9/compair/tree/a1bb0ac7137be5aea0e7ced140ae585774e17172). Its [design](https://github.com/Leo-Zh9/compair/blob/a1bb0ac7137be5aea0e7ced140ae585774e17172/docs/architecture.md#self-hosted-step-stack) is described there. `services/api/cmd/compair-api` and `compair-geom worker` are what is left of it, and do not run without the rest.
+A web app with uploads, a job queue, PostgreSQL, Kafka and object storage was part of this repository until commit [`a1bb0ac`](https://github.com/Leo-Zh9/compair/tree/a1bb0ac7137be5aea0e7ced140ae585774e17172). Its [design](https://github.com/Leo-Zh9/compair/blob/a1bb0ac7137be5aea0e7ced140ae585774e17172/docs/architecture.md#self-hosted-step-stack) is described there. `services/api/cmd/compair-api`, `bench-db`, `bench-incremental` and `compair-geom worker` are what is left of it. They need its database or queue.

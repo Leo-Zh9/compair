@@ -21,7 +21,7 @@ The homepage draws both revisions of the [Jubilee extruder](https://github.com/m
 
 - `src/components/studio/`: Studio.
 - `src/data.ts`: loads samples, or sends local files to a worker that can be cancelled.
-- `src/lib/githubPreview.ts`: validates public GitHub preview links and fetches the chosen pair from raw.githubusercontent.com without credentials.
+- `src/lib/githubPreview.ts`: validates public GitHub preview links, lists the files of a pull request with api.github.com and fetches the chosen pair from raw.githubusercontent.com, or media.githubusercontent.com for Git LFS, without credentials.
 - `scripts/parse-worker.ts`: runs the comparison away from the interface.
 - `src/formats/`: model readers, units, surface sampling, robot and drawing comparisons. `scripts/review.mjs` uses the same engine.
 - `src/approx/`: pairs parts and classifies changes of geometry, placement, hierarchy and quantity.
@@ -31,7 +31,7 @@ The [browser evaluation](../docs/browser-evaluation.md) covers controlled fixtur
 
 ## Page views
 
-`src/lib/analytics.ts` counts page views with [Vercel Web Analytics](https://vercel.com/docs/analytics), only on compair-cad.vercel.app and the two earlier addresses in `src/lib/site.ts`. It lists every page name that can be sent.
+`src/lib/analytics.ts` counts page views with [Vercel Web Analytics](https://vercel.com/docs/analytics), only on compair-cad.vercel.app. It lists every page name that can be sent.
 
 - A page is a state with its own address, such as a sample or a pull request. It counts when it starts to open, even if loading fails, and twice in a row counts once.
 - Your own files count once the comparison succeeds. Clicks and windows are not counted. Finished comparisons have their own [counter](#comparisons).
@@ -59,14 +59,14 @@ Or open the store under Storage in the Vercel dashboard and look at the hash `us
 
 ## Assets and deployment
 
-`npm run vendor` bundles the worker and copies the unmodified occt-import-js, rhino3dm and web-ifc readers, WASM and license files into a directory named by a content hash. The manifest is `src/lib/vendor.json`. A change of the reader or the worker gives a new URL.
+`npm run vendor` bundles the worker and copies the unmodified occt-import-js, dwgdxf, rhino3dm and web-ifc readers, WASM and license files into a directory named by a content hash. The manifest is `src/lib/vendor.json`. A change of the reader or the worker gives a new URL.
 
 [Deployment](../docs/development.md#deployment) is described in the development guide. The canonical URL is https://compair-cad.vercel.app/.
 
 ## Change the logo
 
 1. Replace `media/mark.svg`, the logo at small sizes: in the header, on the browser tab and in the pull request comment. It needs a `viewBox` and can have any proportions. Draw it in `currentColor`, because it appears in white on black. It has to be clear at 16 px.
-2. Replace `media/hero.svg`, a version with more detail for pictures from about 150 px. Without this file, `mark.svg` takes its place.
+2. For pictures from about 150 px you can add `media/hero.svg`, a version with more detail. Without it, `mark.svg` is used.
 3. Run `node scripts/build-logo.mjs`, also after a change of the name. It writes `src/components/logo.json` for the header, `src/app/icon.svg` for the tab and the comment, and `media/preview.png`, 1200 x 630, for link previews. Commit these too.
 4. Take the picture in `docs/screenshots/review.png` again, because it shows the header.
 
@@ -85,7 +85,7 @@ These use the exact STEP pipeline. Run these commands from the repository root.
 1. Add the sample to `site/scripts/samples.json` and its revision pair to `datasets/manifest.json`.
 2. Set up the [exact STEP tools](../docs/development.md#exact-step-tools).
 3. Run `make samples`, or `site/scripts/build-samples.sh <name>` for one. It fetches the source files and writes geometry, change reports, source notices and licenses.
-4. List the sample in `site/src/components/studio/studioSamples.ts`.
+4. List the sample in `site/src/components/studio/studioSamples.ts` and in `site/src/lib/analytics.ts`.
 
 A Go test makes every report except that of the demo gantry again and fails when the engine now says something else. Then renew them:
 
@@ -108,4 +108,4 @@ Publish only samples whose licenses allow redistribution. The public hardware sa
 
 ## Licenses
 
-Three.js, the React libraries, Next.js, fflate and @vercel/analytics use MIT licenses. LinkeDOM and saxes use ISC, and Geist uses OFL-1.1. occt-import-js and Open CASCADE use LGPL-2.1 with the kernel's exception. rhino3dm is MIT and holds openNURBS, zlib, Draco (Apache-2.0) and libuuid (BSD). web-ifc is MPL-2.0 and holds Manifold, GLM and other permissively licensed libraries. Reader and bundled dependency notices are included in the vendor directory. Sample designs retain their upstream licenses.
+Three.js, the React libraries, Next.js, fflate and @vercel/analytics use MIT licenses. LinkeDOM and saxes use ISC, and Geist uses OFL-1.1. occt-import-js and Open CASCADE use LGPL-2.1 with the kernel's exception. dwgdxf is MIT and holds acadrust (MPL-2.0). rhino3dm is MIT and holds openNURBS, zlib, Draco (Apache-2.0) and libuuid (BSD). web-ifc is MPL-2.0 and holds Manifold, GLM and other permissively licensed libraries. Reader and bundled dependency notices are included in the vendor directory. Sample designs retain their upstream licenses.
