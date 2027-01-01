@@ -1,8 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { BoxGeometry, BufferAttribute, BufferGeometry, CylinderGeometry, ExtrudeGeometry, Path, Shape, Vector3 } from "three";
+import { BoxGeometry, BufferAttribute, BufferGeometry, CylinderGeometry, ExtrudeGeometry, Line3, Path, Shape, SphereGeometry, Vector3 } from "three";
+import { MeshBVH } from "three-mesh-bvh";
 import { surfaces as measured } from "../src/formats/surface.ts";
-import { outlined } from "../src/formats/cuts.ts";
+import { cut, NEAR, outlined } from "../src/formats/cuts.ts";
 import { CUT } from "../src/lib/packed.ts";
 import { markedGeometry } from "../src/lib/marks.ts";
 
@@ -253,4 +254,48 @@ test("a change little deeper than the threshold is marked to its outline", () =>
     assert.ok(surfaces(0.15, 1)(before, after, [0, 0, 0], false, false));
     assert.ok(Math.abs(area(marked(before)) - 400) < 1, deep + " mm marks " + area(marked(before)));
   }
+});
+
+test("a part with very many tiny triangles takes limited work, and the large face beside it is still cut", () => {
+  // A ball 1 mm wide with 80,000 triangles far above the corner of a square, as when meters are read as mm
+  const ball = part(new SphereGeometry(0.5, 200, 200).translate(0, 0, 10)), corners = [[0, 0], [100, 0], [100, 100], [0, 100]];
+  const positions = Float32Array.from([...corners.flatMap(([x, y]) => [x, y, 0]), ...ball.positions]);
+  const index = Uint32Array.from([0, 1, 2, 0, 2, 3, ...ball.index.map((i) => i + 4)]);
+  const geometry = new BufferGeometry().setAttribute("position", new BufferAttribute(positions, 3)).setIndex(new BufferAttribute(index.slice(), 1));
+  const tree = new MeshBVH(geometry, { indirect: true }), corner = (i) => new Vector3().fromArray(positions, 3 * index[i]);
+  let looked = 0;
+  const counted = { shapecast: ({ intersectsBounds, intersectsTriangle }) => tree.shapecast({
+    intersectsBounds: (...args) => intersectsBounds(...args),
+    intersectsTriangle: (...args) => {
+      if (++looked > 20000000) throw new Error("The search beside the edges takes too long.");
+      return intersectsTriangle(...args);
+    },
+  }) };
+  const edges = Array.from({ length: 12000 }, (_, k) => new Line3(corner(18 * k + 6), corner(18 * k + 7)));
+  const hole = [[60, 20], [80, 20], [80, 40], [60, 40]].map(([x, y]) => new Vector3(x, y, 0));
+  edges.push(...hole.map((p, i) => new Line3(p, hole[(i + 1) % 4])));
+  const away = (at) => at.z > 1 || (at.x > 60 && at.x < 80 && at.y > 20 && at.y < 40), faces = new Uint8Array(index.length / 3).fill(1);
+  const allowance = { near: NEAR, tries: 16000000, pieces: 40000, halves: 40000, checks: 3000000 };
+  const cuts = cut({ positions, index }, faces, edges, counted, away, 0.15, allowance, (at) => (away(at) ? 1 : -1));
+  assert.ok(looked > NEAR / 4);
+  const flat = drawn({ positions, index, changedFaces: faces, changedCuts: cuts }).filter((t) => t.marked && t.corners[0].z === 0);
+  assert.ok(Math.abs(area(flat) - 400) < 0.01, String(area(flat)));
+  assert.ok(faces.slice(2).every(Boolean));
+});
+
+test("a plate with hundreds of small holes keeps the mark of each one", () => {
+  const sheet = (many) => {
+    const shape = new Shape([[0, 0], [28, 0], [28, 28], [0, 28]].map(([x, y]) => new Vector3(x, y, 0)));
+    for (let i = 0; i < many ** 2; i++) shape.holes.push(new Path().absarc(1 + 2 * (i % many), 1 + 2 * Math.floor(i / many), 0.5, 0, 2 * Math.PI, true));
+    return part(new ExtrudeGeometry(shape, { depth: 3, bevelEnabled: false, curveSegments: 12 }));
+  };
+  const before = sheet(0);
+  assert.ok(surfaces(0.15, 1)(before, sheet(14), [0, 0, 0], false, false));
+  const holes = new Map();
+  for (const t of marked(before)) {
+    const [x, y, z] = [0, 1, 2].map((k) => t.corners.reduce((sum, p) => sum + p.getComponent(k) / 3, 0)), hole = [x / 2, y / 2, z].map(Math.floor).join();
+    holes.set(hole, (holes.get(hole) ?? 0) + area([t]));
+  }
+  assert.equal(holes.size, 2 * 14 ** 2);
+  for (const [hole, size] of holes) assert.ok(size > 0.4 && size < 0.78, hole + " " + size);
 });
