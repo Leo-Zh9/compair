@@ -107,7 +107,7 @@ Studio reads all of these. The last column marks the ones that the workflow abov
 | URDF, expanded Xacro | Link and joint properties, not the meshes they refer to | Yes |
 | Gazebo SDF, MuJoCo MJCF | Link and joint properties, not the meshes they refer to | |
 | ASCII DXF | Lines, circles, arcs, ellipses, splines, polylines and blocks | Yes |
-| AutoCAD DWG (Beta) | The same as DXF, in the formats of AutoCAD 2000 to 2018 | |
+| AutoCAD DWG (Beta) | The same as DXF, in the formats of AutoCAD R13 to 2018 | |
 | SVG, LightBurn (Beta) | Outlines for laser cutting by layer and color, not cut settings | |
 | Gerber, Excellon drill | Pads, tracks, areas, holes and slots of one layer of a circuit board | |
 | KiCad boards (`.kicad_pcb`) | Footprints, pads, tracks, vias, zones, graphics, texts and the board outline | |

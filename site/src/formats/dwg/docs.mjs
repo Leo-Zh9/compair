@@ -1,6 +1,6 @@
 export const docs = {
   readme: [
-    "| AutoCAD DWG (Beta) | The same as DXF, in the formats of AutoCAD 2000 to 2018 | |",
+    "| AutoCAD DWG (Beta) | The same as DXF, in the formats of AutoCAD R13 to 2018 | |",
   ],
   llms: ["DWG (Beta)"],
   llmsPlace: 205,
