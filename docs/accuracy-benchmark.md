@@ -33,13 +33,11 @@ The `--json` report (schema 3) records the revision, the Node version, the thres
 (`threshold_mm`) and CAD precision tiers (`precision`) that the engine reported, and the installed
 versions of the geometry libraries that the run loaded (`libraries`: three, three-mesh-bvh and, for
 STEP, IGES or BREP cases, occt-import-js). Drawings use a fixed 0.0001 mm threshold and robot cases
-have none. The committed result files below use earlier schemas without these three fields.
+have none. The 2beb83e and 1b6ac22 result files use earlier schemas without these three fields.
 
-The first integrated precision and bounded-surface milestone met acceptance on 43 controlled
-cases at their prescribed thresholds. The suite now also qualifies five COLLADA and expanded
-Xacro cases (48 total). The normal site test command runs these qualified fixtures with `--gate` to retain that evidence in CI. The diagnostic command remains available
-for alternate tolerances or new, not-yet-qualified cases. This gate does not certify every file,
-source representation, or rendering path.
+The suite has 68 qualified cases at their prescribed thresholds. `npm test` in `site/` runs them with
+`--gate`, also in CI. The diagnostic command is for alternate tolerances or new, not-yet-qualified cases.
+This gate does not certify every file, source representation, or rendering path.
 
 ## Inputs and truth
 
@@ -201,15 +199,12 @@ native Go/OCP STEP engine accuracy, or formats and assertions marked `not_assert
 The original 43 cases reran on main at 5fae875ff22c1e30a1cc376bcf7a59f480346a70
 with Node 24.24.0: 43/43 accepted at their prescribed 0.001 mm threshold
 and 38/43 at 0.15 mm. There were only six identity assertions and nine
-before/after assertions; every report had limited coverage. The old gate
-accepted an otherwise correct classification even if its coverage was absent
-or malformed. The browser-only gate now rejects those reports, as well as
-partial/inconclusive coverage and an incorrect method for the fixture.
-Classification and measurement remain separately visible; this does not
-retroactively rescore older artifacts.
+before/after assertions; every report had limited coverage. The gate
+rejects reports with absent, malformed, partial or inconclusive coverage, and
+reports with an incorrect method for the fixture.
+Classification and measurement remain separately visible.
 
-Five independently prescribed cases were defined before evaluating the new
-fixtures (source at 5807bbf3f302755e7ea1035e72b9aba179c1ac04):
+Five cases cover DAE and Xacro:
 
 | Case | Ground truth |
 | --- | --- |
@@ -219,9 +214,7 @@ fixtures (source at 5807bbf3f302755e7ea1035e72b9aba179c1ac04):
 | URDF to expanded Xacro | Named joint upper limit changes 1 → 1.001 rad |
 | URDF to expanded Xacro numeric spelling | Equivalent declarations; no change |
 
-These five matched their prescribed truth without changing comparator code.
-The updated gate at 63e7de110834f8f5ca2fc6c78f1caf8dcc96a9c5 accepted
-**48/48** at prescribed thresholds:
+At a89a2c3d7e03bc9a3de24262235fab0679b9855e the gate accepted **48/48** at prescribed thresholds:
 33 true positives, 15 true negatives, 33 numeric checks within the specified
 error bounds, 9/9 asserted identities and 11/11 asserted directions. All 48
 reports stated limited coverage; none is evidence of complete model equivalence.
@@ -237,66 +230,25 @@ node scripts/accuracy/run.mjs --tolerance 0.15 --json /tmp/accuracy-48-0.15mm.js
 node --test scripts/accuracy.test.mjs
 ```
 
-The same 48 cases gave the same counts at
-a89a2c3d7e03bc9a3de24262235fab0679b9855e:
+The reports are kept:
 [0.001 mm threshold](../results/accuracy/browser-a89a2c3-0.001mm.json) and
 [0.15 mm threshold](../results/accuracy/browser-a89a2c3-0.15mm.json). These are diagnostic results at the tested code revision, not evidence of
 deployment, production accuracy percentages or improvement in the underlying
 comparison algorithm.
 
-The evidence is still uneven. OBJ contributes 14 of 48 cases. The STEP/IGES/BREP
-numeric cases remain box-based; they do not qualify curved or trimmed surfaces,
-native topology or assembly occurrence matching. 3MF cases lack nested build
-items, disabled prints and multi-plate truth. glTF/GLB cover simple positions and
-encoding, not all pose, scene and extension limits. COLLADA now covers simple
-decimal geometry, unit conversion and a shared instance, not diverse exporters
-or complex mesh primitives/skins. DXF is circle-based, and robot examples
-exercise mass/limits, not all joint, inertia, frame or external-resource
-semantics. Partial/inconclusive, damage and deliberate refusal tests elsewhere
-remain separate; this gate is not a substitute for them. The 18 STEP assembly
-pairs in fixtures/controlled, separate CI quality scorer and fresh randomized
-pairs provide additional distinct evidence, not more qualified rows in this
-numeric diagnostic.
+The evidence is still uneven. OBJ pairs are 24 of the 68 cases. IGES and BREP have only a box,
+STEP a box and a cylinder, DXF a circle and an arc, and robots only a mass and a joint limit.
+PLY, 3DM, IFC, FreeCAD, SDF, MuJoCo, SVG, LightBurn, DWG, circuit boards, schematics and chip layouts
+have no case here. They have tests of their own, which are no substitute for this gate. The tests for
+partial results, damage and refusals elsewhere are separate too.
 
-### Real sample evidence and its limits
-
-At the audited main revision, the six bundled sample reports were precomputed
-native STEP reports rendered as derived meshes; they were not fresh runs of
-the current browser comparison engine. Five have pinned public upstream paths,
-commits and design licences in each sample's SOURCE.txt and LICENSE.txt.
-The demo also includes its own source STEP files. The upstream source pairs
-are not all checked into the browser sample bundle. Source identities and
-licences are preserved rather than redistributing new copies.
-
-| Sample | Stored review rows | Limit of this snapshot |
-| --- | ---: | --- |
-| Stealthburner CW2 | 70 | Contains the documented latch geometry change; other reported changes are not exhaustively independently labelled |
-| StealthChanger backplate | 2 | Contains Backplate geometry and metadata changes; the independently documented clearance evidence is narrower than a full source comparison |
-| Jubilee groovemount | 11 | One undrawn part and explicit left-out remark; two faces missing in the 3D view |
-| Voron Tap r6–r8 | 181 | Five unresolved-identity rows; cannot certify those identities |
-| DoomCube frame | 102 | Includes added/removed and quantity records; per-definition labels are not independent ground truth |
-| Gantry demonstration | 9 | Designed pair rather than an independent upstream revision |
-
-All six raw bundled report JSONs omit the modern browser coverage field;
-the loader labels these precomputed native samples as exact mode. Exact
-method does not establish that every occurrence was paired or every face
-drawn. Retain these snapshots as demonstrations and known-change evidence,
-not browser scorecard successes or an independently labelled validation set.
-The reports linked in [real revision evidence](../results/real/README.md)
-likewise describe observed native results and known examples, not an exhaustive
-review oracle.
-
-Future corpus additions should freeze source files, licensing, expected
-affected entities, directions, measurements and explicit inconclusive/refusal
-truth before evaluation. Prioritize curved/trimmed CAD, multiple or repeated
-occurrences, multi-plate 3MF and omitted/unsupported data so both detection
-and honest coverage can be measured. For real revisions, use independent
-design intent or manual/kernel corroboration for each asserted fact, and mark
-the unlabelled rest rather than treating an existing comparator report as truth.
+Real revisions are not part of the score. The samples on the site and the
+[real revision evidence](../results/real/README.md) show known changes, but not every change in them
+was labelled independently. They do not tell how many changes are missed.
 
 ## Curved, topology, assembly, conversion and adverse cases
 
-The suite has 68 qualified cases and, scored apart, 29 pairs that cannot be answered in full.
+Another 29 pairs cannot be answered in full and are scored apart.
 The truth of each comes from how `cases.mjs` builds it.
 
 - Curved: a cylinder and a sphere whose corners all lie on the true surface grow in radius, so the
@@ -315,8 +267,7 @@ The pairs that cannot be answered in full are never counted as detections or as 
 - 16 damaged, unexpanded or external inputs, which have to be refused. A damaged file is compared
   with itself, so equal bytes cannot pass as unchanged.
 - 10 pairs with a limit that has to be said: moved or removed OBJ lines, points and curves, glTF and
-  DAE lines, a 3MF beam lattice, a URDF transmission, another glTF scene and an open mesh. The first
-  8 read as "No changes detected" before these cases were added.
+  DAE lines, a 3MF beam lattice, a URDF transmission, another glTF scene and an open mesh.
 - 3 changes that are found, but whose number is not certified. The split cube and the STEP solid
   against an edited STL have the sampled distance right to 0.001 mm, with an upper bound above
   17 mm. A STEP rounding that grows from 2 to 3 mm moves 0.4142 mm and is reported as 0.4605 mm:
