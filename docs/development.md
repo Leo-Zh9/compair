@@ -78,4 +78,4 @@ The STEP tools keep extracted geometry in `COMPAIR_CACHE`, or in the user cache 
 
 ## Deployment
 
-Vercel publishes `site/` from a chosen commit of `main`, a few times a day at most. A merge alone does not publish it. GitHub Pages builds the same app under `/compair/` when enabled, and fails when `site/out/` is over 28 MB.
+Vercel publishes `site/` from a chosen commit of `main`, a few times a day at most. A merge alone does not publish it.
