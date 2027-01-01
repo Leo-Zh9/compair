@@ -54,7 +54,7 @@ test("wrong triangles of an unchanged STEP part are no change", async () => {
   const rail = await run(fixture("c04_resize_rail/head"), "carriage_plate");
   assert.deepEqual([...new Set(rail.changes.map((c) => c.name))], ["linear_rail"]);
   const wider = await run(edit(/(#(?:1400|1315|1230),)2\.5\)/g, "$12.55)"), "carriage_plate");
-  assert.deepEqual([...new Set(wider.changes.map((c) => [c.name, c.category].join()))], ["carriage_plate,geometry_modified"]);
+  assert.deepEqual([...new Set(wider.changes.map((c) => [c.name, c.category].join()))], ["carriage_plate,geometry_inconclusive"]); // the tooth leaves a hole
   // A part that is only made of round faces has no corners to find it by, so it stays listed.
   assert.ok((await run(frame, "foot_pad")).changes.length);
 });

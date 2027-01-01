@@ -1,4 +1,5 @@
 import { Line3, Vector3 } from "three";
+import { cornerNumbers, mix } from "../approx/corners.ts";
 import type { Coordinates } from "../approx/precision.ts";
 
 // The CAD kernel cannot make triangles for every face, and says so only by an empty range. Some of
@@ -12,6 +13,19 @@ type Triangles = { positions: Coordinates; index: Uint32Array };
 export function undrawnFaces(mesh: Triangles, ranges: { first: number; last: number }[] = []) {
   const empty = ranges.filter(({ first, last }) => last < first).length;
   return empty && hasHole(mesh) ? empty : 0;
+}
+
+// Whether a closed solid has a hole, so that the kernel lost a surface without a word.
+export const torn = (mesh: Triangles) => openEdges(mesh).size > 0 && hasHole(mesh);
+
+// The edges that one triangle uses alone, by the place of their ends to 0.0001 mm.
+export function openEdges({ positions, index }: { positions: ArrayLike<number>; index: ArrayLike<number> }) {
+  const place = cornerNumbers(Float64Array.from(positions, (v) => Math.round(v * 1e4))), edges = new Set<number>();
+  for (let i = 0; i < index.length; i++) {
+    const [a, b] = [place[index[i]], place[index[i % 3 === 2 ? i - 2 : i + 1]]].sort((x, y) => x - y), edge = mix(mix(7, a), b);
+    if (a !== b && !edges.delete(edge)) edges.add(edge);
+  }
+  return edges;
 }
 
 function hasHole({ positions, index }: Triangles) {

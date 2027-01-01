@@ -27,8 +27,8 @@ import { nameSolids } from "./solidNames.ts";
 import { threeMF } from "./threeMF.ts";
 import { ext, units, type Unit } from "./settings.ts";
 import { joinFaces, type CadMesh } from "./shells.ts";
-import { partsElsewhere } from "./stepShapes.ts";
-import { undrawnFaces } from "./undrawn.ts";
+import { onlySolids, partsElsewhere } from "./stepShapes.ts";
+import { torn, undrawnFaces } from "./undrawn.ts";
 import { meshText } from "./text.ts";
 import { checkGltf, checkGroups, checkSparse, positionTargets } from "./unfold.ts";
 import { Damaged, unreadable, Unsupported } from "./unsupported.ts";
@@ -131,6 +131,7 @@ export function finalizeCadRead(
   if (step) nameSolids(bytes, rootIn, meshesIn);
   const sorted = type === "igs" || type === "iges" ? sortLooseFaces(bytes, rootIn, meshesIn) : undefined;
   const { root, meshes } = joinFaces(sorted?.root ?? rootIn, sorted?.meshes ?? meshesIn);
+  const solid = step && onlySolids(bytes);
   const shapes = shapeIds(meshes.map((m) => ({ position: m.attributes.position.array, index: m.index.array })));
   const read = flatten(
     root,
@@ -141,7 +142,7 @@ export function finalizeCadRead(
       const index = Uint32Array.from(m.index.array);
       const painted = m.brep_faces?.map(({ first, last, color }) => ({ color: linear(color ?? m.color), indices: 3 * (last - first + 1) })) ??
         [{ color: linear(m.color), indices: index.length }];
-      return { name: m.name || "", partOf: m.partOf, ...(m.defId !== undefined && { defId: m.defId }), positions, index, shape: shapes[i], undrawn: undrawnFaces({ positions, index }, m.brep_faces), faces: m.brep_faces?.length, painted };
+      return { name: m.name || "", partOf: m.partOf, ...(m.defId !== undefined && { defId: m.defId }), positions, index, shape: shapes[i], undrawn: undrawnFaces({ positions, index }, m.brep_faces), torn: solid && torn({ positions, index }), faces: m.brep_faces?.length, painted };
     }),
   );
   if (!read.parts.length) say(noShape(type, bytes));
