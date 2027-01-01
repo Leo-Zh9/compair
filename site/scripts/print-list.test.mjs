@@ -76,7 +76,7 @@ const date = (day) => edited("<resources>", `<metadata name="CreationDate">2026-
 const painted = (n) => ({ edit: (text) => { let i = 0; return text.replace(/<triangle /g, (tag) => (i++ === n ? tag + 'paint_supports="4" ' : tag)); } });
 const grouped = (type) => ({ edit: (text) => text.replace("</resources>", `<object id="9" type="${type}"><components><component objectid="1"/></components></object></resources>`).replace(/<build>.*<\/build>/, '<build><item objectid="9"/></build>') });
 
-const again = "Print again", unknown = "May have changed, check before printing", same = "Same shape";
+const again = "Print again", unknown = "May have changed, check yourself before printing", same = "Same shape";
 const moved = ["position_modified"], reshaped = ["geometry_modified"];
 const four = (d) => [[20, 0, 3.4], [-20, 0, 3.4], [0, 20, 3.4], [0, -20, d]];
 const row = (d) => [0, 1, 2, 3, 4].map((i) => plate(60, 40, [15, 5, i === 2 ? d : 3.4]).translate(0, 70 * i, 0));

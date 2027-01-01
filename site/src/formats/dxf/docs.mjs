@@ -1,9 +1,9 @@
 export const docs = {
   readme: [
-    "| Basic ASCII DXF | Lines, circles, arcs, ellipses, splines, polylines and blocks |",
+    "| ASCII DXF | Lines, circles, arcs, ellipses, splines, polylines and blocks | Yes |",
   ],
   guide: [
-    "| ASCII DXF | Layer, coordinates, thickness and sizes for lines, circles, arcs, ellipses, splines and lightweight polylines | Model space only. Texts, dimensions, leaders, filled areas, images and construction lines are left out and counted. Blocks are compared by the geometry that they place. Other entities, including viewports in model space or a block, are refused. |",
+    "| ASCII DXF, DWG (Beta), SVG, LightBurn (`.lbrn2`, `.lbrn`, Beta) | Lines, arcs, curves, outlines and blocks by layer | See [drawings](drawings.md) |",
   ],
   llms: ["DXF"],
 };

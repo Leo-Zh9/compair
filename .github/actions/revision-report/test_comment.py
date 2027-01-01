@@ -817,7 +817,7 @@ class CommentTest(unittest.TestCase):
         change = dict(category="geometry_inconclusive", name="ring", evidence={"max_sample_mm": 0.3, "remeshed": True})
         body = render(report(dict(file(), basePath="ring.stl", headPath="ring.stl", report={"changes": [change]})), "standard", "url")
         self.assertIn("`ring` · **shape inconclusive**, an export with other settings can explain the difference", body)
-        self.assertIn("May have changed, check before printing (1)", body)
+        self.assertIn("May have changed, check yourself before printing (1)", body)
 
     def test_columns_without_values_are_left_out(self):
         two, four = "| File | Change |\n| --- | --- |\n", "| File | Change | Before | After |\n| --- | --- | ---: | ---: |\n"
@@ -856,7 +856,7 @@ class CommentTest(unittest.TestCase):
             return [line for line in body[:table if table > 0 else None].splitlines() if line.startswith("- ")]
         def remark(kind, differs=True):
             return {"remarks": [{"kind": kind, "text": "Words.", "differs": differs}]}
-        again, unknown, same = "- **Print again (1)**: ", "- **May have changed, check before printing (1)**: ", "- **Same shape (1)**: "
+        again, unknown, same = "- **Print again (1)**: ", "- **May have changed, check yourself before printing (1)**: ", "- **Same shape (1)**: "
         proof = {"same_triangles": True}
         for file_, want in (
             (item("a.stl", "geometry_modified"), again), (item("a.STL", "geometry_modified", state="review_required"), again),
@@ -936,7 +936,7 @@ class CommentTest(unittest.TestCase):
         rest = [item(f"{'ü' * 100}{i}.stl") for i in range(300)]
         added = [{"fileStatus": "A", "headPath": f"{'ë' * 100}{i}.stl", "state": "added"} for i in range(300)]
         body = render(report(*long, *late, *added, *rest), "full", "url", repo="https://github.com/owner/repo", public=True, pr="5", run="1")
-        for label, group in (("Print again", long), ("May have changed, check before printing", late), ("New", added)):
+        for label, group in (("Print again", long), ("May have changed, check yourself before printing", late), ("New", added)):
             line = next(line for line in body.splitlines() if line.startswith(f"- **{label} (300)**: "))
             self.assertTrue(line.endswith(f", and {300 - line.count('.stl')} more"))
             self.assertGreater(line.count(".stl"), 5)

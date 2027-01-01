@@ -1,151 +1,109 @@
 # CAD review on GitHub
 
-[See the live review](https://github.com/Leo-Zh9/compair/pull/440#issuecomment-8148359895) · [Copy the workflow](../README.md#on-pull-requests) · [Supported formats](formats.md)
+[See a review](https://github.com/Leo-Zh9/compair/pull/440#issuecomment-8148359895) · [Copy the workflow](../README.md#on-pull-requests) · [Supported formats](formats.md)
 
-The [CAD review run](https://github.com/Leo-Zh9/compair/actions/runs/52282904886) on PR #440 reports three changes in an instrument enclosure: the shell surface area changed from 40,756.46 to 40,532.46 mm², a cable guide was added (quantity 0 to 1), and the mounting carrier moved 14 mm.
+This guide describes `main`. The workflow in the README uses the older commit `b3982fe`, which does not read FreeCAD, PLY, 3DM, IFC, SDF, MuJoCo, LightBurn, KiCad, Eagle, DWG, SVG, Gerber, drill or GDSII files.
 
-## Preview a pull request
+To update a workflow, replace the commit after `Leo-Zh9/compair@` with the one in the [README](../README.md#on-pull-requests) and compare the rest of your workflow with it.
 
-Open [New comparison](https://compair3d.vercel.app/studio/?files=1), choose **Pull request**, and paste a public GitHub PR link. Studio lists supported modified or renamed pairs from the first 300 changed files. Additions and deletions stay in GitHub’s **Files changed** tab. Studio downloads only the selected pair and reads STL, OBJ, PLY and BREP in millimetres.
+## Look at a pull request without the Action
 
-A shared preview pins the files and commits. For lists longer than three pairs, the link includes only the selected pair. Open the PR again to retrieve the current list. Links posted by the Action open the pairs included in the link.
+Open [New comparison](https://compair3d.vercel.app/studio/?files=1), choose **Pull request** and paste the link of a public pull request. Studio lists the pairs of supported files among the first 300 changed files. Files that were only added or deleted have no pair and cannot be opened here. STL, OBJ, PLY and BREP files are read in millimetres.
 
-A pull request opened in Studio lists every supported type, also robots, drawings, boards, schematics and chip layouts.
+## Read the comment
 
-**Recent**, under the name of what is open, keeps up to 12 comparisons in your browser. It starts folded while a comparison is open. You can remove one of them or clear all. Public reviews reopen at the saved commits. Your own files open again too, also after a reload: the browser keeps them on this device with their result until you remove the entry or newer comparisons need the room.
+A table lists what changed, with the old and the new value. Lengths are in millimetres, unless the row names another unit, such as m for robots. Values computed from a shape, such as positions, areas and volumes, have at most three decimals. Bold numbers mark what changed. Files that were not compared and results that are not certain are named as well.
 
-Choose **🔗 Preview in browser** to compare the revisions. It opens on one of the changes, or on the whole model when there are many. Switch files above the model. When several previews are available, select a filename in the table to open its comparison. The commit links under the filename in the viewer open the original and revised files on GitHub. Single-file, renamed and unpreviewed entries keep their source links. Below the filename, **before** opens the old revision on GitHub, at the commit that was compared. The filename opens the new one, or **after** does when the filename opens a preview. The line below the table names both commits. Use **Copy link** to share the current view or **Full GitHub report** to see exact STEP results.
+Under each filename, **before** and **after** open the old and the new file on GitHub. Below the table, **Full report** opens the run with the exact STEP results.
 
-Select a row or part to inspect it. Select it again, choose **Clear**, click empty space or press **Esc** to return to the visible assembly. Hidden parts and review decisions stay in place.
+**🔗 Preview in browser** opens the files in Studio.
 
-Large comparisons group shape and property edits, placements, and part counts. **Needs verification** separates uncertain matches from confirmed changes. **File details** contains metadata and assembly hierarchy edits. The report retains individual records for each placement and definition.
+- To switch files, open the menu at the top and choose **Choose another file from this pull request…**. **All files** opens the list on GitHub.
+- The list is grouped by kind of change, such as Reshaped, Moved or Added. **Shape inconclusive** and **Match inconclusive** are results that are not certain.
+- Select a row or a part to see it. To go back, select it again, click empty space or press **Esc**.
+- **Share**, then **Copy link**, gives a link to the current view.
 
-The Action’s main preview includes up to three successfully compared public GitHub.com pairs that fit in the link, starting with files whose shape changed. When there are several previews, the filename of each compared file in the table opens a link with only its own pair, so it does not depend on the main link. A file whose own link would be longer than 1,800 characters keeps only its GitHub source links. The link fragment carries the repository, commit IDs, paths, settings, run and PR numbers. When files are left out, it also carries how many there are, and the page says so. The browser fetches only the selected pair from GitHub without credentials, also when a revision is in Git LFS. There is no model upload or preview server. The preview uses sampled geometry, so the exact STEP report can differ.
+The main link holds up to three files, those with a changed shape first. With several files, each filename in the table opens its own preview. The browser loads the files from GitHub. Studio samples surfaces, also for STEP, so its result can differ from the exact report.
 
-Private repositories use **Compare local files** instead. In the comment, open the filename and **before**, choose **Download raw file** on both pages, and drop the files on the compare page. This needs only your own access to the repository, and works for files in Git LFS. If GitHub cannot provide a file in Git LFS or the revisions are no longer public, download both files with your own access. File additions and deletions have one revision and appear in the report.
+In a private repository the comment has **Compare local files** instead. Open the filename and **before**, choose **Download raw file** on both pages and drop the files into Studio.
 
 ## Choose what appears on the pull request
 
-On the [homepage](https://compair3d.vercel.app/), open **GitHub setup** and choose a comment style. Add the downloaded file as `.github/workflows/cad-review.yml` in a pull request. The first comment [appears there](#the-first-comment). You can also edit the Action’s `with` section directly.
+On the [homepage](https://compair3d.vercel.app/), open **GitHub setup**, choose a style under **PR comment** and choose **Download file**. Add the file as `.github/workflows/cad-review.yml` in a pull request. Or edit the `with` section of your workflow.
 
 | Style | Input | Pull request |
 | --- | --- | --- |
 | Off | `comment: "false"` | Job summary and JSON only. Remove `pull-requests: write`. |
-| Brief | `comment-detail: brief` | Counts, warnings, revision and report link |
-| Standard (default) | `comment-detail: standard` | One table with up to 12 rows. Files with changes get a row before any gets a second one, with shapes, positions and quantities before names and colours. Several renamed parts of one file are one row. When more changed, equal rows are joined and a line below counts what is left out, by kind. |
-| Full | `comment-detail: full` | One table across all files, up to the comment size limit. |
-
-Before and after values use the same units within each row. Values from a file keep every digit that changed. Values computed from a shape, such as positions, areas and volumes, have at most three decimals. Positions leave out trailing zeros. In every other row both sides have the same number of decimals. Bold numbers mark changed dimensions. Box dimensions use millimetres and `x` separators. XYZ positions use commas. Peak sampled difference measures the distance between revisions, so it appears beside the measurement name.
-
-Each posted mode shows comparison failures, policy matches and inconclusive counts. An added or removed part is one row, with its quantity before and after. When one placement does not explain the whole difference in quantity, the placements and the quantity have their own rows. The JSON has a record for the part, for each placement and for the quantity. Open the workflow run for the job summary and JSON artifact. GitHub retains the artifact for 14 days.
+| Brief | `comment-detail: brief` | Counts, warnings, the new commit and a link to the report |
+| Standard (default) | `comment-detail: standard` | One table with up to 12 rows. Every file with changes gets a row before any gets a second one. A line below counts what is left out. |
+| Full | `comment-detail: full` | One table across all files, up to the size limit of a comment |
 
 ### The first comment
 
-A pull request that adds or changes the review workflow, and no file to review, gets an answer about the repository: how many files can be reviewed, by format, and how many CAD files cannot be read, such as SolidWorks parts. Below that is a real example, the review of an earlier commit that modified such files. Among the last five it is the latest one that shows a change, if the time and 100 MB from Git LFS are enough to find it. The example shows at most three files, is marked as an example and names its commit. The numbers follow the `paths` input. `fail-on` and `stl-dir` do not apply to the example, and one that cannot be compared or runs out of time is left out.
-
-The workflow has to list its own path under `on.pull_request.paths`, as the supplied one does. When the same pull request later changes a CAD file, the review replaces this comment. In the JSON such a run has no files. Without permission to comment, the answer is in the job summary.
+When a pull request adds the workflow but no CAD file, the comment says how many files of the repository can be reviewed. Below that it shows an example: the review of an earlier commit, if one of the last five changed such files. For this the workflow lists its own path under `on.pull_request.paths`, as the one in the README does. The review of a CAD file later replaces this comment.
 
 ### What to print again
 
-When STL, 3MF or OBJ files changed, the comment and the job summary start with a list by file name that you can paste into release notes. It needs no setting. **Brief** shows only the numbers.
+When STL, 3MF or OBJ files changed, the comment and the job summary start with a list by file name that you can paste into release notes. With **Brief**, the comment only has the numbers.
 
-- **Print again.** The shape changed, or bodies in the file came or went. A 3MF in which items were only switched off for printing is listed under **May have changed**.
-- **May have changed, check before printing.** No change was found, but the files are not proven to hold the same shape. The comparison measures samples and has a threshold, so it can miss a small hole in a thin sheet. Files that were not compared, inconclusive results and parts that moved or turned are here too.
+- **Print again.** The shape changed, or bodies in the file came or went. Items that were only switched on or off for printing are under **May have changed**.
+- **May have changed, check yourself before printing.** No change was found, but the files are not proven to hold the same shape. Files that were not compared, inconclusive results and parts that moved or turned are here too.
 - **Not compared, the run was stopped.** The review ended before these files.
 - **New** and **Removed.** Files that this pull request adds or deletes.
-- **Same shape.** Both files have the same bodies with exactly the same triangles. Every triangle is compared, none is sampled. In a 3MF everything else has to be equal as well, apart from dates and preview pictures. It includes files that were only renamed or moved to another folder.
+- **Same shape.** Both files have exactly the same triangles. In a 3MF everything else is equal as well, apart from dates and preview pictures.
 
-A part that you save again from the same CAD program with the same settings normally lands in **Same shape**. After a round trip through another program, or through a slicer, it lands in **May have changed**, because the numbers are rounded differently or the settings differ.
-
-Print settings such as colour or compensation are not compared. A 3MF in which only these changed lands in **May have changed**, without saying what is different.
-
-All files are named, or a number says how many more there are. A long list of **Removed** or **Same shape** is only a number.
+A part that you save again from the same program with the same settings normally lands in **Same shape**. After a round trip through another program or a slicer it lands in **May have changed**. So does a 3MF in which only print settings changed.
 
 ### The job summary
 
-The summary of the workflow run starts with the Standard table and the preview link, whichever comment style you choose. The detailed report of every file follows below it. Nothing has to be posted for this, so it is also there for pull requests from forks, for workflows that may not comment and for runs without a pull request.
+The summary of the workflow run has the Standard table, the preview link and the detailed report of every file, whichever style you choose. Pull requests from forks get no comment, only this summary. GitHub shows at most 1 MiB of it. The JSON report has everything.
 
-- **Forks.** The preview link opens for a public repository. GitHub serves the files of a fork's pull request through the repository that receives it.
-- **Runs without a pull request.** The summary has no preview link, because the preview page needs a pull request number. File names link to the files on GitHub.
-- **Names.** File names, part names and properties appear as plain text. They cannot add links, images or table cells.
-- **Long reports.** GitHub shows at most 1 MiB. The detailed report is cut before that and says so. The JSON artifact has everything.
+## How the workflow runs
 
-The Action compares the PR head with the commit where its branch left the target branch, including detected renames. This needs `fetch-depth: 0`. Set `base` to compare with another commit instead. It lists [added](#files-that-are-added) and deleted files separately. STEP pairs use the exact pipeline. Other supported comparisons use Node. Each run installs only the tools it needs. GitHub runs the check on a runner. The browser viewer requires both original files.
+- It compares the pull request with the commit where its branch left the target branch. This needs `fetch-depth: 0`. Set `base` to compare with another commit.
+- It skips drafts. The comment appears with the first finished file and is updated as further files finish.
+- Keep the `concurrency` block. It cancels the older run when a newer one starts, so that the two do not write the comment side by side. To repeat a review, re-run the newest run.
+- Check the commit in the comment before relying on it. A comment can stay unfinished, such as at **2 of 7 files compared**, when GitHub stopped the job or did not accept the comment.
+- Without `fail-on` the check is green, also when a file was not compared. The comment then says at the top how many. Leave the workflow out of required checks: GitHub can leave a required check pending when its path filter skips the run.
 
-## Keep builds independent
-
-The supplied workflow skips drafts, starts when a matching PR is ready for review and cancels superseded runs per PR. It gives a job an hour, installation included, and a review 55 minutes of it, so that the report is there before GitHub stops the job. The review itself has no time limit unless you set one ([more time](#give-a-review-more-time)). In a private repository, runs use your Actions minutes. Lower both numbers to cap them.
-
-Leave the workflow out of required status checks and deployment dependencies. GitHub can leave path-filtered required checks pending. Of the results of a review, only `fail-on` turns the check red: when a change or an added or deleted file matches, or when something could not be compared and the policy could not be checked. A print check that was not finished never does. Without `fail-on` the check is green, and the comment says at the top how many files were not compared. A job that reaches `timeout-minutes` goes red whatever it found and leaves no job summary and no JSON report, so set `time-limit` below it. None of this prevents merging when the workflow is optional.
-
-Keep the `concurrency` block of the workflow. It cancels the older run when a newer one starts, so that they do not write the comment side by side. A run also leaves the comment of a newer run as it is, so to repeat a review, re-run the newest run. Workflows that pin an older commit than `5fca067` do not check this. The check cannot be complete: GitHub has no way to update a comment only if it is unchanged. An older run that writes at the same moment as a newer one can still win, and two runs that find no comment can each post one.
-
-On pull requests from the same repository, the comment appears with the first finished file and says how far the review is, such as **2 of 7 files compared**. Further files update the same comment, at most every 20 seconds. A newer push starts it again, and a run that is stopped or fails says which files were not compared. The comment can stay unfinished, such as at **2 of 7 files compared**, when nothing is left to write it: GitHub killed the job at `timeout-minutes`, the runner was lost, or GitHub did not accept the comment after several attempts. Workflows that pin `5fae875` or an older commit post the comment once, at the end. The Action checks the current PR head before posting. On forks and read-only workflows, read the [job summary](#the-job-summary) instead. Check the commit in the comment before relying on it. If all matching files disappear from the diff, or a run ends before it has selected the files, the earlier comment can stay in place.
+In a private repository, runs use your Actions minutes. Lower `timeout-minutes` and `time-limit` to cap them.
 
 ### Files that are added
 
-An added file has nothing to be compared with. One line says how large it is and how many parts it has, such as **Added · 120 × 80 × 40 mm · 12 parts**. For an exact copy of an unchanged file the line also says that. The filename opens the file on GitHub.
-
-- **Size.** The width along X, Y and Z in millimetres, or along X and Y for a drawing. For STEP, IGES and BREP files it is accurate to about 0.02 mm. A file without a unit is read in the unit of the `unit` input, and the line says so: **no unit in the file, read as mm**.
-- **Parts.** Every placement of a part counts. STL files and drawings have no parts, and neither have IGES files with loose surfaces.
-- **Only "Added".** The line has no size when the file could not be read, or not all of it, such as a STEP file with lines beside its solids, a 3MF with items that are not printed, a drawing with texts or splines, or a robot description, whose meshes are in other files. This is no failure and never changes the check.
-- **Time.** Added files are read after everything else, the smallest first. All of them together get at most a minute of the time that is left, and at most 100 MB from Git LFS.
+An added file has nothing to be compared with. One line gives its size and number of parts, such as **Added · 120 × 80 × 40 mm · 12 parts**, and says when it is an exact copy of an unchanged file. When the file has no unit, the line names the unit that it was read in. When the file cannot be measured in full, the line only says **Added**. This does not change the check.
 
 ### Files that cannot be read
 
-A file can be sound and still be outside the [supported formats](formats.md), such as a robot description with Xacro macros or a glTF 1.0 file. The comment and the job summary list it as **Not compared** with the reason and count it at the top. It is never counted as unchanged. In the JSON its `state` is `unsupported`, with the same `reason`. To leave such files out, use the `paths` input. A file that fails for another cause, such as damage or a Git LFS quota, has one line about it where the reader or Git gave one, and the job log has more.
+A file can be sound and still be outside the [supported formats](formats.md), such as a robot description with Xacro macros. It is listed as **Not compared** with the reason, and counted at the top. To leave such files out, use the `paths` input.
 
 ### When something takes too long
 
-- **One part.** While others wait, its shape check gets a quarter of the time that is left for the file. When that is not enough, it is reported as inconclusive, and the report says that its shape check ran out of time. The other parts get their normal result. The list of parts to reprint names it as not known. An inconclusive part does not fail the check unless `fail-on` contains `geometry_inconclusive`.
-- **One file.** Its comparison ends after 30 minutes for a pair of STEP files and after 10 minutes for the other formats. The report names it as not compared, with the reason. The same happens to a file that needs too much memory, and to one that brings the changes in all files together above 50,000. A file that takes more than 3 minutes is put aside while others wait, and tried again after them. With a short limit for the whole review it gets half of the time that is left instead, and no second try.
-- **Many files.** They are compared from the smallest to the largest, and pairs that the Action found itself come last. Meshes, drawings and robot files run side by side, as many as the runner has processors and memory for. A pair of STEP files has the runner for itself.
+| | Limit | Then |
+| --- | --- | --- |
+| One part | A quarter of the time left for its file, while other parts wait | Its shape is reported as inconclusive. The other parts get their normal result. |
+| One file | 30 minutes for a pair of STEP files, 10 minutes for other formats. Less when `time-limit` leaves less | It is reported as not compared, with the reason. The same happens when it needs too much memory. |
+| The whole review | `time-limit` | The report has the files that were compared and names the others. |
 
-A part that finishes in time gets the same result on a slow runner as on a fast one. Which parts finish can differ between runs.
+Files are compared from the smallest to the largest. A review shows at most 50,000 changes in all files together. Files after that are listed as not compared.
 
 ### Give a review more time
 
-A review has no time limit of its own. The limits for [one part and one file](#when-something-takes-too-long) stay, and `timeout-minutes` ends the whole job. A job that reaches it goes red and leaves no job summary and no JSON report. The comment then shows the files that were compared and names the ones that were not, unless GitHub kills the job before that is written. A workflow from an earlier version allows five minutes. Give it an hour:
+Without `time-limit`, a review that takes longer than `timeout-minutes` is stopped with the job, which goes red and leaves no job summary and no JSON report. Set both, and leave about five minutes between them for the installation and the report:
 
 ```yaml
     timeout-minutes: 60
 ```
-
-Also set `time-limit`, which is recommended. The review then ends by itself before GitHub stops the job, reports what it compared and stays green without `fail-on`:
 
 ```yaml
         with:
           time-limit: 3300
 ```
 
-`time-limit` is an input of the Action, so it goes under `with:`, beside `paths`. Under `env:` it does nothing. It is a number of seconds for the whole review. Leave at least 80 seconds, better five minutes, between it and the job limit for the installation and the report. 0, the default, means no limit. When the time was not enough, the comment and the job summary say so near the top, also when the check is green.
-
-The current supplied workflow pins `b3982fe`, which does not read FreeCAD, PLY, 3DM, IFC, SDF, MuJoCo, LightBurn, KiCad, Eagle, DWG, SVG, Gerber, drill or GDSII files. Workflows that still pin `5fae875` end a review after 220 seconds without this input and post the comment only at the end. Update workflows that pin an earlier commit.
-
-## Usage count
-
-A run sends the word `action` to [the usage counter](../site/README.md#comparisons) of Compair, and nothing about the repository, its files or its people. A run in a private repository does too. Commit `a1bb0ac` and older ones send nothing. To turn this off, add this at the top level of the workflow:
-
-```yaml
-env:
-  DO_NOT_TRACK: "1"
-```
-
-## Custom author
-
-By default GitHub posts as `github-actions[bot]`. To use a distinct name and logo, install a GitHub App you own. Existing comments keep their original author. After switching identities the new app posts its own comment and updates it on later pushes.
-
-1. [Register a private GitHub App](https://github.com/settings/apps/new?name=Compair%20CAD%20Review&description=Review%20CAD%20changes%20on%20pull%20requests.&url=https%3A%2F%2Fcompair3d.vercel.app%2F&public=false&webhook_active=false&pull_requests=write). Choose an available name. Leave webhooks off. Grant **Pull requests** read and write access. GitHub includes read-only metadata access.
-2. Upload a square logo in the app settings. Install the app on the target repository only.
-3. Under repository **Settings → Secrets and variables → Actions**, store the PEM private key as the secret `COMPAIR_APP_PRIVATE_KEY`. Save the app's Client ID as the variable `COMPAIR_APP_CLIENT_ID` after the key is in place. Never commit the key.
-4. Copy the **Authenticate the review app** step and the `app-slug` and `github-token` inputs from [the workflow of this repository](../.github/workflows/cad-report.yml). The official GitHub action creates a short-lived installation token scoped to the current repository and revokes it at job completion.
-5. Run a same-repository pull request review. The app slug determines the author. Remove the Client ID variable to return to the default author.
-
-Keep the app key out of fork jobs. Use a trusted, pinned Action and avoid running PR scripts with access to secrets. The default workflow uses the built-in token when the app is unconfigured.
+`time-limit` is in seconds and goes under `with:`. Under `env:` it does nothing. The default, 0, means no limit.
 
 ## Tune the comparison
 
-- Use workflow `paths` to decide when GitHub starts a job. Use the Action’s `paths` input to restrict which files it inspects. It accepts Git pathspecs, one per line or separated by spaces. A line with spaces is read both as one path and as several, so `CAD files/` also selects a folder named `CAD`. Write `?` for a space in an exclusion, as in `:!old?parts/*`. Files in other formats are skipped, and the job summary says how many. On `main`, SVG, Gerber and drill files are reviewed only when this input names them. A value that matches no file gives a warning.
+- **`paths`** selects the files that the Action reviews, as Git pathspecs, one per line or separated by spaces. The `paths` of the workflow decide when GitHub starts a job. Write `?` for a space in an exclusion, as in `:!old?parts/*`. SVG, Gerber and drill files are reviewed only when this input names them.
 
   ```yaml
           with:
@@ -154,9 +112,12 @@ Keep the app key out of fork jobs. Use a trusted, pinned Action and avoid runnin
               fixtures/*.step
   ```
 
-- A file that moved to another folder and was exported again is compared with the old one when it kept its name, although Git lists it as deleted and added. When several changed files have that name, their folders have to show which one became which. For files stored with Git LFS, an equal size also counts, except for STL. The comment shows both paths. A large move can need more than five minutes, so see [more time](#give-a-review-more-time). When there is no clear match, the files stay listed as deleted and added, and the job summary says why.
-- Set `unit` (`mm`, `cm`, `m` or `in`) for unitless files and `surface-threshold` (0.001 to 100) for sampled comparisons. The defaults are millimetres and 0.15 mm. Another value fails the step with a message. STL and OBJ files carry no unit, and robot meshes are often drawn in metres. Read as millimetres, an edit of 60 mm is then 0.06 mm and stays below the threshold. When the surfaces of two meshes differ by less than the threshold and nothing else was found, the report says so and gives the size of the model as read. Exact STEP checks ignore the sampled threshold.
-- Leave `fail-on` empty for advisory use. A value such as `geometry_modified,removed` fails the check for those change categories. A deleted CAD file counts as `removed` and an added one as `added`, except an exact copy of a file that did not change. A file that was moved and exported again, and could not be paired with the old one, is one deleted and one added file. A name that is not a category, or names without commas between them, fail the step with a message. The categories are `added`, `removed`, `geometry_modified`, `geometry_inconclusive`, `position_modified`, `hierarchy_changed`, `quantity_changed`, `property_changed`, `metadata_changed` and `unresolved_identity`. A difference in what was left out, such as a text in a drawing, or below the threshold is shown in the comment but matches no category. A successful run confirms the comparison completed. Engineering approval remains with the reviewer.
+- **`unit`** (`mm`, `cm`, `m` or `in`) is the unit of files without one. The default is `mm`. Robot meshes are often drawn in metres. Read as millimetres, an edit of 60 mm is then 0.06 mm and stays below the threshold.
+- **`surface-threshold`** (0.001 to 100) is for sampled comparisons, in millimetres. The default is 0.15. Exact STEP checks ignore it.
+- **`fail-on`** turns the check red for the changes that you name, separated by commas, such as `geometry_modified,removed`. It also turns red when something could not be compared, so that the rule could not be checked. The categories are `added`, `removed`, `geometry_modified`, `geometry_inconclusive`, `position_modified`, `hierarchy_changed`, `quantity_changed`, `property_changed`, `metadata_changed` and `unresolved_identity`. A deleted CAD file counts as `removed` and an added one as `added`, unless it is an exact copy of an unchanged file. What was left out, such as a text in a drawing, matches no category.
+- **Files that moved.** A file that moved to another folder and was exported again is compared with the old one when it kept its name and the match is clear. Otherwise the files are listed as deleted and added, and the job summary says why.
+
+A green check says that the review ran. It does not say that every file was compared, or that the change is right.
 
 ## Check prints against the STEP files
 
@@ -167,19 +128,16 @@ Many projects keep STL files for printing beside the STEP design. Set `stl-dir` 
           stl-dir: prints
 ```
 
-The summary lists candidate STL files for each changed or new STEP part. It sorts changed prints into matches, not proven, mirrored and not checked, and also lists unchanged prints to verify and prints whose size fits only the old revision.
+For each STEP file that the pull request modified or renamed, the job summary lists the STL files that may belong to a changed or new part: those within 2% of its volume and 3% of its surface area. A pull request that changes only STL files gets no such list.
 
-- **When it runs.** Only for STEP files that the pull request modified or renamed. A pull request that changes nothing but STL files gets no print check.
-- **Where it shows.** In the job summary. The comment only points to it.
-- A candidate is within 2% of a part’s volume and 3% of its surface area. A changed candidate is also sampled against the revised STEP surface. One that is clearly different is left out, and a mirror image is listed as not matching. An unchanged one is listed by size only, and a moved hole or a mirrored part can keep both measurements. Use STL files in millimetres. Open the STL and revised STEP together in Compare files to inspect the surfaces before printing.
+- **A changed STL** is also compared with the surface of the new part. A match means that no checked point was more than 0.15 mm away. Mirrored prints are named.
+- **An unchanged STL** is listed by size only. A moved hole or a mirrored part can keep both measurements, so open both files in Studio before printing.
 
-- **Time.** Prints are checked after every file was compared. A slow Git LFS store never stops a comparison.
-
-When the folder holds no STL file in the new revision, when STL files cannot be read, or when the time runs out, the report says so. When the check of a file did not finish, the comment also names the file and the reason. None of this fails the check.
+Use STL files in millimetres. Prints are checked after every file was compared. A print check that did not finish is reported and does not fail the check.
 
 ## The JSON report
 
-Each changed file has an entry under `files` with its `state`:
+The run keeps `compair-report.json` as an artifact for 14 days. At the top it has `schemaVersion`, `tool`, `baseCommit`, `headCommit` and `files`. `baseCommit` is the commit where the branch left its target. Each changed file has a `state`:
 
 | `state` | Meaning |
 | --- | --- |
@@ -187,57 +145,67 @@ Each changed file has an entry under `files` with its `state`:
 | `review_required` | The same, and a change matches `fail-on`. |
 | `added`, `deleted` | There is only one revision. |
 | `unsupported` | This kind of file cannot be read. `reason` says why. |
-| `comparison_failed` | The comparison failed, or needed too much time or memory. `reason` says which, and why it failed where that is known. |
+| `comparison_failed` | The comparison failed, or needed too much time or memory. `reason` says which. |
 | `not_finished` | The run was stopped before this file. |
 
-`reviewRequired` is `true` for an added or deleted file that `fail-on` matches. Its `state` stays `added` or `deleted`, and `basePath` or `headPath` is `null` for the revision that does not exist. Lists in a `report` are never `null`. `contents` is there for an added file that was read: `dimensionsMm`, the number of `parts` where the format has them, and `assumedUnit` when the file has no unit. `printCheck` is there when the check of the prints was not finished, and says why. `previewable` is `false` for a file above 100 MB, which the preview page does not open. `timeLimitSeconds` is there when the limit of the review was not enough. `fileStatus` is the letter from Git. `R` without a number is a pair that the Action found itself. `baseCommit` is the commit where the branch left its target.
+Other fields:
 
-## Replace a script of your own
+- `basePath` or `headPath` is `null` for a revision that does not exist.
+- `reviewRequired` is `true` for an added or deleted file that `fail-on` matches.
+- `contents`, for an added file that was read: `dimensionsMm`, `parts`, and `assumedUnit` when the file has no unit.
+- `printCheck` says why the check of the prints was not finished.
+- `previewable` is `false` for a file above 100 MB, which Studio does not open.
+- `timeLimitSeconds` is there when the time limit was not enough.
+- `fileStatus` is the letter from Git. `R` without a number is a pair that the Action found itself.
 
-These inputs take over what such a script usually does:
+## Usage count
 
-- `paths` selects the files.
-- `unit` sets the unit of files that carry none.
-- `fail-on` fails the check for the changes you name.
-- `stl-dir` lists the prints that changed and the STL files that disagree with their STEP file.
+A run sends the word `action` to [the usage counter](../site/README.md#comparisons) of Compair, and nothing about the repository, its files or its people. A run in a private repository does too. To turn this off, add this at the top level of the workflow:
 
-Both can run side by side. The Action writes only its own comment, job summary and JSON artifact. Remove the script once both agree on your files.
+```yaml
+env:
+  DO_NOT_TRACK: "1"
+```
 
-## What changes when you update
+## Custom author
 
-For workflows that pin `dbc9f4d` or an older commit. Existing inputs, their defaults, outputs and permissions are the same, apart from the `time-limit` input and the renamed artifact and JSON file listed below.
+By default GitHub posts as `github-actions[bot]`. To use another name and logo, install a GitHub App that you own.
 
-- **The repository is called `compair` now.** Write `Leo-Zh9/compair@` and the commit after `uses:`. GitHub does not forward the earlier name there, and the job fails with `repository not found`.
-- **The first comment.** List the path of the workflow itself under `on.pull_request.paths`, or the pull request that updates it gets no comment.
-- **Time.** A review has no time limit of its own, and a job that reaches `timeout-minutes` goes red. Set both as the supplied workflow has them ([more time](#give-a-review-more-time)).
-- **The check is green without `fail-on`,** also when a file could not be compared. The comment says so at the top. If you rely on a red check for that, set `fail-on`.
-- **`fail-on`.** Some edits that were listed as `position_modified` are now `geometry_modified`, and a file with a single part now lists its move. If you name only one of the two, check whether you want both. A renamed joint of a robot is `metadata_changed` now, and no longer `removed` and `added`. A deleted file matches `removed` and an added file matches `added`, where before neither could fail the check.
-- **Inputs are checked.** An unknown `fail-on` name, names without commas, and an unusable `unit` or `surface-threshold` fail the step. Before, the check stayed green.
-- **`paths` with several lines.** Every line counts now. Before, only the first one did. Remove the lines that you do not want.
-- **Scripts that read [the JSON](#the-json-report).** `baseCommit` is the commit where the branch left its target. The states `unsupported` and `not_finished` are new, and so are `reason`, `printCheck` and `timeLimitSeconds`. `changed-files` counts a moved file once and leaves out files that cannot be read. A newer commit had the state `not_compared`, which is `comparison_failed` now.
-- **Git LFS.** The address of the LFS server comes from the target branch. Merge a new address in `.lfsconfig` before the files that need it.
-- **glTF.** A file with an unknown extension is listed as **Not compared**. Export it without that extension.
+1. [Register a private GitHub App](https://github.com/settings/apps/new?name=Compair%20CAD%20Review&description=Review%20CAD%20changes%20on%20pull%20requests.&url=https%3A%2F%2Fcompair3d.vercel.app%2F&public=false&webhook_active=false&pull_requests=write). Choose an available name. Leave webhooks off. Grant **Pull requests** read and write access.
+2. Upload a square logo in the app settings. Install the app on the target repository only.
+3. In the repository, open **Settings → Secrets and variables → Actions**. Store the PEM private key as the secret `COMPAIR_APP_PRIVATE_KEY`. Then save the Client ID of the app as the variable `COMPAIR_APP_CLIENT_ID`. Never commit the key.
+4. Add this step before the Compair step:
 
-From `ee09b75`, existing inputs, outputs and categories are the same. These inputs and file names changed:
+   ```yaml
+         - name: Authenticate the review app
+           id: identity
+           if: >-
+             github.event.pull_request.head.repo.full_name == github.repository &&
+             github.actor != 'dependabot[bot]' &&
+             vars.COMPAIR_APP_CLIENT_ID != ''
+           uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+           with:
+             client-id: ${{ vars.COMPAIR_APP_CLIENT_ID }}
+             private-key: ${{ secrets.COMPAIR_APP_PRIVATE_KEY }}
+             permission-pull-requests: write
+   ```
 
-- **Usage count.** Every run sends one word to Compair's counter ([turn it off](#usage-count)).
-- **New `time-limit` input.** Set the review limit under `with:` ([example](#give-a-review-more-time)). Without one, a review has no limit, where it had 220 seconds.
-- **Progress.** The comment appears with the first finished file and is updated while the review runs.
-- **Artifact and JSON file names (breaking).** The uploaded artifact is now `compair-cad-review-...`, and the JSON file is `$RUNNER_TEMP/compair-report.json`. Callers that read `outputs.report-json` are unaffected.
+   And these two inputs to the Compair step:
 
-Some results are different:
+   ```yaml
+           with:
+             app-slug: ${{ steps.identity.outputs.app-slug }}
+             github-token: ${{ steps.identity.outputs.token || github.token }}
+   ```
 
-- **The table.** It has up to 12 rows. Files that need attention come first, then changed shapes, and names come last.
-- **Drawings.** An outline with several edits is one `property_changed`. A drawing that moved as a whole is said once and matches no category, so `fail-on: property_changed` no longer stops it.
-- **Robots.** A renamed joint is `metadata_changed`, and no longer `removed` and `added`.
-- **3MF and older drawings.** Slicer projects and drawings in an older code page were not compared before. Now their changes count for `fail-on` too.
-- **STEP files with rounded numbers.** A part that differs by no more than the rounding is `geometry_inconclusive`, and no longer `geometry_modified`.
+5. Run a review from a branch of the same repository. The app posts its own comment. Earlier comments keep their author.
+
+Keep the key out of jobs for forks, and do not run scripts of a pull request in a job that has it. Without the variable, the workflow uses the built-in token.
 
 ## Remove the review
 
-Delete `.github/workflows/cad-review.yml` from every branch that receives pull requests. GitHub runs the workflow from the merge of a pull request with its target branch.
+Delete `.github/workflows/cad-review.yml` from every branch that receives pull requests.
 
 - If you made the check required, first remove it from the branch protection rule or ruleset. Otherwise pull requests wait for a check that never starts.
 - Earlier comments stay until you delete them.
-- JSON reports expire 14 days after their run.
-- If you set up a [custom author](#custom-author), also uninstall and delete the GitHub App, and delete the secret and the variable that your workflow reads, such as `COMPAIR_APP_PRIVATE_KEY` and `COMPAIR_APP_CLIENT_ID`.
+- If you set up a [custom author](#custom-author), also uninstall and delete the GitHub App, and delete the secret `COMPAIR_APP_PRIVATE_KEY` and the variable `COMPAIR_APP_CLIENT_ID`.
