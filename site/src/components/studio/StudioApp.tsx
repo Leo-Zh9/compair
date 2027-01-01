@@ -27,7 +27,7 @@ import { batchMeshScope, CompletedBatchMeshes } from "./batchMeshes";
 import { canLackUnit, isModel, localComparison, localDefaults, needsCadPrecision, refitLocalBatch, replaceLocalFile, type InstalledLocalBatch, type LocalOptions, type LocalSlot } from "./localComparison";
 import { VENDOR } from "@/lib/paths";
 import { BEFORE, pairNames, versionLabel } from "./pairNames";
-import { forgetComparison, forgetComparisons, keepComparison, keptComparison, keptKeys, type Finished, type KeptComparison } from "@/lib/recentFiles";
+import { forgetComparison, forgetComparisons, forgetUnlisted, keepComparison, keptComparison, keptKeys, type Finished, type KeptComparison } from "@/lib/recentFiles";
 import { changeSpots, type Spot } from "@/lib/regions";
 import { sampleByName, short } from "@/lib/samples";
 import { indexParts } from "@/lib/visibility";
@@ -417,14 +417,16 @@ function cliCommandFor(
   }
   const sampleKey = source.name === "gantry-3way" ? "gantry-review" : source.name;
   const info = sampleByName(sampleKey);
-  const oldPath = info?.base.path || "old.step";
-  const newPath = info?.head.path || "new.step";
+  const packed = /\.7z\//.test(info?.base.path ?? "");
+  const oldPath = (!packed && info?.base.path) || "old.step";
+  const newPath = (!packed && info?.head.path) || "new.step";
   if (oldPath === newPath) {
     return `compair git -time-limit 90s -format json ${short(info.base.commit)} ${short(info.head.commit)} "${oldPath}"`;
   }
   return `compair diff -time-limit 90s -format json "${oldPath}" "${newPath}"`;
 }
 
+const listedKeys = () => readRecentReviews().map(({ key }) => key);
 const shortCount = (n: number) => n < 1000 ? n : (Math.floor(n / 100) / 10) + "k";
 
 function precisionMm(v: number | undefined): string {
@@ -637,6 +639,7 @@ export function StudioApp() {
     recentRef.current = entries;
     setRecent(entries);
     setRecentKey(review.key);
+    void forgetUnlisted(listedKeys).catch(() => {});
   }, []);
 
   // Install source, comparison and restored decisions together, only for the
@@ -1037,6 +1040,7 @@ export function StudioApp() {
         setEarlierLink(earlierLink);
         setVariants(variants);
         setStartCamera(null);
+        setOrientation(orientation);
         setSource(source);
         setSampleId(sampleId);
         setActiveVariantId(activeVariantId);
@@ -1212,7 +1216,8 @@ export function StudioApp() {
     void keptKeys().catch((): string[] => []).then(keys => {
       recentRef.current = pruneRecentReviews(review => review.kind === "pr" || keys.includes(review.key) || comparedRef.current.has(review.key));
       setRecent(recentRef.current);
-    });
+      return forgetUnlisted(listedKeys);
+    }).catch(() => {});
     const params = new URLSearchParams(window.location.search);
     const fragment = window.location.hash;
     const urlSample = params.get("sample");
@@ -1478,7 +1483,7 @@ export function StudioApp() {
         const files: KeptComparison = { key: review.key, base: baseFile, baseUnit, heads: pairs.map(({ file, settings }) => ({ file, unit: settings.head })), options };
         comparedRef.current.set(review.key, files);
         rememberReview(review);
-        const keep = (entry: KeptComparison) => keepComparison(entry, readRecentReviews().map(({ key }) => key));
+        const keep = (entry: KeptComparison) => keepComparison(entry, listedKeys);
         // Without room for the result the files are kept, and are compared again.
         if (!finished) void keep({ ...files, finished: { reader: VENDOR, results, scopes, digests, earlierKeys } }).catch(() => keep(files)).catch(() => {});
         seen("/studio/own-files");

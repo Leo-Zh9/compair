@@ -62,19 +62,20 @@ const weigh = ({ base, heads, finished }: KeptComparison) => {
   return bytes;
 };
 
-/** Keeps a comparison. The oldest ones make room for it, and those that the list no longer names go. */
-export async function keepComparison(kept: KeptComparison, listed: readonly string[]) {
+/** Keeps a comparison while the list names it. The oldest ones make room for it, and those that the list no longer names go. */
+export async function keepComparison(kept: KeptComparison, list: () => readonly string[]) {
   let entry = kept;
   if (weigh(entry) > MOST / 2) entry = { ...kept, finished: undefined };
   const bytes = weigh(entry);
   await stores("readwrite", async (files, sizes) => {
     const others = ((await settled(sizes.getAll())) as Size[]).filter(({ key }) => key !== kept.key).sort((a, b) => b.at - a.at);
+    const listed = list(); // it can have changed since, also in another tab
     let room = MOST - bytes;
     for (const { key, bytes } of others) if (!listed.includes(key) || (room -= bytes) < 0) {
       files.delete(key);
       sizes.delete(key);
     }
-    if (bytes > MOST) return;
+    if (bytes > MOST || !listed.includes(kept.key)) return;
     files.put(entry);
     sizes.put({ key: kept.key, at: Date.now(), bytes } satisfies Size);
   });
@@ -82,5 +83,12 @@ export async function keepComparison(kept: KeptComparison, listed: readonly stri
 
 export const keptKeys = () => stores("readonly", async (_, sizes) => (await settled(sizes.getAllKeys())) as string[]);
 export const keptComparison = (key: string) => stores("readonly", async (files) => (await settled(files.get(key))) as KeptComparison | undefined);
+/** Removes the files of comparisons that the list no longer names. */
+export const forgetUnlisted = (list: () => readonly string[]) => stores("readwrite", async (files, sizes) => {
+  for (const key of (await settled(sizes.getAllKeys())) as string[]) if (!list().includes(key)) {
+    files.delete(key);
+    sizes.delete(key);
+  }
+});
 export const forgetComparison = (key: string) => stores("readwrite", async (files, sizes) => { files.delete(key); sizes.delete(key); });
 export const forgetComparisons = () => stores("readwrite", async (files, sizes) => { files.clear(); sizes.clear(); });

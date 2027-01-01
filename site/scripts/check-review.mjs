@@ -3729,6 +3729,20 @@ async function studioLocalHistory() {
     assert.equal(await list.innerText(), edited);
     assert.equal(await row.getAttribute("aria-pressed"), "true");
     assert.equal(await wipe.getAttribute("aria-pressed"), "false");
+
+    // The sample stands another way up. That must not turn the visitor's own model.
+    const stands = () => p.evaluate(() => JSON.parse(localStorage.getItem("compair:views:v1") ?? "[]").find(([key]) => !key.includes("sample"))?.[1].orientation);
+    await p.keyboard.press("y");
+    await p.waitForTimeout(1200);
+    const turned = await stands();
+    assert.ok(turned);
+    await p.goForward();
+    await opened(p).getByText("Satellite Board", { exact: true }).waitFor();
+    await p.waitForTimeout(1200);
+    await p.goBack();
+    await flag.waitFor();
+    await p.waitForTimeout(1200);
+    assert.equal(await stands(), turned);
     console.log("Local review restores selection/layout edits during sample loading and later Back/Forward selection/layout/decision edits");
   } finally { await browser.close(); }
 }
@@ -4122,6 +4136,23 @@ async function studioRecent() {
       await press(openMenu(p).getByRole("menuitem", { name: "Remove one.obj from recent" }));
       assert.deepEqual(await kept(), []);
       await openMenu(p).getByText("Your comparisons will show here.").waitFor();
+
+      // Files do not outlast their entry, also when it left the list in another way.
+      const stored = count => p.waitForFunction(count => new Promise(done => {
+        const open = indexedDB.open("compair-recent-files", 1);
+        open.onsuccess = () => {
+          const all = open.result.transaction("files").objectStore("files").count();
+          all.onsuccess = () => { open.result.close(); done(all.result === count); };
+        };
+      }), count, { polling: 200 });
+      await stored(0);
+      await p.keyboard.press("Escape");
+      await p.unroute("**/parse-worker.js");
+      await compareFiles(p, [mesh("four.obj", 20), mesh("four-new.obj", 24)]);
+      await stored(1);
+      await p.evaluate(() => localStorage.removeItem("compair:recent-reviews:v1"));
+      await p.goto(root + "studio/?sample=voron-tap-r6-r8");
+      await stored(0);
       await p.close();
     }
     console.log("recent comparisons fold, open again and can be removed one by one");
