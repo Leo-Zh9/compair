@@ -2686,6 +2686,9 @@ test("URDF defaults and the order of shapes are not changes", async () => {
     [["hand", "collision 3 geometry sphere radius (m)", undefined, "2"]]);
   assert.deepEqual(await run(hand(shape(box), shape(ball)), hand(shape(ball))),
     [["hand", "collision geometry box size (m)", "1 2 3", undefined]]);
+  // ROS reads capsules, and only one half of the inertia.
+  const pill = (length, more = "") => hand(`<inertial><mass value="1"/><inertia ixx="1"${more}/></inertial>` + shape(`<capsule radius="1" length="${length}"/>`));
+  assert.deepEqual(await run(pill(2), pill(3, ' iyx="0.0"')), [["hand", "collision geometry capsule length (m)", "2", "3"]]);
   const many = Array.from({ length: 5000 }, (_, i) => shape('<mesh filename="a.stl"/>', i + 1));
   assert.deepEqual(await run(hand(...many), hand(...many.toReversed())), []);
 });

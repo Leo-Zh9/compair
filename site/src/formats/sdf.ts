@@ -1,4 +1,4 @@
-import { CapsuleGeometry, ConeGeometry, Matrix4, Quaternion, SphereGeometry, Vector3 } from "three";
+import { ConeGeometry, Matrix4, Quaternion, SphereGeometry, Vector3 } from "three";
 import { maxParts } from "./limits.ts";
 import { numbers, fromGeometry } from "./parts.ts";
 import { Unsupported } from "./unsupported.ts";
@@ -34,7 +34,6 @@ const shapes: Record<string, [name: string, count: number, otherwise?: string][]
 };
 export const drawn: typeof solids = {
   ...solids,
-  capsule: (r, length) => new CapsuleGeometry(r, length, 8, 24).rotateX(Math.PI / 2),
   cone: (r, length) => new ConeGeometry(r, length, 24).rotateX(Math.PI / 2),
   ellipsoid: (x, y, z) => new SphereGeometry(1, 20, 14).scale(x, y, z),
 };
