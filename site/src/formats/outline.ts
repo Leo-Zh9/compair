@@ -16,7 +16,7 @@ export const trace = (arc: Arc) => {
 };
 
 // A bulge is the tangent of a quarter of the angle that the arc covers, above 0 when it runs counterclockwise.
-function arcFrom([x, y]: Point, [u, v]: Point, bulge: number): Arc | undefined {
+export function arcFrom([x, y]: Point, [u, v]: Point, bulge: number): Arc | undefined {
   const chord = Math.hypot(u - x, v - y);
   if ((Math.abs(bulge) * chord) / 2 < 1e-6) return undefined; // straight
   const across = (1 - bulge * bulge) / (4 * bulge);

@@ -1,12 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { browserFormats, extensions, formatLabel } from "../src/formats/registry.ts";
+import { betaLine, browserFormats, extensions, formatLabel } from "../src/formats/registry.ts";
 import { defaults, kind } from "../src/formats/settings.ts";
 import { pairError } from "../src/lib/filePair.ts";
 
 const models = ["step", "stp", "iges", "igs", "brep", "stl", "obj", "3mf", "glb", "gltf", "dae"];
 const robots = ["urdf", "xacro"];
-const drawings = ["dxf"];
+const drawings = ["dxf", "svg", "lbrn2", "lbrn"];
 const all = [...models, ...robots, ...drawings];
 const input = (extension, size = 100) => ({ name: "model." + extension, size });
 
@@ -18,6 +18,8 @@ test("format registry names all accepted suffixes once, preserving picker order"
     assert.doesNotThrow(() => kind("model." + extension.toUpperCase()));
   }
   assert.equal(new Set(extensions).size, all.length);
+  assert.match(labels, /SVG \(\.svg\) LightBurn Beta \(/);
+  assert.equal(betaLine, "Beta, still being tested: LightBurn.");
 });
 
 test("the workbench's model family and two-file pairing agree with the registry", () => {

@@ -2034,6 +2034,7 @@ const groups = [
     earlierSaves,
     checkResponsive,
     checkCompactSplit,
+    async () => (await import("./check-cut-files.mjs")).checkCutFiles(),
     () => import("./check-local-review-vault.mjs"),
     () => import("./check-portable-review.mjs"),
     checkReviewEntry,

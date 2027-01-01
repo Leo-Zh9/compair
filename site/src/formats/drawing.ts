@@ -62,7 +62,7 @@ const lengths = new Map([[1, 25.4], [2, 304.8], [4, 1], [5, 10], [6, 1000], [9, 
 const tooFar = new Map([[3, "miles"], [7, "kilometers"], [8, "microinches"], [11, "angstroms"], [12, "nanometers"]]);
 const round = (n: number, step: number) => (Math.abs(n) < 1e9 ? Math.round(n / step + 0.13) * step : n).toPrecision(12);
 const maxCorners = 10_000; // of one polyline
-const maxPoints = 325_000; // as many as 5,000 circles take
+export const maxPoints = 325_000; // as many as 5,000 circles take
 const longest = 500; // characters of a number or a name. The format allows 255.
 const decimalComma = /^[+-]?(?:\d+(?:\.\d{3})*,\d+|,\d+)(?:[eE][+-]?\d+)?$/;
 function readNumber(value: string | undefined) {

@@ -12,6 +12,10 @@ import { drawing, refuseBinary } from "./drawing.ts";
 import { matchDrawings } from "./placements.ts";
 import { tolerance } from "./entities.ts";
 import { resolveOcctParams, type PrecisionTier } from "../approx/flatten.ts";
+import { lightburnReader } from "./lightburn.ts";
+import { cutFileRemarks, plain, sameJoins } from "./mixed.ts";
+import { formatForExtension } from "./registry.ts";
+import { svgReader } from "./svg.ts";
 import { approximateDiff, type Parsed, type ParsedPart, type SecondLook } from "../approx/diff.ts";
 import { adaptivePrecision, counted, MB } from "./budget.ts";
 import { defaults, ext, finest, kind, scaleBracket, validate, type Settings } from "./settings.ts";
@@ -89,6 +93,7 @@ export const boundsOf = (parts: ParsedPart[]) => {
 };
 const across = (parts: ParsedPart[]) => boundsOf(parts).getSize(new Vector3()).length();
 
+const same = <T>(value: T) => value;
 const isShape = (c: Change) => !["metadata_changed", "hierarchy_changed", "quantity_changed"].includes(c.category);
 
 // What the threshold hides in the parts that are not listed: a file without a unit may be drawn in
@@ -225,17 +230,29 @@ async function compareOnce(
       return result;
     });
     const layers = new Map<string, string>(); // the old file is read first, so its spelling is shown
+    const [before, after] = [base, head].map((file) => formatForExtension(ext(file.name))!.name), mixed = before !== after;
+    let page: number | undefined; // two SVGs count from the page of the old one
     return run(
       (bytes, side) => {
+        const type = side === "base" ? before : after;
+        if (type !== "ASCII DXF") {
+          const read = (type === "SVG" ? svgReader : lightburnReader)(xmlText(bytes)), counted = page;
+          const again = (sheet?: Sheet, placeless?: boolean) => (mixed ? plain : same)(read(sheet, placeless, counted));
+          const drawing = again();
+          page = drawing.page;
+          return { drawing, text: "", again };
+        }
         refuseBinary(bytes);
         const text = drawingText(bytes);
-        const again = (sheet?: Sheet, placeless?: boolean, fewer?: Fewer) => drawing(text, settings[side], sheet, placeless, fewer, layers);
+        const again = (sheet?: Sheet, placeless?: boolean, fewer?: Fewer) =>
+          (mixed ? plain : same)(drawing(text, settings[side], sheet, placeless, fewer, layers));
         return { drawing: again(), text, again };
       },
       (old, now) => {
-        const rounded = sameDecimals(old, now), { a, b, found } = rounded ? { ...rounded, found: undefined } : laidOut(old, now);
+        const rounded = sameDecimals(old, now), laid = rounded ? { ...rounded, found: undefined } : laidOut(old, now), { found } = laid;
+        const [a, b] = mixed ? sameJoins(laid.a, laid.b) : [laid.a, laid.b];
         const result = records(rounded ? old.drawing : a, matchDrawings(a, b)),
-          left = comparePieces(a.left, b.left, !found?.turn && !found?.mirrored);
+          left = mixed ? undefined : comparePieces(a.left, b.left, !found?.turn && !found?.mirrored);
         result.report.threshold_mm = tolerance;
         if (found) tellSheet(result, found);
         if (rounded) {
@@ -244,8 +261,12 @@ async function compareOnce(
           remark(result.report, { kind: "fewer_decimals", text, differs: true });
         }
         if (left) remark(result.report, left);
-        const skipped = notCompared(old.drawing.skipped, now.drawing.skipped);
+        // Two file types write the same text in their own way, so then it is only counted.
+        const [was, is] = [old, now].map(({ drawing: { skipped, left } }) =>
+          (mixed ? new Map([...skipped, ...[...left].map(([noun, list]) => [noun, list.length] as const)]) : skipped));
+        const skipped = notCompared(was, is);
         if (skipped) remark(result.report, skipped);
+        for (const said of cutFileRemarks(old.drawing, now.drawing, mixed)) remark(result.report, said);
         result.scene.flat = true;
         return result;
       },
