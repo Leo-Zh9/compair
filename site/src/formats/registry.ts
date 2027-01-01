@@ -15,6 +15,7 @@ export const browserFormats: readonly BrowserFormat[] = [
   { name: "STEP", extensions: ["step", "stp"], family: "model", group: "cad" },
   { name: "IGES", extensions: ["iges", "igs"], family: "model", group: "cad" },
   { name: "Open CASCADE BREP", extensions: ["brep"], family: "model", group: "cad", unitless: true },
+  { name: "FreeCAD", extensions: ["fcstd"], family: "model", group: "cad" },
   { name: "STL", extensions: ["stl"], family: "model", group: "mesh", unitless: true },
   { name: "Wavefront OBJ", extensions: ["obj"], family: "model", group: "mesh", unitless: true },
   { name: "PLY", extensions: ["ply"], family: "model", group: "mesh", unitless: true },

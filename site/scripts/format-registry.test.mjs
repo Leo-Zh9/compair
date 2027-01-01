@@ -4,7 +4,7 @@ import { betaLine, browserFormats, extensions, formatLabel } from "../src/format
 import { defaults, kind } from "../src/formats/settings.ts";
 import { pairError } from "../src/lib/filePair.ts";
 
-const models = ["step", "stp", "iges", "igs", "brep", "stl", "obj", "ply", "3mf", "glb", "gltf", "dae"];
+const models = ["step", "stp", "iges", "igs", "brep", "fcstd", "stl", "obj", "ply", "3mf", "glb", "gltf", "dae"];
 const robots = ["urdf", "xacro"];
 const drawings = ["dxf", "svg", "lbrn2", "lbrn"];
 const all = [...models, ...robots, ...drawings];

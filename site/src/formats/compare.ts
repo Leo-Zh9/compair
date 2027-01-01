@@ -23,7 +23,7 @@ import { defaults, ext, finest, kind, scaleBracket, validate, type Settings } fr
 import { changedNumbers } from "./partNumbers.ts";
 import { sameSplit } from "./sameSplit.ts";
 import { nativeSphere, sameNativeSphere } from "./nativeSphere.ts";
-import { model, zUpDae, type Input, type Reader } from "./model.ts";
+import { besideFreecad, model, zUpDae, type Input, type Reader } from "./model.ts";
 import { compareLooks } from "./look.ts";
 import { join } from "./parts.ts";
 import { flatGapDetails, remeshed, SLACK } from "./remeshed.ts";
@@ -39,6 +39,7 @@ import { nameCounter } from "./unfold.ts";
 import { Damaged, unreadable, Unsupported } from "./unsupported.ts";
 import type { Change } from "../types.ts";
 
+const sameBytes = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((byte, i) => byte === b[i]);
 const reads = (name: string) => ext(name).replace("stp", "step").replace("igs", "iges");
 const printed = /\.(stl|3mf|obj|ply)$/i,
   single = /\.(stl|ply)$/i; // one mesh for the whole model
@@ -274,7 +275,7 @@ async function compareOnce(
     );
   }
   const reading = (side: string, file: Input) =>
-    progress(`Reading the ${side} revision…` + (file.bytes.length > 8e6 && /\.(ste?p|ige?s|brep)$/i.test(file.name) ? " A file of this size can take some minutes." : ""));
+    progress(`Reading the ${side} revision…` + (file.bytes.length > 8e6 && /\.(ste?p|ige?s|brep|fcstd)$/i.test(file.name) ? " A file of this size can take some minutes." : ""));
   // Two readers at the same time can run out of memory where one does not. What they could not read is read here
   // when they are done.
   const beside = async (read: () => Promise<Parsed>) => {
@@ -302,8 +303,9 @@ async function compareOnce(
     // A Z-up DAE beside a file that is Z-up as written keeps its own coordinates. Beside any other it stands
     // upright, as such files do.
     const asWritten = (file: Input, other: Input) => ext(file.name) === "dae" &&
-      (ext(other.name) === "dae" ? zUpDae(other.bytes) : /^(stl|3mf|ste?p|ige?s|brep)$/.test(ext(other.name)));
-    const readOld = () => model(base, settings.base, reader, precision.params, asWritten(base, head));
+      (ext(other.name) === "dae" ? zUpDae(other.bytes) : /^(stl|3mf|ste?p|ige?s|brep|fcstd)$/.test(ext(other.name)));
+    const both = besideFreecad(base, head);
+    const readOld = () => model(base, settings.base, reader, precision.params, asWritten(base, head), both?.[0]);
     const old = second && (await beside(readOld)), spent = performance.now() - start;
     if (second) reading("new", head);
     const now = second && (await beside(() => second(spent)));
@@ -311,7 +313,7 @@ async function compareOnce(
     check(a, base.name);
     a.parts.forEach(dropUnused);
     if (!second) reading("new", head);
-    b = now ?? (await readable(head, () => model(head, settings.head, reader, precision.params, asWritten(head, base))));
+    b = now ?? (await readable(head, () => model(head, settings.head, reader, precision.params, asWritten(head, base), both?.[1])));
     check(b, head.name);
     b.parts.forEach(dropUnused);
   }
@@ -349,7 +351,7 @@ async function compareOnce(
   const points = Math.max(2000, Math.min(20000, Math.floor(500000 / pairs))), explained = new Set<Coordinates>();
   // The triangles of STEP, IGES and BREP files are made here. They follow flat faces exactly. At a curve, most
   // of all a free-form one, they can be off by any small amount, so they leave a doubt there.
-  const ours = [base, head].filter((f) => /\.(ste?p|ige?s|brep)$/i.test(f.name)).length, exact = ours > 0;
+  const ours = [base, head].filter((f) => /\.(ste?p|ige?s|brep|fcstd)$/i.test(f.name)).length, exact = ours > 0;
   const defA = (a as { linearDeflection?: number }).linearDeflection;
   const defB = (b as { linearDeflection?: number }).linearDeflection;
   const bothCadKnown = ours === 2 && defA !== undefined && defB !== undefined;
@@ -544,7 +546,7 @@ async function compareOnce(
   if (looks) remark(result.report, looks);
   // Where colors are not read, nobody may think that they are the same.
   const colored = !alike && [a, b].every(({ parts }) => parts.some((p) => p.painted?.some(({ color }) => color)));
-  const unread = a.unread ?? b.unread, equal = unread && unread.text !== null && a.unread?.text === b.unread?.text;
+  const unread = a.unread ?? b.unread, equal = unread && (sameBytes(base.bytes, head.bytes) || (unread.text !== null && a.unread?.text === b.unread?.text));
   if (!result.report.changes.length && !result.report.remarks?.some((r) => r.differs) && (colored || (unread && !equal)))
     remark(result.report, { kind: "left_out", text: (unread?.what ?? "Colors") + " were not compared.", differs: false });
   if (unchanged) result.report.same_triangles = true;
