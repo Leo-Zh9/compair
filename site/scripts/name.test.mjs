@@ -61,7 +61,7 @@ const kept = {
   // The settings of the repository, until they have the present name.
   ".github/workflows/cad-report.yml": ["DATUM_APP_CLIENT_ID", "DATUM_APP_PRIVATE_KEY"],
   // The engineering term, in the names of STEP entities.
-  "site/src/formats/damagedStep.ts": ["|DATUM|"],
+  "site/src/formats/step/damagedStep.ts": ["|DATUM|"],
   "workers/geometry/compair_geom/damaged.py": ["|DATUM|"],
 };
 

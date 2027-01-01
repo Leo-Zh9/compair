@@ -10,29 +10,28 @@ import { DOMParser, Node } from "linkedom/worker";
 import { flatten, OCCT_PARAMS, type OcctNode, type TessellationParams } from "../approx/flatten.ts";
 import { compact } from "../approx/precision.ts";
 import type { Parsed } from "../approx/diff.ts";
-import { asciiStl } from "./asciiStl.ts";
+import { asciiStl } from "./stl/asciiStl.ts";
 import { fromScene, part } from "./parts.ts";
 import { addPiece, type Unmeasured } from "./helpers.ts";
-import { freecad, freecadShown } from "./freecad.ts";
+import { freecad, freecadShown } from "./freecad/freecad.ts";
 import { repairFaces } from "./faces.ts";
 import { linear, materials } from "./colors.ts";
 import { checkBuffers, checkDae, checkGlb, checkObj, checkText, damaged, hole } from "./damaged.ts";
-import { damagedStep } from "./damagedStep.ts";
-import { verifyStepSphericalTrim } from "./stepSphericalTrim.ts";
+import { damagedStep } from "./step/damagedStep.ts";
+import { verifyStepSphericalTrim } from "./step/stepSphericalTrim.ts";
 import { looks } from "./look.ts";
 import { noMesh, noShape } from "./noShape.ts";
-import { ply } from "./ply.ts";
-import { sortLooseFaces } from "./looseFaces.ts";
+import { modelReaders } from "./entries.ts";
+import { sortLooseFaces } from "./iges/looseFaces.ts";
 import { begun, incomplete, otherForm } from "./incomplete.ts";
 import { shapeIds } from "./shapes.ts";
-import { nameSolids } from "./solidNames.ts";
-import { threeMF } from "./threeMF.ts";
-import type { Convert } from "./dwg.ts";
-import { rhino } from "./rhino.ts";
-import { ifc } from "./ifc.ts";
+import { nameSolids } from "./step/solidNames.ts";
+import type { Convert } from "./dwg/dwg.ts";
+import { rhino } from "./rhino/rhino.ts";
+import { ifc } from "./ifc/ifc.ts";
 import { ext, units, type Unit } from "./settings.ts";
 import { join, joinFaces, type CadMesh } from "./shells.ts";
-import { onlySolids, partsElsewhere } from "./stepShapes.ts";
+import { onlySolids, partsElsewhere } from "./step/stepShapes.ts";
 import { torn, undrawnFaces } from "./undrawn.ts";
 import { meshText } from "./text.ts";
 import { checkGltf, checkGroups, checkSparse, positionTargets } from "./unfold.ts";
@@ -301,9 +300,8 @@ export async function model(
   // Buffer.slice() (Node) can return a view into a larger allocation. Copy
   // exactly the supplied bytes for browser loaders, regardless of subtype.
   const raw = () => Uint8Array.from(bytes).buffer;
+  if (modelReaders[type]) return modelReaders[type](bytes, scale);
   switch (type) {
-    case "3mf":
-      return threeMF(bytes);
     case "fcstd":
       return readFreecad({ name, bytes }, reader, occtParams, beside);
     case "3dm":
@@ -328,8 +326,6 @@ export async function model(
       if (!parts.length) say(noShape(type, bytes, text));
       return { parts, warning, besides, unmeasured: objWires(text, scale), unread: used === undefined ? undefined : { what: "Colors and materials", text: used } };
     }
-    case "ply":
-      return ply(bytes, scale);
     case "stl": {
       if (bytes.length < 15) throw new Error("This is not an STL file, or it is cut off. Download or export it again.");
       const count = bytes.length >= 84 ? new DataView(bytes.buffer, bytes.byteOffset).getUint32(80, true) : 0;

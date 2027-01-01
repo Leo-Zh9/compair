@@ -2,10 +2,10 @@
 // other pins are joined.
 import type { EntityChange } from "../types.ts";
 import type { Point } from "./entities.ts";
-import type { Item } from "./kicad.ts";
+import type { Item } from "./kicad/kicad.ts";
 import { apart, collect, grouped, leftPieces, listed, nearPoint, nouns, pairKeys, pairPlaces, quoted, sameShape, show, tally, turnBetween, type Edit } from "./kicadChanges.ts";
 import { count } from "./remarks.ts";
-import type { Pin, Placed, Schematic } from "./schematic.ts";
+import type { Pin, Placed, Schematic } from "./kicad/schematic.ts";
 import { netsOf, type Net } from "./schematicNets.ts";
 
 type Pair<T> = [T, T];

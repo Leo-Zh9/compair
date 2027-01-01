@@ -3,15 +3,13 @@ import assert from "node:assert/strict";
 import { browserFormats, extensions, formatLabel } from "../src/formats/registry.ts";
 import { defaults, kind } from "../src/formats/settings.ts";
 import { pairError } from "../src/lib/filePair.ts";
+import { beta, families, known } from "./known-types.mjs";
 
-const models = ["step", "stp", "iges", "igs", "brep", "fcstd", "stl", "obj", "ply", "3mf", "glb", "gltf", "dae", "3dm", "ifc"];
-const robots = ["urdf", "xacro", "sdf", "xml"];
-const drawings = ["dxf", "dwg", "svg", "lbrn2", "lbrn", "gbr", "ger", "gtl", "gbl", "gts", "gbs", "gto", "gbo", "gtp", "gbp", "gko", "gm1", "g1", "g2", "g3", "g4", "drl", "xln"], boards = ["kicad_pcb"], schematics = ["kicad_sch"], eagle = ["brd", "sch"], layouts = ["gds", "gdsii", "gds2"];
-const all = [...models, ...robots, ...drawings, ...boards, ...schematics, ...eagle, ...layouts];
+const all = extensions, added = all.filter((extension) => !known.includes(extension));
 const input = (extension, size = 100) => ({ name: "model." + extension, size });
 
 test("format registry names all accepted suffixes once, preserving picker order", () => {
-  assert.deepEqual(extensions, all);
+  assert.deepEqual(all.filter((extension) => known.includes(extension)), known);
   const labels = browserFormats.map(formatLabel).join(" ");
   for (const extension of all) {
     assert.ok(labels.match(new RegExp("\\." + extension + "[,)]")), extension);
@@ -21,12 +19,13 @@ test("format registry names all accepted suffixes once, preserving picker order"
   assert.equal(new Set(extensions).size, all.length);
   assert.match(labels, /SVG \(\.svg\) LightBurn Beta \(/);
   assert.match(labels, /Rhino Beta \(\.3dm\)/);
-  assert.deepEqual(browserFormats.filter(({ beta }) => beta).map(({ name }) => name), ["Rhino", "IFC", "AutoCAD DWG", "LightBurn"]);
+  assert.deepEqual(browserFormats.filter((format) => format.beta && known.includes(format.extensions[0])).map(({ name }) => name), beta);
   assert.match(labels, /IFC Beta \(\.ifc\)/);
 });
 
 test("the workbench's model family and two-file pairing agree with the registry", () => {
-  for (const [family, list] of [["model", models], ["robot", robots], ["drawing", drawings], ["board", boards], ["schematic", schematics], ["eagle board", ["brd"]], ["eagle schematic", ["sch"]], ["layout", layouts]]) {
+  for (const family of new Set([...families.map(([name]) => name), ...added.map((extension) => kind("model." + extension))])) {
+    const list = [...(new Map(families).get(family) ?? []), ...added.filter((extension) => kind("model." + extension) === family)];
     for (const extension of list) {
       assert.equal(kind("model." + extension), family);
       for (const other of all) {

@@ -5,7 +5,7 @@ import { strToU8 } from "fflate";
 import occt from "occt-import-js";
 import { compare } from "../src/formats/compare.ts";
 import { model } from "../src/formats/model.ts";
-import { exactFaces, fits, Nodes, solidsOf, Step } from "../src/formats/solids.ts";
+import { exactFaces, fits, Nodes, solidsOf, Step } from "../src/formats/step/solids.ts";
 
 const fixture = (path) => readFileSync(new URL(`../../fixtures/controlled/${path}.step`, import.meta.url), "utf8");
 const step = (text) => ({ name: "frame.step", bytes: strToU8(text) });

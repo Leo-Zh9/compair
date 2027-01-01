@@ -1,0 +1,24 @@
+// The description of every file type. The pages use it, so it must not load a reader.
+export * as step from "./step/format.ts";
+export * as iges from "./iges/format.ts";
+export * as brep from "./brep/format.ts";
+export * as freecad from "./freecad/format.ts";
+export * as stl from "./stl/format.ts";
+export * as obj from "./obj/format.ts";
+export * as ply from "./ply/format.ts";
+export * as threeMF from "./3mf/format.ts";
+export * as gltf from "./gltf/format.ts";
+export * as dae from "./dae/format.ts";
+export * as rhino from "./rhino/format.ts";
+export * as ifc from "./ifc/format.ts";
+export * as urdf from "./urdf/format.ts";
+export * as sdf from "./sdf/format.ts";
+export * as mjcf from "./mjcf/format.ts";
+export * as dxf from "./dxf/format.ts";
+export * as dwg from "./dwg/format.ts";
+export * as svg from "./svg/format.ts";
+export * as lightburn from "./lightburn/format.ts";
+export * as gerber from "./gerber/format.ts";
+export * as kicad from "./kicad/format.ts";
+export * as eagle from "./eagle/format.ts";
+export * as gds from "./gds/format.ts";
