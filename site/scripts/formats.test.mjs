@@ -2565,6 +2565,26 @@ test("a DAE with surfaces the loader skips is refused by name", async () => {
   assert.deepEqual([...parts[0].positions], [0, 0, 0, 4, 0, 0, 4, 3, 0, 0, 0, 0, 4, 3, 0, 0, 3, 0]);
 });
 
+test("a DAE part keeps its name next to loose lines", async () => {
+  const dae = (name, lines, frame = "frame") => file("box.dae", `<COLLADA version="1.4.1"><asset><unit meter="0.001"/></asset><library_geometries><geometry id="g"><mesh>
+    <source id="p"><float_array id="a" count="12">0 0 0 9 0 0 0 9 0 9 9 0</float_array><technique_common><accessor source="#a" count="4" stride="3"/></technique_common></source>
+    <vertices id="v"><input semantic="POSITION" source="#p"/></vertices><triangles count="1"><input semantic="VERTEX" source="#v" offset="0"/><p>0 1 2</p></triangles>${lines}</mesh></geometry></library_geometries>
+    <library_visual_scenes><visual_scene id="s" name="Scene"><node id="f" name="${frame}"><node id="n" name="${name}"><instance_geometry url="#g"/></node></node></visual_scene></library_visual_scenes><scene><instance_visual_scene url="#s"/></scene></COLLADA>`);
+  const loose = '<lines count="1"><input semantic="VERTEX" source="#v" offset="0"/><p>1 3</p></lines>';
+  const { parts } = await model(dae("cover", loose), "mm", noCad);
+  assert.deepEqual(parts.map(({ name, node, path, unnamed }) => [name, node, path, unnamed]), [["cover", "cover", ["frame", "cover"], undefined]]);
+  for (const lines of [loose, ""]) {
+    const { changes } = (await compare(dae("cover", loose), dae("lid", lines), noCad)).report;
+    assert.deepEqual(changes.map((c) => [c.category, c.field, c.before, c.after]), [["metadata_changed", "name", "cover", "lid"]]);
+  }
+  // A node without a name does not take the one of its assembly.
+  assert.deepEqual((await compare(dae("", loose), dae("", loose, "chassis"), noCad)).report.changes, []);
+  // A copy of a node from the library has a name of its own.
+  const copy = (name) => file("box.dae", new TextDecoder().decode(dae("wheel", loose).bytes)
+    .replace(/<library_visual_scenes>.*?(<node id="n".*?<\/node>).*?<\/visual_scene>/s, `<library_nodes>$1</library_nodes><library_visual_scenes><visual_scene id="s"><node name="${name}"><instance_node url="#n"/></node></visual_scene>`));
+  assert.deepEqual((await compare(copy("left"), copy("front"), noCad)).report.changes.map((c) => [c.field, c.before, c.after]), [["name", "left", "front"]]);
+});
+
 test("an OBJ face with an inward corner keeps its shape", async () => {
   const outline = [[0, 0], [60, 0], [60, 10], [10, 10], [10, 40], [0, 40]];
   const area = ({ positions: p, index }) => {
