@@ -38,7 +38,7 @@ ColladaComposer.prototype.compose = function () {
 
 // A scene of a glTF can name a node several times, or one that is also inside another, and gets a copy for each. An
 // accessor without data is filled with zeros.
-type Primitive = { attributes?: { POSITION?: number; JOINTS_0?: number; WEIGHTS_0?: number }; targets?: Record<string, number>[]; mode?: number };
+type Primitive = { attributes?: { POSITION?: number; JOINTS_0?: number; WEIGHTS_0?: number }; targets?: Record<string, number>[]; mode?: number; indices?: number; extensions?: Record<string, any> };
 type Place = { bufferView: number; byteOffset?: number };
 type Accessor = {
   bufferView?: number; count: number; type?: string; componentType?: number; normalized?: boolean; min?: number[]; max?: number[];
@@ -56,10 +56,18 @@ const indexTypes: Record<number, Uint8ArrayConstructor | Uint16ArrayConstructor 
 const componentBytes: Record<number, number> = { 5120: 1, 5121: 1, 5122: 2, 5123: 2, 5125: 4, 5126: 4 };
 const components: Record<string, number> = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT2: 4, MAT3: 9, MAT4: 16 };
 
+export const dracoPrimitives = ({ meshes = [] }: Gltf) =>
+  meshes.flatMap(({ primitives = [] }) => primitives.filter((p) => p.extensions?.KHR_draco_mesh_compression));
+
 export function checkGltf({ scene = 0, scenes = [], nodes = [], meshes = [], accessors = [], bufferViews = [] }: Gltf) {
   const size = sizes((id: number) => 1 + (meshes[nodes[id]?.mesh ?? -1]?.primitives?.length ?? 0), (id) => nodes[id]?.children ?? []);
   refuseCopies((scenes[scene]?.nodes ?? []).reduce((sum, id) => sum + size(id), 0));
-  if (accessors.reduce((sum, { bufferView, count }) => sum + (bufferView === undefined ? count : 0), 0) > 6000000) throw new Error("Invalid or oversized glTF accessor. Export the file again.");
+  // A compressed shape has its data elsewhere, and its reader has a limit of its own (gltf/draco.ts).
+  const packed = new Set(dracoPrimitives({ meshes }).flatMap(({ attributes = {}, indices, extensions }) =>
+    [indices, ...Object.entries<number>(attributes).flatMap(([name, id]) => (extensions!.KHR_draco_mesh_compression.attributes?.[name] === undefined ? [] : id))]));
+  const empty = (inside: boolean) => accessors.reduce((sum, { bufferView, count }, id) => sum + (bufferView === undefined && packed.has(id) === inside ? count : 0), 0);
+  if (empty(false) > 6000000 || empty(true) > 24000000 || accessors.some(({ type = "", sparse }, id) => packed.has(id) && (sparse || !/^(SCALAR|VEC[234])$/.test(type))))
+    throw new Error("Invalid or oversized glTF accessor. Export the file again.");
   for (const { bufferView, count, type = "", componentType = 0, sparse } of accessors) {
     if (sparse === undefined) continue;
     const size = components[type] * componentBytes[componentType];

@@ -25,6 +25,8 @@ import { modelReaders } from "./entries.ts";
 import { sortLooseFaces } from "./iges/looseFaces.ts";
 import { begun, incomplete, otherForm } from "./incomplete.ts";
 import { shapeIds } from "./shapes.ts";
+import { dracoLoader, type Draco } from "./gltf/draco.ts";
+import { watched } from "./memory.ts";
 import { nameSolids } from "./step/solidNames.ts";
 import type { Convert } from "./dwg/dwg.ts";
 import { rhino } from "./rhino/rhino.ts";
@@ -34,7 +36,7 @@ import { join, joinFaces, type CadMesh } from "./shells.ts";
 import { onlySolids, partsElsewhere } from "./step/stepShapes.ts";
 import { torn, undrawnFaces } from "./undrawn.ts";
 import { meshText } from "./text.ts";
-import { checkGltf, checkGroups, checkSparse, positionTargets } from "./unfold.ts";
+import { checkGltf, checkGroups, checkSparse, dracoPrimitives, positionTargets } from "./unfold.ts";
 import type { RhinoModule } from "rhino3dm";
 import type { IfcAPI } from "web-ifc";
 import { Damaged, unreadable, Unsupported } from "./unsupported.ts";
@@ -57,32 +59,6 @@ export function freshWhenFull(start: Reader): Reader {
     }));
   };
 }
-// The kernel asks for a fifth more memory at a time. A step that would pass `limit` is refused, and the browser can
-// refuse one too. The kernel then goes on without the memory: parts or triangles are missing, and it does not say so.
-function watched<T>(read: () => T, limit = Infinity, over?: () => string) {
-  const { prototype } = WebAssembly.Memory, { grow } = prototype;
-  let short = false, stopped: string | undefined;
-  prototype.grow = function (pages) {
-    if (this.buffer.byteLength + pages * 65536 > limit) throw new RangeError((stopped ??= over!()));
-    try {
-      const before = grow.call(this, pages);
-      short = false; // it asked for less, and that was there
-      return before;
-    } catch (error) {
-      short = true;
-      throw error;
-    }
-  };
-  try {
-    const result = read();
-    return { result, short, stopped };
-  } catch (error) {
-    if (stopped === undefined && !short) throw error;
-    return { short, stopped };
-  } finally {
-    prototype.grow = grow;
-  }
-}
 const size = (kernel: object) => (kernel as { HEAP8?: Int8Array }).HEAP8?.length ?? 0;
 
 type Kernel = Record<string, (bytes: Uint8Array, options: TessellationParams) => CadResult>;
@@ -90,6 +66,7 @@ type Kernel = Record<string, (bytes: Uint8Array, options: TessellationParams) =>
 // what the visitor is told.
 export type Reader = (() => Promise<Kernel>) & {
   limit?: { bytes: number; over: (file: Input) => string };
+  draco?: () => Promise<Draco>; // for compressed glTF shapes
   dwg?: () => Promise<Convert>;
   rhino?: () => Promise<RhinoModule>; // a new one each time, so that its memory is free when the files are read
   ifc?: () => Promise<{ api: IfcAPI; locate?: (file: string) => string }>; // the same
@@ -110,7 +87,7 @@ manager.setURLModifier((url) => {
 // These can change the shape, place or visibility of a part, or hold other shapes of it, also when
 // the file lists them as optional.
 const shapingExtensions = [
-  "KHR_draco_mesh_compression", "EXT_mesh_gpu_instancing", "KHR_node_visibility", "CESIUM_RTC", "AGI_articulations", "MSFT_lod",
+  "EXT_mesh_gpu_instancing", "KHR_node_visibility", "CESIUM_RTC", "AGI_articulations", "MSFT_lod",
 ];
 // These change how a part looks or describe it, or the loader reads them. The names come from the
 // file, so one that is in neither list is refused without repeating it.
@@ -125,7 +102,7 @@ const harmlessExtensions = new Set([
   "FB_geometry_metadata", "FB_ngon_encoding", "GODOT_single_root", "GRIFFEL_bim_data", "CESIUM_primitive_outline",
   "KHR_node_hoverability", "KHR_node_selectability",
   "KHR_animation_pointer", // only has an effect in animations, which are left out
-  "KHR_mesh_quantization", "KHR_meshopt_compression", "EXT_meshopt_compression",
+  "KHR_mesh_quantization", "KHR_draco_mesh_compression", "KHR_meshopt_compression", "EXT_meshopt_compression",
 ]);
 
 export function finalizeCadRead(
@@ -441,9 +418,14 @@ export async function model(
         // Only the shape is needed. Without materials no image is decoded or fetched.
         for (const mesh of file.meshes ?? []) for (const primitive of mesh.primitives) delete primitive.material;
         positionTargets(file);
+        // A file can use the compression without listing it. The reader gives triangles, also of a strip.
+        const packed = dracoPrimitives(file);
+        if (packed.length) file.extensionsUsed = [...new Set([...(file.extensionsUsed ?? []), "KHR_draco_mesh_compression"])];
+        for (const primitive of packed) delete primitive.mode;
         return { name: "one scene" };
       });
       loader.setMeshoptDecoder(MeshoptDecoder);
+      loader.setDRACOLoader(dracoLoader(reader?.draco, () => damaged(type === "glb" ? "GLB" : "glTF")));
       const { scene, parser } = await loader.parseAsync(data, "");
       await checkSparse(json.accessors ?? [], (view) => parser.getDependency("bufferView", view));
       // The loader numbers equal names, removes characters from them and makes one mesh per material.
@@ -452,6 +434,15 @@ export async function model(
       scene.traverse((o) => {
         const from = node(o);
         if (from) o.name = from.name || json.meshes?.[from.mesh]?.name || (from.mesh === undefined ? "" : "mesh_" + from.mesh);
+      });
+      // A damaged compressed shape can still unpack, with fewer corners or triangles than the file announces.
+      const packed = new Set(dracoPrimitives(json));
+      scene.traverse((o) => {
+        const { meshes = -1, primitives = 0 } = parser.associations.get(o) ?? {}, primitive = json.meshes?.[meshes]?.primitives[primitives];
+        if (!(o instanceof Mesh) || !packed.has(primitive)) return;
+        const { attributes, index } = o.geometry, count = (id: number) => json.accessors?.[id]?.count;
+        if (attributes.position?.count !== count(primitive.attributes.POSITION) || ((primitive.mode ?? 4) === 4 && index?.count !== count(primitive.indices)))
+          throw damaged(type === "glb" ? "GLB" : "glTF");
       });
       const { look, used } = await looks(json, parser);
       const owner = (mesh: Object3D) => {

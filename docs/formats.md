@@ -91,7 +91,8 @@ Each glTF node with a mesh is one part, whatever its materials. Only the default
 - Put everything in one file. A glTF with a second file is refused, and an image in another file is not opened.
 - A model with bones or animations is compared at rest, and one with morph targets in the pose that the file stores. The report says so. More than four bones for one corner are refused, and so are morph targets in a DAE.
 - Textures and materials are not part of the comparison of shapes. The report says on how many parts they differ.
-- Quantized and meshopt files are read, up to 100 MB when unpacked. Draco files are refused, and so is a file with an extension that is unknown or can change shape or place.
+- Quantized and meshopt files are read, up to 100 MB when unpacked. Draco files are read, up to four million triangles when unpacked. A file with an extension that is unknown or can change shape or place is refused.
+- Draco rounds the corners when it packs them. Two exports with other settings can differ a little everywhere, and on a large model by more than the threshold.
 - Lines and points are counted, and the report says when they differ.
 - A DAE needs triangles or polylists. Strips, fans and `polygons` elements with more than one polygon are refused.
 - A DAE that is written Z-up keeps its coordinates beside other Z-up files, such as STL or STEP. Beside any other file it is turned to Y-up, as in glTF.

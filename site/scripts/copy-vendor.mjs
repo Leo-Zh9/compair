@@ -1,7 +1,7 @@
 // Copies the STEP reader into public/vendor/<dir>/ before every dev run and build:
 // occt-import-js unmodified, with its licences, so it is served as separate,
-// replaceable files (LGPL-2.1), dwgdxf, rhino3dm
-// and web-ifc, which are loaded only for DWG, Rhino and IFC files, and
+// replaceable files (LGPL-2.1), dwgdxf, rhino3dm, web-ifc
+// and draco3d, which are loaded only for DWG, Rhino, IFC and compressed glTF files, and
 // the worker that drives them (scripts/parse-worker.ts).
 //
 // <dir> carries the library version and a hash of the worker and reader files, so a change to
@@ -25,6 +25,10 @@ const files = [
     "license." + name + ".txt",
   ]),
   ...["saxes", "meshoptimizer", "acadrust", "rhino3dm", "web-ifc"].map((name) => [join(site, "licenses", name + ".txt"), "license." + name + ".txt"]),
+  // The reader of compressed glTF shapes. The page gets it only for a file that has some.
+  [join(site, "node_modules/draco3d/draco_decoder_nodejs.js"), "draco_decoder.js"],
+  [join(site, "node_modules/draco3d/draco_decoder.wasm"), "draco_decoder.wasm"],
+  [join(site, "licenses/Apache-2.0.txt"), "license.draco3d.txt"],
   ...["occt-import-js.js", "occt-import-js.wasm", "license.occt-import-js.txt", "license.occt.txt"].map((f) => [
     join(lib, "dist", f),
     f,

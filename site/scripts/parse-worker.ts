@@ -47,6 +47,10 @@ function createKernelLoader(vendor: string, kernel?: WebAssembly.Module): Reader
     if (!self.WebIFC) importScripts(vendor + "web-ifc-api-iife.js");
     return { api: new self.WebIFC.IfcAPI(), locate: (file: string) => vendor + file };
   };
+  load.draco = async () => {
+    if (!self.DracoDecoderModule) importScripts(vendor + "draco_decoder.js");
+    return self.DracoDecoderModule({ locateFile: (file: string) => vendor + file });
+  };
   return load;
 }
 

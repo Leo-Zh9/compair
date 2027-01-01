@@ -133,4 +133,4 @@ The site counts page views and finished comparisons, without file names or conte
 
 ## License
 
-The code is [MIT licensed](LICENSE). Sample CAD data keeps the license of its design, with source and attribution beside each sample. The hand in the picture is [OpenHand](https://github.com/AleksaHeler/OpenHand) by AleksaHeler (MIT). The browser loads these as separate files: occt-import-js and Open CASCADE (LGPL-2.1, unmodified), dwgdxf (MIT) with acadrust (MPL-2.0) for DWG, rhino3dm (MIT) for Rhino, and web-ifc (MPL-2.0) for IFC.
+The code is [MIT licensed](LICENSE). Sample CAD data keeps the license of its design, with source and attribution beside each sample. The hand in the picture is [OpenHand](https://github.com/AleksaHeler/OpenHand) by AleksaHeler (MIT). The browser loads these as separate files: occt-import-js and Open CASCADE (LGPL-2.1, unmodified), dwgdxf (MIT) with acadrust (MPL-2.0) for DWG, rhino3dm (MIT) for Rhino, web-ifc (MPL-2.0) for IFC, and draco3d (Apache-2.0) for compressed glTF.
