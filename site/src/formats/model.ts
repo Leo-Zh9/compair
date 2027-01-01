@@ -275,12 +275,16 @@ async function ifcModel(file: Input, { ifc: start, limit }: Reader) {
   return result;
 }
 
-// A glTF can leave out the scene, and even the nodes, when it only holds shapes for other files. All of them are shown.
+// A glTF can leave out the scene, and even the nodes, when it only holds shapes for other files. Then all its nodes are
+// shown, or its meshes.
 function withScene(file: any) {
   if (file.scenes) return file;
   if (!file.nodes?.length) file.nodes = (file.meshes ?? []).map((_: object, mesh: number) => ({ mesh }));
   const inside = new Set(file.nodes.flatMap(({ children = [] }: { children?: number[] }) => children));
-  file.scenes = [{ nodes: [...file.nodes.keys()].filter((node) => !inside.has(node)) }];
+  const all: number[] = [...file.nodes.keys()], roots = all.filter((node) => !inside.has(node)), reached = new Set(roots);
+  for (const node of reached) for (const child of file.nodes[node]?.children ?? []) reached.add(child);
+  // Nodes that hold each other have no root. They are damage, which is seen in a scene.
+  file.scenes = [{ nodes: [...roots, ...all.filter((node) => !reached.has(node))] }];
   return file;
 }
 
@@ -392,8 +396,9 @@ export async function model(
       if (type === "glb" && new DataView(data).getUint32(8, true) > data.byteLength) throw new Error("This is not a GLB file, or it is cut off. Download or export it again.");
       if (type === "glb" && new DataView(data).getUint32(4, true) === 1) throw older();
       const length = type === "glb" ? new DataView(data).getUint32(12, true) : 0;
-      const json = withScene(JSON.parse(decoder.decode(type === "glb" ? new Uint8Array(data, 20, length) : data)));
+      const json = JSON.parse(decoder.decode(type === "glb" ? new Uint8Array(data, 20, length) : data));
       if (/^1\./.test(json.asset?.version)) throw older();
+      withScene(json);
       // A file can also use one without listing it. That is not valid, but it is no reason to skip it.
       const extensions: string[] = [...(json.extensionsUsed ?? []), ...(json.extensionsRequired ?? []),
         ...[json, ...(json.nodes ?? [])].flatMap((o) => Object.keys(o.extensions ?? {}))];

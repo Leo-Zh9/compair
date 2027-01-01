@@ -2669,6 +2669,8 @@ test("glTF parts keep the names in the file and one node is one part", async () 
   const names = async (nodes, more) => (await model(gltf(nodes, [36], undefined, { ...without, ...more }), "mm", noCad)).parts.map((p) => p.name);
   assert.deepEqual(await names([{ name: "group", children: [1] }, bolt(0, "a"), bolt(0.053, "b")]), ["a", "b"]);
   assert.deepEqual(await names([], { nodes: undefined }), ["screw", "bracket"]);
+  await assert.rejects(names([bolt(0, "a"), { name: "b", children: [2] }, { name: "c", children: [1] }]), /places its parts too many times/);
+  await assert.rejects(model(file("old.gltf", JSON.stringify({ asset: { version: "1.0" }, nodes: {}, meshes: {} })), "mm", noCad), /It holds glTF 1\.0/);
 });
 
 test("URDF defaults and the order of shapes are not changes", async () => {
