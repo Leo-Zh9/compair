@@ -25,6 +25,7 @@ interface Point {
 
 const EDGES = 40000; // more than this is a mesh too fine to need cutting
 const SPACING = 1.1; // of the points that check a piece, in mm, as in surface.ts
+export const NEAR = 16000000; // boxes and triangles that the search beside the edges may look at, the second half only for larger triangles
 
 // The marks of one revision: changed triangles, triangles that differ by less, and changed corners.
 interface Marks {
@@ -76,7 +77,7 @@ export function outline(part: ParsedPart, shift: Vector3, { faces, loose, hot }:
 // Cuts the triangles of a part along `edges` and corrects `faces`, its marks. `tree` holds the same part.
 export function cut(
   { positions, index }: ParsedPart, faces: Uint8Array, edges: Line3[], tree: MeshBVH,
-  beyond: (v: Vector3) => boolean, tolerance: number, allowance: { pieces: number; halves: number; checks: number },
+  beyond: (v: Vector3) => boolean, tolerance: number, allowance: { near: number; tries: number; pieces: number; halves: number; checks: number },
   // 1 where the other revision is away, -1 where it is right there, and 0 beside its edge, as in a hole near the rim
   apart: (at: Vector3, normal: Vector3) => number,
 ) {
@@ -98,6 +99,7 @@ export function cut(
     return middle ? [...side(p, middle), ...side(middle, q)] : [p];
   };
   const divided = (ring: Point[]) => ring.flatMap((p, i) => side(p, ring[(i + 1) % ring.length]));
+  const room = (ring: Point[]) => new Box3().setFromPoints(ring.map((p) => p.at));
   const centre = (ring: Vector3[]) => ring.reduce((sum, p) => sum.addScaledVector(p, 1 / ring.length), new Vector3());
 
   // The two sides of a line across a piece, or nothing if the piece is on one side.
@@ -121,20 +123,33 @@ export function cut(
   // The triangles that each edge lies on, and all those near one.
   const touched = new Set<number>();
   const crossed = new Map<number, Line3[]>(), box = new Box3(), v = new Vector3();
-  for (const edge of edges) {
-    box.setFromPoints([edge.start, edge.end]).expandByScalar(tolerance);
-    tree.shapecast({
-      intersectsBounds: (b) => box.intersectsBox(b),
-      intersectsTriangle: (triangle, face) => {
-        touched.add(face);
-        const height = triangle.getNormal(v).dot(triangle.a);
-        if ([edge.start, edge.end].some((p) => Math.abs(v.dot(p) - height) > tolerance)) return;
-        const lines = crossed.get(face);
-        if (lines) lines.push(edge);
-        else crossed.set(face, [edge]);
-      },
-    });
-  }
+  const search = (least: number, end: number) => {
+    touched.clear();
+    crossed.clear();
+    for (const edge of edges) {
+      if (allowance.near <= end) return false;
+      box.setFromPoints([edge.start, edge.end]).expandByScalar(tolerance);
+      tree.shapecast({
+        intersectsBounds: (b) => {
+          allowance.near--;
+          return box.intersectsBox(b) && (!least || b.getSize(v).length() > least);
+        },
+        intersectsTriangle: (triangle, face) => {
+          allowance.near--;
+          touched.add(face);
+          const height = triangle.getNormal(v).dot(triangle.a);
+          if ([edge.start, edge.end].some((p) => Math.abs(v.dot(p) - height) > tolerance)) return;
+          const lines = crossed.get(face);
+          if (lines) lines.push(edge);
+          else crossed.set(face, [edge]);
+        },
+      });
+    }
+    return true;
+  };
+  // In a mesh much finer than the tolerance each edge is near very many triangles. Then those that are too small to
+  // matter stay whole.
+  if (!search(0, NEAR / 2)) search(2 * tolerance, 0);
 
   const pieces = new Map<number, { hot: boolean; ring: Point[] }[]>();
   const across = new Vector3(), normal = new Vector3();
@@ -153,21 +168,25 @@ export function cut(
       });
       return from < to;
     };
-    let rings = [whole];
+    let rings = [{ ring: whole, room: room(whole) }];
     for (const line of lines) {
+      if (allowance.pieces <= 0 || allowance.tries <= 0) break;
       across.subVectors(line.end, line.start).cross(normal).normalize();
-      rings = rings.flatMap((ring) => {
-        if (allowance.pieces <= 0 || !through(ring, line)) return [ring];
-        const halves = halve(ring, across, line.start);
-        if (!halves) return [ring];
+      box.setFromPoints([line.start, line.end]).expandByScalar(2 * tolerance);
+      if (!rings.some((r) => r.room.intersectsBox(box))) continue;
+      rings = rings.flatMap((r) => {
+        if (allowance.pieces <= 0 || !r.room.intersectsBox(box)) return [r];
+        allowance.tries--;
+        const halves = through(r.ring, line) && halve(r.ring, across, line.start);
+        if (!halves) return [r];
         allowance.pieces--;
-        return halves;
+        return halves.map((ring) => ({ ring, room: room(ring) }));
       });
     }
-    if (allowance.pieces <= 0) break; // the rest stay whole
+    if (allowance.pieces <= 0 || allowance.tries <= 0) break; // the rest stay whole
     if (rings.length === 1) continue;
     // One changed sample marks a piece: better too much than too little.
-    pieces.set(face, rings.map((ring) => {
+    pieces.set(face, rings.map(({ ring }) => {
       const middle = centre(ring.map((p) => p.at));
       return { ring, hot: [middle, ...ring.map((p) => p.at.clone().lerp(middle, 0.05))].some(beyond) };
     }));

@@ -890,7 +890,7 @@ func (p *prints) listAll(folder string, steps []reprintStep, incompleteOut, json
 		}
 	}
 
-	fmt.Printf("Candidates in %s are within %.0f%% of the STEP volume and %.0f%% of its surface area. Changed STL candidates are checked against the STEP surface; unchanged STL files are listed by size only. Compare the surfaces before printing.\n\n",
+	fmt.Printf("Candidates in %s are within %.0f%% of the STEP volume and %.0f%% of its surface area. Changed STL candidates are checked against the STEP surface; unchanged STL files are listed by size only. Compare the surfaces yourself before printing.\n\n",
 		report.Code(p.Dir), stlVolumeTol*100, stlAreaTol*100)
 	missing := "not printed, or the STL is missing"
 	if n := len(unread); n > 0 {

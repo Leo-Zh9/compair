@@ -101,6 +101,16 @@ test("what an SDF comparison leaves out is said", async () => {
   }
 });
 
+test("a number written in another way is no difference in what is only counted", async () => {
+  const robot = (number) => `<robot name="r"><link name="base"/><transmission name="t"><actuator name="a"><ratio>${number}</ratio></actuator></transmission>
+    <gazebo reference="base"><sensor name="s" rate="${number}" pose="0 0 ${number}"/></gazebo></robot>`;
+  const same = async (a, b, name) => (await compare(file(a, name), file(b, name), noCad)).report.remarks?.[0]?.differs ?? false;
+  for (const [number, other, differs] of [["0.1", "1.0e-1", false], ["0.1", "0.2", true], ["-0", "0", false], ["01", "1", true]]) {
+    assert.equal(await same(robot(number), robot(other), "arm.urdf"), differs, number);
+    assert.equal(await same(edit(arm, ["<gain>1<", `<gain>${number}<`]), edit(arm, ["<gain>1<", `<gain>${other}<`]), "arm.sdf"), differs, number);
+  }
+});
+
 test("an SDF that cannot be compared in full is refused", async () => {
   const refuses = async (text, message, name) => assert.rejects(compare(file(arm), file(text, name), noCad), (error) => {
     assert.deepEqual([error.constructor, error.message], [Unsupported, message]);

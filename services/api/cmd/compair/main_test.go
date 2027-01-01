@@ -309,7 +309,7 @@ esac
 	old, now := box(10, 10, 10), box(10, 10, 20)
 	lfs := func(id string) string { return gitLFSPointer + "oid sha256:" + id + "\nsize 684\n" }
 	type files map[string]string // the prints; "a.step" is the part when it is not the usual one
-	const limit = "Compare the surfaces before printing."
+	const limit = "Compare the surfaces yourself before printing."
 	const stale, reprint, none = "**Possible outdated prints", "**Matches", "**Changed parts with no matching STL (not printed, or the STL is missing"
 	for i, c := range []struct {
 		name         string
@@ -1112,7 +1112,7 @@ esac
 			"**Unchanged STL files to verify**",
 			"| Part | Why | STL, unchanged |",
 			"| `cover` (×1) | shape changed | `prints/cover.stl` |",
-			"Compare the surfaces before printing.",
+			"Compare the surfaces yourself before printing.",
 		} {
 			if !strings.Contains(out, want) {
 				t.Errorf("missing %q in:\n%s", want, out)
