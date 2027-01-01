@@ -6,6 +6,7 @@ and serialized topology identifiers can vary between runs.
 """
 from pathlib import Path
 
+from OCP.BRepMesh import BRepMesh_IncrementalMesh
 from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox
 from OCP.BRepTools import BRepTools
 from OCP.gp import gp_Pnt
@@ -28,3 +29,8 @@ for name, width, offset in (
     iges.AddShape(shape)
     iges.Write(str(out / (name + ".iges")))
     BRepTools.Write_s(shape, str(out / (name + ".brep")))
+
+# The same box with a stored mesh, as most programs save a part that they have shown.
+shape = BRepPrimAPI_MakeBox(10, 10, 10).Shape()
+BRepMesh_IncrementalMesh(shape, 0.1)
+BRepTools.Write_s(shape, str(out / "box-mesh.brep"))

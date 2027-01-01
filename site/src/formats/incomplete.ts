@@ -25,16 +25,19 @@ function wrongLines(text: string) {
   return false;
 }
 
-// A word in a BREP file that is no number, name of a list, kind of shape or continuity (3CN), and a corner without
-// its tolerance and three coordinates. The kernel can run on without end from there.
-const stray = /(?<!\S)(?!(?:[-+ie]?\d+|-?\d+(?:\.\d*)?(?:[eE][-+]?\d+)?|\*(?=[ \t\r]*\n)|Locations|Curve2ds|Curves|Polygon3D|PolygonOnTriangulations|Surfaces|Triangulations|TShapes|Ve|Ed|Wi|Fa|Sh|So|CS|Co|(?:\d+|(?<=^4[ \t]+))(?:C[0-3N]|G[12]))(?!\S))\S/m;
+// A word in a BREP file that is no number, name of a list, kind of shape, continuity (3CN) or start of a line for an
+// edge of a stored mesh (p 0.1 1), and a corner without its tolerance and three coordinates. The kernel can run on
+// without end from there.
+const stray = /(?<!\S)(?!(?:[-+ie]?\d+|-?\d+(?:\.\d*)?(?:[eE][-+]?\d+)?|\*(?=[ \t\r]*\n)|Locations|Curve2ds|Curves|Polygon3D|PolygonOnTriangulations|Surfaces|Triangulations|TShapes|Ve|Ed|Wi|Fa|Sh|So|CS|Co|(?:\d+|(?<=^4[ \t]+))(?:C[0-3N]|G[12])|(?<=^[ \t]*)p(?=[ \t]+\S+[ \t]+[01](?!\S)))(?!\S))\S/m;
 const corner = /^Ve\s*\n(?![ \t]*\S+[ \t\r]*\n[ \t]*\S+[ \t]+\S+[ \t]+\S+[ \t\r]*$)/m;
 
-// A BREP file ends with its shapes, after their number. The last line names the shape that holds the others.
+// A BREP file ends with its shapes, after their number. The last line names the shape that holds the others. The edges
+// of a stored mesh are announced too.
 function endOfBrep(text: string) {
   const [, announced, shapes = ""] = /^TShapes (\d+)\s*$([^]*)/m.exec(text) ?? [];
   const count = shapes.match(/^(?:Ve|Ed|Wi|Fa|Sh|So|CS|Co)\s*$/gm)?.length;
-  return count === +announced && !corner.test(shapes) && !stray.test(text.slice(text.search(/^Locations\s/m), text.lastIndexOf("*"))) && /\*\s+[-+ie]\d+ \d+[^*]*$/.test(shapes) ? text.lastIndexOf("*") : -1;
+  const edges = /^PolygonOnTriangulations (\d+)/m.exec(text)?.[1] ?? 0, stored = text.match(/^[ \t]*p\s/gm)?.length ?? 0;
+  return count === +announced && stored === +edges && !corner.test(shapes) && !stray.test(text.slice(text.search(/^Locations\s/m), text.lastIndexOf("*"))) && /\*\s+[-+ie]\d+ \d+[^*]*$/.test(shapes) ? text.lastIndexOf("*") : -1;
 }
 
 const begins: Record<string, RegExp> = {
