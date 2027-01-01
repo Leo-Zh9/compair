@@ -2,7 +2,7 @@
 
 The [homepage](https://compair-cad.vercel.app/) introduces Compair with a before-and-after example. [Studio](https://compair-cad.vercel.app/studio/) is the viewer for samples, local files and public pull requests. Local files stay on the device.
 
-The samples are Satellite Board (the default), RC Car, Server Board and Prosthetic Hand. Their reports come from the comparison that runs in the browser and are stored in `public/samples/`. The earlier samples, with reports from the exact STEP pipeline, open only from a link. The three gantry versions among them are made in the browser from one designed pair.
+The samples are Satellite Circuit (the default), RC Race Car, Blade Server and Bionic Hand. Their reports come from the comparison that runs in the browser and are stored in `public/samples/`. The earlier samples, with reports from the exact STEP pipeline, open only from a link. The three gantry versions among them are made in the browser from one designed pair.
 
 ## Development
 
