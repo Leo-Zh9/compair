@@ -1,11 +1,10 @@
 import type { Coordinates } from "../approx/precision.ts";
+import { formatOf } from "./registry.ts";
 // Local import budgets. Public GitHub downloads and compressed 3MFs have separate limits.
 export const maxParts = 5_000;
 export const maxShapes = 15_000; // of a drawing. With 40,000 the page moves at 8 frames a second instead of 30.
 export const maxTriangles = 4_000_000;
 export const standardBytes = 100 * 1024 * 1024;
-export const dwgBytes = 20 * 1024 * 1024; // reading one can take a hundred times its size in memory
-export const binaryStlBytes = 84 + maxTriangles * 50;
 
 // The CAD kernel needs about 1.5 s for each MB on a fast laptop. The time is for files that never end.
 export const timeLimit = (bytes: number, cad: boolean) => 120_000 + (cad ? (6 * bytes) / 1000 : 0); // ms
@@ -127,8 +126,6 @@ export const buffersOf = ({ parts }: { parts: { positions: Coordinates; index: U
   [...new Set(parts.flatMap((p) => [p.positions.buffer, p.index.buffer]))];
 
 export function sizeError(file: { name: string; size: number }) {
-  if (/\.dwg$/i.test(file.name) && file.size > dwgBytes) return "Choose DWG files up to 20 MB each.";
-  if (file.size <= standardBytes) return "";
-  if (!/\.stl$/i.test(file.name)) return "Choose files up to 100 MB each.";
-  return file.size <= binaryStlBytes ? "" : "Choose a binary STL with at most 4 million triangles (about 200 MB).";
+  const { bytes, error } = formatOf(file.name)?.largest ?? { bytes: standardBytes, error: "Choose files up to 100 MB each." };
+  return file.size > bytes ? error : "";
 }
