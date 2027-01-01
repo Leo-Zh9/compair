@@ -63,6 +63,7 @@ function sheetMove(a: Board, b: Board) {
   };
 }
 
+const worded = ({ name, value, fields }: Footprint, label: string) => (label === "Reference" ? !!name : label === "Value" ? !!value : fields.has(`“${label}”`));
 const perLayer = (items: Item[]) => [...grouped(items, (item) => item.layer)].map(([layer, list]) => `${tally(list)} on ${layer || "no layer"}`).join(", ") || "none";
 const net = (name: string) => name || "no net";
 
@@ -129,6 +130,7 @@ export function compareBoards(old: Board, now: Board) {
       const [x, y] = [from.labels.get(key), q.labels.get(key)];
       const title = key.toLowerCase() + " text ";
       if (!x || !y) {
+        if (worded(from, key) !== worded(q, key)) continue; // it came or went with its words
         // Without its text there is nothing to see.
         if (sameFormat || program.up || /^(Reference|Value)$/.test(key)) say({ field: title.trim(), before: x ? "shown" : "hidden", after: y ? "shown" : "hidden" });
         else skip();
@@ -256,11 +258,18 @@ export function compareBoards(old: Board, now: Board) {
   };
   const byId = pairKeys(zones.gone, zones.come, [(z) => z.id], () => 0);
   const [onlyOld, onlyNew] = [alone(a.zones), alone(b.zones)], from = new Set(a.zones);
-  const last = pairKeys(byId.gone, byId.come, [(z) => (from.has(z) ? onlyOld(z) : onlyNew(z))], () => 0);
+  const single = pairKeys(byId.gone, byId.come, [(z) => (from.has(z) ? onlyOld(z) : onlyNew(z))], () => 0);
+  // Of several on one net, those that have half of their corners in common
+  const spots = new Map([...single.gone, ...single.come].map((z) => [z, new Set(z.points.map((p) => p.map((v) => v.toFixed(4)).join()))]));
+  const last = pairKeys(single.gone, single.come, [(z) => [z.net, z.layer, z.name].join("\n")], (p, q) => {
+    const [x, y] = [spots.get(p)!, spots.get(q)!], same = [...x].filter((spot) => y.has(spot)).length / Math.max(x.size, y.size);
+    return same < 0.5 ? Infinity : -same;
+  });
   const titled = (z: Item) => `${z.fields.has("keepout tracks") || z.fields.has("keepout copperpour") ? "Keep-out zone" : program.zone}${z.name ? " " + quoted(z.name) : ""}${on(z.layer)}${z.net ? ", " + z.net : ""}`;
   const corners = (z: Item) => `${count(z.points.length, "corner")}, ${size(z.points)}`;
-  [...zones.pairs, ...byId.pairs, ...last.pairs].forEach(([p, q], i) => {
-    const found = fieldEdits(p.fields, q.fields), id = "zone " + i, name = titled(q);
+  [...zones.pairs, ...byId.pairs, ...single.pairs, ...last.pairs].forEach(([p, q], i) => {
+    // Where its arcs are follows from the outline.
+    const found = fieldEdits(p.fields, q.fields).filter(({ field }) => field !== "arcs at" || sameShape(p, q)), id = "zone " + i, name = titled(q);
     netOf(p, q, name);
     if (p.layer !== q.layer) found.push({ field: "layers", before: p.layer, after: q.layer });
     if (!sameShape(p, q)) {
