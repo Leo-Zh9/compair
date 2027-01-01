@@ -17,7 +17,7 @@ const shared: Limit[] = [
   [55, (formats) => new Set(formats.map(same)).size > 1,
     "Check both units and coordinate frames before comparing different formats."],
   [95, any(/^(glb|gltf|dae)$/),
-    "Use static GLB, glTF or DAE files. A DAE must be untextured. External resources stay unopened."],
+    "Use static GLB, glTF or DAE files. Textures are not compared. External resources stay unopened."],
   [125, (formats) => formats.some((x) => formatForExtension(x)?.family === "model"),
     "Surface samples can miss small changes. Tessellation, rotations and ambiguous part matches can cause false positives. Volume estimates require closed solids. Use exact STEP checks for critical geometry."],
 ];

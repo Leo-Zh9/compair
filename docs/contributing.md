@@ -59,7 +59,7 @@ For larger changes, describe the problem in an issue before starting a pull requ
 
 ## Run the project
 
-Fork the repository, clone your fork and create a branch from the current `main`. The [development guide](development.md) has the setup and the checks for the [site](development.md#site) and for the [exact STEP tools](development.md#exact-step-tools). Try the affected workflow with both revisions.
+Fork the repository, clone your fork and create a branch from the current `main`. The [table in AGENTS.md](../AGENTS.md#changing-this-repository) says what each folder holds. The [development guide](development.md) has the setup and the checks for the [site](development.md#site) and for the [exact STEP tools](development.md#exact-step-tools). Try the affected workflow with both revisions.
 
 To reproduce a comparison through the same engine as the browser, from `site/`:
 
@@ -75,12 +75,16 @@ COMPAIR_BASE_UNIT=mm COMPAIR_HEAD_UNIT=mm COMPAIR_THRESHOLD=0.15 node scripts/re
 
 This command does not exercise browser rendering or UI state. For exact STEP changes, use `compair diff` and `make test`.
 
+### Add a file type
+
+Open an issue first and attach two small files that you may share. `site/src/formats/registry.ts` lists every type, and `site/src/formats/compare.ts` sends a pair to its reader. Add tests with a pair that changed, the same file saved again, and a damaged file. Describe the limits in the [format guide](formats.md).
+
 ## Pull requests
 
 - Open a pull request against `main`. Link the related issue; say what was wrong, what changed and which formats or paths are affected.
 - Include a test that would fail without the fix where practical. Keep the expected result independent of the code being changed. A no-change pair or an unrelated changed pair can help catch regressions.
 - Match the conventions of nearby code. Keep unrelated formatting, dependencies and generated output out of the change. Do not change the evaluation answers, suppress failures or weaken the checks to get a passing result.
 - List the commands run, their results and checks that could not be run. For visual or interaction changes, show the workflow before and after using shareable sample data.
-- Wait for review and the repository's Checks and Pull request guard. If a change needs to touch a protected file, describe the need to the maintainer first. Do not work around those checks.
+- Wait for the Checks and the Pull request guard. The guard runs on every pull request from a fork. It refuses changes to [protected files](../AGENTS.md#protected-files), such as `fixtures/`, `results/` and lock files, more than 600 added lines of code outside tests, more than 300 files, and tests that are deleted, renamed or skipped. If your change needs one of these, open an issue first.
 
 Discuss observations and evidence rather than people. Be respectful when results differ between export tools, operating systems or CAD workflows.

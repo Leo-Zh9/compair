@@ -8,7 +8,7 @@ The samples are Satellite Circuit (the default), RC Race Car, Blade Server and B
 
 The [development guide](../docs/development.md#site) has the setup and the checks. To serve the static export, run `python3 -m http.server 4173 --directory out` from `site/`.
 
-The homepage draws both revisions of the [Jubilee extruder](https://github.com/machineagency/jubilee) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)) from one display mesh, with its own materials and the hotend fan highlighted. `node scripts/build-hero.mjs` rebuilds it from the sample. With the site running, `node scripts/capture-hero.mjs` saves the two still images shown while it loads.
+The homepage draws both revisions of the [Jubilee extruder](https://github.com/machineagency/jubilee) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)) from one display mesh, with its own materials and the hotend fan highlighted. `node scripts/build-hero.mjs` rebuilds it from the sample. With the site running, `node scripts/capture-hero.mjs` saves the two still images shown while it loads, and `node scripts/capture-review.mjs` takes the picture of the main README.
 
 ### Scorecard
 
@@ -75,7 +75,7 @@ Or open the store under Storage in the Vercel dashboard and look at the hash `us
 The samples in the menu come from `scripts/file-samples.json`, which names two public files for each. To add one:
 
 1. Add it to that file. Its license needs a text in `licenses/`.
-2. Run `node scripts/build-file-samples.ts <name>` from `site/`. It fetches both STEP files, compares them as Studio does and writes the sample.
+2. Run `node scripts/build-file-samples.ts <name>` from `site/`. It fetches both STEP files, compares them as Studio does and writes the sample. For a `.7z` archive, as of the RC Race Car, it stops and says where to put the unpacked file.
 3. List it in `src/components/studio/studioSamples.ts` and in `src/lib/analytics.ts`. The first in the list opens by itself, and `DEFAULT_SAMPLE` in `src/lib/site.ts` is the one that the homepage and the documentation link to.
 
 ### Earlier samples
@@ -90,7 +90,7 @@ These use the exact STEP pipeline. Run these commands from the repository root.
 A Go test makes every report except that of the demo gantry again and fails when the engine now says something else. Then renew them:
 
 1. Run `make samples`. If it was stopped, start it again: it goes on where it was.
-2. On a `work/` branch, take back the gantry with `git checkout site/public/samples/gantry-review` and do not add `gantry-review.json.gz`. The check of the pull request refuses its part names, so a person brings it in.
+2. In a pull request from a fork, take back the gantry with `git checkout site/public/samples/gantry-review` and do not add `gantry-review.json.gz`. The pull request guard refuses its part names, because the tests use them too.
 3. Read what changed in the reports. Correct the texts in `site/scripts/samples.json`, then run the command for the index below. It copies them.
 4. Correct what repeats a number: `src/components/Revision.tsx` on the homepage, `scripts/check-review.mjs`, `scripts/visibility.test.mjs` and the picture `docs/screenshots/review.png`.
 
