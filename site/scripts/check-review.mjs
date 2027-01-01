@@ -1994,6 +1994,7 @@ const groups = [
     studioClippedPicking,
     studioInnerPicking,
     studioTwoColors,
+    studioPartSize,
     studioSelectSeveral,
     studioChangeGroups,
     studioRowDrag,
@@ -4853,6 +4854,38 @@ const areasOf = (p, png, color) => p.evaluate(async ([url, color]) => {
     if ([[0, 0], [-4, -4], [4, -4], [-4, 4], [4, 4]].every(([a, b]) => seen(x + a, y + b) === color)) found.push([x, y]);
   return found.filter((_, i) => i % Math.ceil(found.length / 40) === 0);
 }, ["data:image/png;base64," + png.toString("base64"), color]);
+
+// The size of the one selected part is in the inspector and at the edges of the part, and goes with the selection.
+async function studioPartSize() {
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || undefined,
+    args: ["--no-sandbox", "--enable-unsafe-swiftshader", "--use-angle=swiftshader"] });
+  const root = (process.env.BASE || "http://127.0.0.1:3000/").replace(/\/?$/, "/");
+  try {
+    const p = await browser.newPage({ viewport: { width: 1280, height: 800 }, reducedMotion: "reduce" });
+    p.setDefaultTimeout(30000);
+    await p.goto(root + "studio/?sample=openhand-prosthetic");
+    await ready(p);
+    const chip = p.locator(".studio-list-scroll").getByText("LQFP 64", { exact: false }).first();
+    const size = p.getByRole("group", { name: "Size in mm" }), lines = p.locator(".studio-size-lines"), labels = lines.locator("g[data-seen] text");
+    assert.equal(await lines.getAttribute("data-on"), null);
+    await chip.click();
+    // The board stands at an angle in the file. The chip is measured along its own edges.
+    assert.equal((await size.innerText()).replace(/\s+/g, " "), "L 12 W 12 H 1.5 mm");
+    await p.locator(".studio-size-lines[data-on] g[data-seen]").first().waitFor({ state: "attached" });
+    await p.waitForTimeout(800);
+    const shown = await labels.evaluateAll(all => all.map(label => [label.textContent, label.getBoundingClientRect().toJSON()]));
+    assert.ok(shown.length >= 2 && shown.every(([text]) => ["L 12 mm", "W 12 mm", "H 1.5 mm"].includes(text)), JSON.stringify(shown));
+    const stage = await p.locator(".studio-stage").boundingBox();
+    shown.forEach(([text, a], i) => {
+      assert.ok(a.left >= stage.x && a.right <= stage.x + stage.width && a.top >= stage.y && a.bottom <= stage.y + stage.height, text + " is outside the view");
+      shown.slice(i + 1).forEach(([other, b]) => assert.ok(a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top, `${text} covers ${other}`));
+    });
+    await chip.click();
+    await size.waitFor({ state: "detached" });
+    assert.equal(await lines.getAttribute("data-on"), null, "the lines go with the selection");
+    console.log("the selected part shows its own size in the inspector and on the model");
+  } finally { await browser.close(); }
+}
 
 // A part that was reshaped and moved is orange where its surface changed and blue elsewhere, and each color leads to its own change.
 async function studioTwoColors() {
