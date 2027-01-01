@@ -271,6 +271,11 @@ test("files in two units and unrelated parts get a hint, and an edit gets none",
     assert.deepEqual(await hints(plate(...after), plate(...before)), [], before.join());
   }
   assert.deepEqual(await hints(plate(3, 30, 300), plate(30, 300, 3000)), units("new", 10));
+  // A change of scale is one cause for all parts. An edit that only makes the model wider is none.
+  const grown = (text) => [`The whole model is ${text} in every direction, as after a change of scale.`];
+  assert.deepEqual(await hints(old, obj("new.obj", bracket, 1.01)), grown("1% larger"));
+  assert.deepEqual(await hints(obj("old.obj", bracket, 1.25), old), grown("20% smaller"));
+  assert.deepEqual(await hints(old, obj("new.obj", [[[0, 0, 0], [121.2, 80.8, 10.1]], [[0, 0, 10.1], [121.2, 20, 40.4]]])), []);
   // The hint is no difference, and it hides no change.
   const { report } = await compare(old, obj("new.obj", edited, 0.1), noCad);
   assert.equal(report.counts.geometry_modified, 1);
