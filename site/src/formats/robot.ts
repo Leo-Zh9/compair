@@ -35,7 +35,8 @@ export function tree(text: string) {
   };
   parser.on("text", written);
   parser.on("cdata", written);
-  parser.write(text).close();
+  // ROS, Gazebo and MuJoCo take a comment with two dashes in it, which XML forbids.
+  parser.write(text.replace(/<!--([^]*?)-->/g, (_, said) => `<!--${said.replaceAll("-", " ")}-->`)).close();
   return root;
 }
 const macros = ({ name, a, children }: Tag): boolean =>
