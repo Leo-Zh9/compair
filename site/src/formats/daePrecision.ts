@@ -1,4 +1,4 @@
-import { BufferAttribute } from "three";
+import { BufferAttribute, type Object3D } from "three";
 import { ColladaComposer } from "three/examples/jsm/loaders/collada/ColladaComposer.js";
 import { Unsupported } from "./unsupported.ts";
 
@@ -50,4 +50,24 @@ ColladaComposer.prototype.buildGeometryType = function (primitives, sources, ver
   if (!precise) throw new Unsupported("COLLADA position precision could not be preserved. Export the model again.");
   if (needsDouble) built.data.setAttribute("position", new BufferAttribute(Float64Array.from(precise), position.itemSize));
   return built;
+};
+
+// A mesh that is not alone in its node, such as one with loose lines, gets no name. Mark it, its parent has the name.
+const { buildNode, buildObjects } = ColladaComposer.prototype;
+let own: Object3D[] = [];
+ColladaComposer.prototype.buildNode = function (data) {
+  const outer = own;
+  own = [];
+  try {
+    const node = buildNode.call(this, data);
+    for (const object of own) object.userData.beside = object.parent !== null && object.parent.children.length > 1;
+    return node;
+  } finally {
+    own = outer;
+  }
+};
+ColladaComposer.prototype.buildObjects = function (geometries, materials) {
+  const objects = buildObjects.call(this, geometries, materials);
+  own.push(...objects);
+  return objects;
 };

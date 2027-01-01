@@ -92,9 +92,9 @@ test("a large body is not read, and a missing length is no reason to lose a coun
 });
 
 test("only the site itself counts", async () => {
-  assert.equal((await written(request("sample", { origin: "https://leo-zh9.github.io" }))).length, 1, "the copy on GitHub Pages");
+  assert.equal((await written(request("sample"))).length, 1);
   for (const origin of [null, "null", "", SITE_URL, "http://compair-cad.vercel.app", "https://compair-git-main-leo.vercel.app",
-    "https://compair-cad.vercel.app.evil.com", "https://compair-cad.vercel.app:8443", "http://localhost:3000"])
+    "https://leo-zh9.github.io", "https://compair-cad.vercel.app.evil.com", "https://compair-cad.vercel.app:8443", "http://localhost:3000"])
     assert.deepEqual(await written(request("sample", { origin })), [], String(origin));
 });
 

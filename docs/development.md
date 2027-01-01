@@ -42,7 +42,7 @@ services/api/bin/compair analyze -exhaustive assembly.step
 | Command | What it does |
 | --- | --- |
 | `make test` | Go and Python checks |
-| `make samples` | Rebuild the samples of the site |
+| `make samples` | Rebuild the earlier samples with the exact STEP engine. For those in the menu see the [site guide](../site/README.md) |
 | `make datasets` | Fetch the public revision pairs |
 | `make fixtures` | Rebuild the controlled cases, needs FreeCAD |
 | `make workloads` | Build the benchmark assemblies, needs FreeCAD |
@@ -78,4 +78,4 @@ The STEP tools keep extracted geometry in `COMPAIR_CACHE`, or in the user cache 
 
 ## Deployment
 
-Vercel publishes `site/` from a chosen commit of `main`, a few times a day at most. A merge alone does not publish it. GitHub Pages builds the same app under `/compair/` when enabled, and fails when `site/out/` is over 28 MB.
+Vercel publishes `site/` from a chosen commit of `main`, a few times a day at most. A merge alone does not publish it.

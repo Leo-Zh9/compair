@@ -50,10 +50,12 @@ test("a part that one version only hides is compared, and not called removed", a
 });
 
 test("a changed FreeCAD part is reshaped, and what is not read is said", async () => {
-  const one = (name) => file([["Box", "Part::Box", shape(name), true]]), run = async (a, b) => (await compare({ name: "a.fcstd", bytes: a }, { name: "b.fcstd", bytes: b }, reader)).report;
+  const one = (name, ...saved) => file([["Box", "Part::Box", shape(name), true]], {}, ...saved), run = async (a, b) => (await compare({ name: "a.fcstd", bytes: a }, { name: "b.fcstd", bytes: b }, reader)).report;
   assert.deepEqual((await run(one("box.brp"), one("grown.brp"))).changes.map((c) => c.category), ["geometry_modified"]);
   const same = await run(one("box.brp"), one("box.brp"));
   assert.deepEqual([same.changes, same.remarks ?? []], [[], []]);
+  const later = await run(one("box.brp"), one("box.brp", new Date(2026, 0, 2)));
+  assert.deepEqual([later.changes, later.remarks.map((r) => r.text)], [[], ["Hidden objects and colors were not compared."]]);
   const elsewhere = `<Property name="LinkedObject"><XLink file="other.FCStd" name="Box"/></Property>`;
   assert.match((await read(file([["Box", "Part::Box", shape("box.brp"), true], ["Far", "App::Link", elsewhere, true], ["Net", "Mesh::Feature", "", true]]))).warning, /other FreeCAD files.*Meshes/);
 });

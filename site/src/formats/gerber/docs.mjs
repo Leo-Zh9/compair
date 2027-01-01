@@ -1,6 +1,6 @@
 export const docs = {
   readme: [
-    "| Gerber, Excellon drill | Pads, tracks, areas, holes and slots of one layer of a circuit board. The Action reviews them only when `paths` names them |",
+    "| Gerber, Excellon drill | Pads, tracks, areas, holes and slots of one layer of a circuit board |",
   ],
   guide: [
     "| Gerber RS-274X, X2 and X3 | Place, shape and size of pads, tracks and areas in one layer of a circuit board | Apertures, macros, arcs, areas, step and repeat, block apertures and polarity are read. Names of nets and parts are not compared. |",
