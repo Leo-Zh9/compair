@@ -1141,6 +1141,16 @@ esac""")
         self.assertIn("> <img", comment)
         self.assertNotIn("| File |", comment)
 
+    def test_setup_counts_each_file_once(self):
+        part = {"a.step": "1", "hull.3dm": "1", "case.FCStd": "1", "plan.dwg": "1", "old.sldprt": "1"}
+        for text in self.set_up([part], paths="*")[:2]:
+            self.assertIn("\n4 files here can be reviewed: 1 3DM, 1 DWG, 1 FCSTD, 1 STEP. ", text)
+            self.assertIn("\n1 CAD file cannot be read: 1 SLDPRT. ", text)
+        here = Path(__file__).parent
+        readable = re.search(r'^FORMATS="(.*)"$', (here / "report.sh").read_text(), re.M)[1].split()
+        others = re.search(r'^OTHER = \("(.*?)"\)', (here / "setup.py").read_text(), re.M | re.S)[1].split()
+        self.assertEqual(set(readable) & set(others), set())
+
     def test_no_policy_applies_to_the_example(self):
         self.fake("node", """echo '{"changes": [{"category": "removed", "name": "lid"}]}' > "${!#}"; [[ -z "$FAIL_ON" ]]""")
         for text in self.set_up([{"a.stl": "1"}, {"a.stl": "2"}], FAIL_ON="removed")[:2]:
