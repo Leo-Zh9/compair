@@ -33,7 +33,7 @@ function skip(bytes: Uint8Array, i: number) {
 
 // Some programs leave a color or a property without what it refers to, and everything else is there.
 function shapesMissing(bytes: Uint8Array, missing: Set<number>) {
-  for (const written of textOf(bytes).split(/;\s*(?:\/\*[^]*?\*\/\s*)*(?=#\d+\s*(?:=|\/\*))/)) {
+  for (const written of textOf(bytes).split(/;\s*(?:\/\*(?:[^*]|\*(?!\/))*\*\/\s*)*(?=#\d+\s*(?:=|\/\*))/)) {
     const entity = written.replace(/'[^']*'/g, "");
     if (!entity.match(/#\d+/g)?.some((ref) => missing.has(+ref.slice(1)))) continue;
     if (entity.toUpperCase().match(/[A-Z]\w*(?=\s*\()/g)?.some((type) => SHAPE.test(type) && !OTHER.test(type))) return true;

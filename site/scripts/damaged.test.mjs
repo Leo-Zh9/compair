@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { test } from "node:test";
 import { strToU8, zipSync } from "fflate";
 import { compare } from "../src/formats/compare.ts";
@@ -172,4 +173,21 @@ test("a number of a robot with a letter in it is refused, and not read as a hexa
   const arm = (size) => file("arm.urdf", `<robot name="r"><link name="a"><visual><geometry><box size="${size}"/></geometry></visual></link></robot>`);
   assert.deepEqual((await compare(arm("1 2e-3 .5"), arm("1 0.002 0.5"))).report.changes, []);
   await assert.rejects(compare(arm("1 0.003 0.5"), arm("1 0x003 0.5")), /Missing or invalid numeric value/);
+});
+
+test("many comments in a row do not hold a file up", () => {
+  // In a process of its own, as a pattern that hangs cannot be stopped from inside.
+  const at = (path) => JSON.stringify(new URL(path, import.meta.url).href);
+  const run = spawnSync(process.execPath, ["--no-warnings", "--input-type=module", "-e", `
+    import { strToU8, zipSync } from "fflate";
+    import { compare } from ${at("../src/formats/compare.ts")};
+    import { damagedStep } from ${at("../src/formats/damagedStep.ts")};
+    console.log(damagedStep(strToU8("ISO-10303-21;" + "/* made by hand */ ".repeat(60) + "HEADER;ENDSEC;DATA;#1=COLOUR_RGB(#77);ENDSEC;END-ISO-10303-21;")));
+    const part = (prefix) => ({ name: "a.3mf", bytes: zipSync({ "3D/3dmodel.model": strToU8("<!-- made by hand -->".repeat(60) + "<" + prefix + 'model unit="millimeter"></' + prefix + "model>") }) });
+    for (const prefix of ["", "m:"]) await compare(part(prefix), part(prefix), () => {}).catch((error) => console.log(error.message));`],
+  { encoding: "utf8", timeout: 5000, cwd: new URL("..", import.meta.url) });
+  assert.equal(run.error, undefined);
+  const said = run.stdout.trim().split("\n");
+  assert.match(said[0], /^At least one STEP file is damaged\. Data such as a color or a property is missing/, run.stderr);
+  assert.equal(said.length, 3, run.stdout);
 });
