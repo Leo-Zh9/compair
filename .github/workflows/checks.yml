@@ -52,6 +52,7 @@ jobs:
       - run: npm run build
       - run: npx playwright install --with-deps chromium
       - name: Browser review
+        timeout-minutes: 12 # less than the job, so that the pictures are still kept
         env:
           SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
         run: |

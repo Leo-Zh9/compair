@@ -3449,7 +3449,7 @@ async function studioSampleAbort() {
       if(action==="replace") await chooseSample(p,"Satellite Board");
       if(action==="leave") await p.getByRole("link",{name:SITE_NAME+" home",exact:true}).click();
       // After Cancel the pointer can be over the list of samples, which loads them again.
-      await p.waitForFunction(()=>window.sampleFetches.slice(0,3).every(e=>e.aborted));
+      await p.waitForFunction(()=>window.sampleFetches.length>=3 && window.sampleFetches.slice(0,3).every(e=>e.aborted));
       for(const request of await Promise.all(failed)) assert.match(request.failure()?.errorText??"",/ABORTED/);
       if(action==="replace") {
         await p.getByRole("group",{name:"Detected changes"}).waitFor();
@@ -5001,6 +5001,7 @@ assert.ok(!unknown?.length, `There is no check ${unknown}. Choose from ${all.map
 const failures = new Map();
 let current;
 const failed = (error) => {
+  process.exitCode = 1;
   const pictures = error?.pictures ?? [];
   delete error?.pictures;
   console.error(error);
@@ -5014,9 +5015,8 @@ for (const check of ONLY ? all.filter(({ name }) => ONLY.split(",").includes(nam
   current = check.name;
   const start = performance.now();
   try { await check(); } catch (error) { failed(error); }
+  await new Promise(setImmediate); // an error that nobody waited for arrives now
   console.log(`${current}: ${((performance.now() - start) / 1000).toFixed(1)} s`);
 }
-if (failures.size) {
+if (failures.size)
   console.error(`\n${failures.size} failed:\n${[...failures].map(([name, message]) => `  ${name}: ${message}`).join("\n")}`);
-  process.exitCode = 1;
-}
