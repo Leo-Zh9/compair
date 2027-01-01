@@ -27,7 +27,7 @@ export async function checkDocs() {
       const prefix = new URL(root).pathname.replace(/\/$/, "");
       assert.equal(await page.getByRole("link", { name: "Compare files", exact: true }).getAttribute("href"), prefix + "/studio/?files=1");
       assert.equal(await page.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name: "GitHub" }).getAttribute("href"), "https://github.com/Leo-Zh9/compair");
-      assert.deepEqual(await page.locator(".docs-extensions").allTextContents().then(rows => [...rows.join(" ").matchAll(/\(([^)]+)\)/g)].flatMap(match => match[1].split(", "))), [".step", ".stp", ".iges", ".igs", ".brep", ".stl", ".obj", ".3mf", ".glb", ".gltf", ".dae", ".urdf", ".xacro", ".dxf"]);
+      assert.deepEqual(await page.locator(".docs-extensions").allTextContents().then(rows => [...rows.join(" ").matchAll(/\(([^)]+)\)/g)].flatMap(match => match[1].split(", "))), [".step", ".stp", ".iges", ".igs", ".brep", ".stl", ".obj", ".3mf", ".glb", ".gltf", ".dae", ".urdf", ".xacro", ".sdf", ".dxf"]);
       await page.keyboard.press("Tab");
       const skip = page.getByRole("link", { name: "Skip to documentation" });
       await skip.focus();
