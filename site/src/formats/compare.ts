@@ -592,6 +592,11 @@ async function compareOnce(
     const text = `${which} loose surfaces that do not meet, so ${heap ? "all parts read as one" : "some surfaces read as parts of their own"}.`;
     remark(result.report, { kind: "loose_surfaces", text, differs: false });
   }
+  const moved = Math.max(...[a, b].map((file) => file.places?.filter(Boolean).length ?? 0));
+  if (moved) {
+    const text = `${count(moved, "solid")} in an IGES file ${moved === 1 ? "has" : "have"} a place of ${moved === 1 ? "its" : "their"} own that was not read, so ${moved === 1 ? "it" : "they"} can be drawn in the wrong place and moves can be missed.`;
+    remark(result.report, { kind: "not_compared", text, differs: a.places?.join() !== b.places?.join() });
+  }
   const undrawn = notDrawn(result.scene);
   if (undrawn.length) {
     result.report.undrawn = undrawn;

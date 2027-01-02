@@ -54,6 +54,7 @@ export interface Parsed {
   hidden?: number; // objects that only one of the files shows
   units?: string; // of the properties in an IFC file
   loose?: "sorted" | "apart"; // an IGES file without solids: its surfaces were sorted into parts, or they do not meet
+  places?: string[]; // the matrix that moves each solid in an IGES file, which is not applied, if any has one
 }
 
 export interface Tolerances {

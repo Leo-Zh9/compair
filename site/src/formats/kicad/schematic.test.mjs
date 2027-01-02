@@ -109,6 +109,12 @@ test("other sheets are listed by name and file", async () => {
   assert.ok(report.notes.some((note) => /not opened/.test(note)));
 });
 
+test("a sheet that is used twice lists each reference that changed, also when two were swapped", async () => {
+  const used = (...names) => [resistor("R1", 10, 10, { own: r1, extra: `(instances (project "p" ${names.map((name, i) => `(path "/top/${i}" (reference "${name}") (unit 1))`).join(" ")}))` })];
+  for (const [now, expected] of [[["R1", "R2"], []], [["R1", "R3"], ["R1, R2 → R1, R3"]], [["R2", "R1"], ["R1, R2 → R2, R1"]]])
+    assert.deepEqual(await rows(used("R1", "R2"), used(...now)), expected.map((change) => `R1 · reference | Property changed | ${change}`));
+});
+
 test("a newer KiCad that writes more defaults makes no changes", async () => {
   const now = [resistor("R1", 10, 10, { own: r1, extra: '(exclude_from_sim no) (dnp no) (in_pos_files yes) (property "Description" "Resistor" (at 0 0 0) (effects (hide yes)))' })];
   const { report, rows } = await found(sheet([resistor("R1", 10, 10, { own: r1 })]), sheet(now, { version: 20250114 }));

@@ -61,6 +61,7 @@ The `compair` command and the GitHub Action check STEP pairs [exactly](geometry.
 - Parts of an assembly that are STEP files of their own are not opened, and the report says so. Export the assembly as one file.
 - STEP in XML, compressed IGES and binary BREP cannot be read.
 - Many programs write loose surfaces to an IGES file and no solids. The groups in the file then say which surfaces are one part. Without groups, surfaces that meet at their corners are one part.
+- A solid in an IGES file can have a matrix that moves it. It is not applied, and the report says so.
 - A BREP has no unit and is read in millimetres, unless you choose another one.
 
 ## FreeCAD
