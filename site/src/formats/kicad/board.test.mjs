@@ -138,6 +138,18 @@ test("changed rules of a net class and nets in another class are listed", async 
   const [two, three, one] = [nets(["", "GND", "VCC"], ["VCC"]), nets(["", "GND", "VCC", "+5V"], ["VCC", "+5V"]), nets(["", "GND"], [])];
   assert.deepEqual([await classRows(two, three), await classRows(three, two)], [["Net +5V · net class | Property changed | — → Power"], ["Net +5V · net class | Property changed | Power → —"]]);
   assert.deepEqual([await classRows(one, two), await classRows(two, one)], [["Net VCC · net class | Property changed | Default → Power"], ["Net VCC · net class | Property changed | Power → Default"]]);
+  // A new net on a pad of a net that lives on is new, and did not leave the class of that one. With another name only, it is the same net.
+  const pad = (to, names, power) => board([track(1, 1, 9, 1, "GND", { numbers: names }), resistor("R1", 5, 5, { own: r1, to, numbers: names })],
+    { version: 20171130, numbers: names, head: rules("Default", { of: names.slice(1).filter((name) => !power.includes(name)) }) + rules("Power", { width: 0.5, of: power }) });
+  const [onGround, onNew, alsoPower] = [pad("GND", ["", "GND"], ["GND"]), pad("Net-(R1-Pad2)", ["", "GND", "Net-(R1-Pad2)"], ["GND"]), pad("SIG", ["", "GND", "SIG"], ["GND", "SIG"])];
+  assert.deepEqual([await classRows(onGround, onNew), await classRows(onNew, onGround)], [[], []]);
+  assert.deepEqual([await classRows(onGround, alsoPower), await classRows(alsoPower, onGround)], [["Net SIG · net class | Property changed | — → Power"], ["Net SIG · net class | Property changed | Power → —"]]);
+  assert.deepEqual(await classRows(onNew, pad("OUT", ["", "GND", "OUT"], ["GND", "OUT"])), ["Net OUT · net class | Property changed | Default → Power"]);
+  // An automatic name that another net has now does not live on.
+  const twice = (names, power) => board([resistor("R1", 5, 5, { own: r1, to: names[2], numbers: names }), resistor("R2", 15, 5, { own: r2, to: names[3], numbers: names })],
+    { version: 20171130, numbers: names, head: rules("Default", { of: names.slice(1).filter((name) => name !== power) }) + rules("Power", { width: 0.5, of: [power] }) });
+  const [first, renumbered] = [twice(["", "GND", "Net-(R1-Pad2)", "Net-(R2-Pad2)"], "Net-(R1-Pad2)"), twice(["", "GND", "Net-(R2-Pad2)", "Net-(R3-Pad2)"], "Net-(R2-Pad2)")];
+  assert.deepEqual([await classRows(first, renumbered), await classRows(renumbered, first)], [[], []]);
   // KiCad 6 and later have them in another file.
   const { report: crossed, rows: none } = await found(old(...before), board([resistor("R1", 5, 5, { own: r1 })]));
   assert.ok(!none.some((row) => /class/.test(row)));
