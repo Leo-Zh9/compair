@@ -32,26 +32,50 @@ const plain = (type: string) => type.replace(/^Ifc/, "").replace(/StandardCase$|
 
 function checked(bytes: Uint8Array) {
   const head = new TextDecoder("latin1").decode(bytes.subarray(0, 20_000));
-  if (/^PK/.test(head)) throw new Unsupported("Unzip the IFC file first. This one is compressed.");
   if (/^[^\w]*<\?xml|^[^\w]*<\w*:?ifc/i.test(head)) throw new Unsupported("Export the IFC file in the usual form. The XML form cannot be read.");
   const schema = /^\s*ISO-10303-21\s*;[^]*?\bFILE_SCHEMA\s*\(\s*\(\s*'([^']*)'/i.exec(head)?.[1].trim().toUpperCase();
   if (!schema?.startsWith("IFC")) throw new Damaged("This is not an IFC file, or it is damaged. Download or export it again.");
-  if (!/^IFC(?:2X3|4|4X3|4X3_ADD2)$/.test(schema)) throw new Unsupported("Export the IFC file as IFC2x3, IFC4 or IFC4.3. This version cannot be read.");
+  if (!/^IFC(?:2X3|4|4X[1-3]|4X3_(?:RC[1-4]|ADD[12]))$/.test(schema)) throw new Unsupported("Export the IFC file as IFC2x3, IFC4 or IFC4.3. This version cannot be read.");
   return damagedStep(bytes, "IFC");
+}
+
+// The drafts of IFC4.3 have a type for each kind of ground. The final one has a single type and names the kind beside
+// it, which is returned for each object. What the library does not know it would leave out without a word, so the names
+// of all types are returned too.
+function renamed(bytes: Uint8Array) {
+  const text = new TextDecoder("latin1").decode(bytes), types = new Set<string>(), ground = new Map<number, string>(), pieces: Uint8Array[] = [];
+  if (!/FILE_SCHEMA\s*\(\s*\(\s*'\s*IFC4X/i.test(text.slice(0, 20_000))) return { bytes, types, ground };
+  let from = 0;
+  for (const { 0: all, 1: id, 2: written, index } of text.matchAll(/#(\d+)\s*=\s*(IFC\w+)/gi)) {
+    const type = written.toUpperCase(), kind = /^IFC(SOLID|VOID|WATER)STRATUM$/.exec(type)?.[1];
+    types.add(kind ? "IFCGEOTECHNICALSTRATUM" : type);
+    if (!kind) continue;
+    ground.set(+id, kind);
+    pieces.push(bytes.subarray(from, index + all.length - written.length), new TextEncoder().encode("IFCGEOTECHNICALSTRATUM"));
+    from = index + all.length;
+  }
+  return { bytes: pieces.length ? joined([...pieces, bytes.subarray(from)]) : bytes, types, ground };
+}
+
+function joined(pieces: Uint8Array[]) {
+  const whole = new Uint8Array(pieces.reduce((sum, { length }) => sum + length, 0));
+  let at = 0;
+  for (const piece of pieces) whole.set(piece, at), at += piece.length;
+  return whole;
 }
 
 // Starts the library. What is returned reads the file.
 export async function ifc(api: IfcAPI, locate: ((file: string) => string) | undefined, bytes: Uint8Array): Promise<() => Parsed> {
-  const damaged = checked(bytes), said: string[] = [], { log } = console;
+  const damaged = checked(bytes), known = renamed(bytes), said: string[] = [], { log } = console;
   // The library only writes to the console what it could not read. It takes the console when it starts.
   console.log = (...words) => void said.push(words.join(" "));
   const started = api.Init(locate, true);
   console.log = log;
   await started;
-  return () => read(api, bytes, said, damaged);
+  return () => read(api, known, said, damaged);
 }
 
-function read(api: IfcAPI, bytes: Uint8Array, said: string[], damaged?: string): Parsed {
+function read(api: IfcAPI, { bytes, types, ground }: ReturnType<typeof renamed>, said: string[], damaged?: string): Parsed {
   const file = api.OpenModel(bytes, { CIRCLE_SEGMENTS: SEGMENTS, TAPE_SIZE: 2 ** 20 });
   if (file < 0) throw new Damaged("This IFC file cannot be read. Export it again.");
   const line = (id: number) => (api.GetLineType(file, id) ? api.GetLine(file, id) : { expressID: id, type: 0 }) as Line; // a property can be missing
@@ -110,6 +134,8 @@ function read(api: IfcAPI, bytes: Uint8Array, said: string[], damaged?: string):
   const factsOf = (object: Line) => {
     const facts: Facts = {}, type = kind.get(object.expressID), by = type === undefined ? undefined : line(type);
     for (const key of ["Description", "ObjectType", "LongName", "Tag", "PredefinedType"]) if (text(object[key])) facts[key] = text(object[key]);
+    const earth = ground.get(object.expressID);
+    if (earth) facts.PredefinedType = earth;
     if (by && text(by.Name)) facts.type = text(by.Name);
     // What the object says itself goes before what its type says.
     Object.assign(facts, gathered([...refs(by?.HasPropertySets), ...(tied.get(type ?? -1) ?? [])]), gathered(tied.get(object.expressID) ?? []));
@@ -140,9 +166,12 @@ function read(api: IfcAPI, bytes: Uint8Array, said: string[], damaged?: string):
   const meshOf = (id: number) => {
     const geometry = api.GetGeometry(file, id), known = meshes.get(id) ?? [];
     const corners = api.GetVertexArray(geometry.GetVertexData(), geometry.GetVertexDataSize()); // each with its normal
-    const positions = new Float32Array(corners.length / 2), index = api.GetIndexArray(geometry.GetIndexData(), geometry.GetIndexDataSize()).slice();
+    const positions = new Float32Array(corners.length / 2); let index = api.GetIndexArray(geometry.GetIndexData(), geometry.GetIndexDataSize()).slice();
     for (let i = 0; i < positions.length; i++) positions[i] = corners[2 * i - (i % 3)];
     geometry.delete();
+    // A terrain marks the triangles that are a hole in it with a number below zero.
+    const flags = api.GetNameFromTypeCode(api.GetLineType(file, id)) === "IfcTriangulatedIrregularNetwork" ? (line(id).Flags as Value[]) : [];
+    if (3 * flags.length === index.length) index = index.filter((_, i) => +flags[Math.floor(i / 3)].value! >= 0);
     let mesh = known.find((other) => same(other.index, index) && same(other.positions, positions));
     if (!mesh) meshes.set(id, [...known, (mesh = { positions, index })]);
     return mesh;
@@ -163,6 +192,7 @@ function read(api: IfcAPI, bytes: Uint8Array, said: string[], damaged?: string):
   };
 
   // What the file says about an object that is not drawn: its words, and its numbers.
+  const history = api.GetTypeCodeFromName("IFCOWNERHISTORY");
   const definition = (id: number) => {
     const numbers: number[] = [], words: string[] = [], seen = new Set<number>();
     const visit = (at: number) => {
@@ -170,6 +200,7 @@ function read(api: IfcAPI, bytes: Uint8Array, said: string[], damaged?: string):
       seen.add(at);
       if (!api.GetLineType(file, at)) return;
       const { type, arguments: list } = api.GetRawLineData(file, at);
+      if (type === history) return; // who exported it, and when
       words.push(String(type));
       const say = (value: unknown): void => {
         if (Array.isArray(value)) return value.forEach(say);
@@ -200,7 +231,7 @@ function read(api: IfcAPI, bytes: Uint8Array, said: string[], damaged?: string):
     if (left) { leave(left); continue; }
     said.length = 0;
     const made = shape === undefined ? undefined : drawn(id, name || plain(type), path);
-    for (const words of said) if (words.includes("[error]") && !HARMLESS.test(words)) unread.add(Number(/\d+$/.exec(words.trim())?.[0] ?? 0));
+    for (const words of said) if (words.includes("[error]") && !HARMLESS.test(words)) unread.add(Number(/\d+$/.exec(words.trim())?.[0]) || refs(object.ObjectPlacement)[0] || id);
     if (!made) {
       const surfaces = shape !== undefined && refs(line(shape).Representations).map(line).some((r) => !LINES.test(text(r.RepresentationType)) && !LINES.test(text(r.RepresentationIdentifier)));
       if (surfaces) undrawn++;
@@ -222,6 +253,7 @@ function read(api: IfcAPI, bytes: Uint8Array, said: string[], damaged?: string):
       addPiece(unmeasured, noun, words, numbers);
     }
   };
+  for (const type of types) if (/unknown/.test(api.GetNameFromTypeCode(api.GetTypeCodeFromName(type)))) for (const id of all(type)) unread.add(id);
   tally("unreadable piece", unread);
   tally("map reference", all("IFCMAPCONVERSION"));
   const units = all("IFCUNITASSIGNMENT").flatMap((id) => refs(line(id).Units)).map((id) => JSON.stringify(definition(id))).sort().join();

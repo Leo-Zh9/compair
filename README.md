@@ -111,7 +111,7 @@ Studio reads all of these. The last column marks the ones that the workflow abov
 | SVG, LightBurn (Beta) | Outlines for laser cutting by layer and color, not cut settings | |
 | Gerber, Excellon drill | Pads, tracks, areas, holes and slots of one layer of a circuit board | |
 | KiCad boards (`.kicad_pcb`) | Footprints, pads, tracks, vias, zones, graphics, texts and the board outline | |
-| KiCad schematics (`.kicad_sch`) | Symbols and their fields, labels, wires, and which pins are connected on the sheet | |
+| KiCad schematics (`.kicad_sch`, older `.sch`) | Symbols and their fields, labels, wires, and which pins are connected on the sheet. Connections are not compared in `.sch` files | |
 | Eagle boards (`.brd`) and schematics (`.sch`) | Parts, pads, tracks, vias, polygons, graphics and texts; symbols, labels, wires and the pins on each net, on all sheets | |
 | GDSII chip layouts (`.gds`) | Shapes, paths, texts and placed cells, for each cell and layer | |
 

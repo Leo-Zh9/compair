@@ -38,7 +38,20 @@ export const drawn: typeof solids = {
   ellipsoid: (x, y, z) => new SphereGeometry(1, 20, 14).scale(x, y, z),
 };
 
+// XML wants its declaration before every comment. Gazebo 11 and older read it after one too, and there are files with it there.
+const late = (start: string) => start.replace(/(<!--[^]*?-->)|<\?xml\s[^>]*\?>/g, (all, comment, at) => comment ?? (at ? "" : all));
 const unplaced = () => new Unsupported("The file has a pose that cannot be worked out. Correct the file or export it again.");
+const standsInside = "A part depends on an included file. Expand this file with gz sdf -p before comparing.";
+const closed = () => new Unsupported(standsInside);
+// A place, or nothing when only an included file could tell it.
+function told<T>(place: () => T) {
+  try {
+    return place();
+  } catch (error) {
+    if (error instanceof Unsupported && error.message === standsInside) return undefined;
+    throw error;
+  }
+}
 const template = () => new Unsupported("Expand the template to plain SDF before comparing.");
 // What a plugin holds is its own matter, and only compared as text.
 export const templated = ({ name, a, text = "", children }: Tag): boolean => name !== "plugin" &&
@@ -69,17 +82,20 @@ function lazy<T>(make: () => T) {
     if (busy) throw unplaced();
     if (value === undefined) {
       busy = true;
-      value = make();
-      busy = false;
+      try {
+        value = make();
+      } finally {
+        busy = false;
+      }
     }
     return value;
   };
 }
 
 // The names that poses can refer to, in a world or in a model. A place is given in the frame of its scope.
-type Node = { at: () => Matrix4; scope?: Scope };
+type Node = { at: () => Matrix4; scope?: Scope; included?: true };
 type Naming = (t: Tag, node: Node) => string; // tells the scope, and returns the name
-type Scope = { own: string; path: string; names: Map<string, Node>; world: () => Matrix4 };
+type Scope = { own: string; path: string; names: Map<string, Node>; world: () => Matrix4; links: string[] }; // links: the ids of those in it, also in models inside it
 function find(scope: Scope, name: string): Matrix4 {
   const node = scope.names.get(name);
   if (node) return node.at();
@@ -89,14 +105,15 @@ function find(scope: Scope, name: string): Matrix4 {
     const model = scope.names.get(name.slice(0, i));
     if (model?.scope) return model.at().clone().multiply(find(model.scope, name.slice(i + 2)));
   }
-  throw unplaced();
+  // Who stands in an include without a name, or in a merged one, cannot be told.
+  throw [...scope.names].some(([own, node]) => node.included && (own.startsWith("include ") || name === own || name.startsWith(own + "::"))) ? closed() : unplaced();
 }
 
 export function sdf(text: string): Document {
   // Such a template is no XML, so the reader would call it damaged.
   if (/<%|\{%/.test(text.replace(/<!--[^]*?-->/g, ""))) throw template();
   if (!/^\s*</.test(text)) throw new Unsupported("Only SDF files of Gazebo can be compared.");
-  const top = tree(text),
+  const top = tree(text.replace(/^(?:\s+|<!--[^]*?-->|<\?xml\s[^>]*\?>)*/, late)),
     file = child(top, "sdf");
   const version = Number(/^1\.(\d+)$/.exec(file?.a.version?.trim() ?? "")?.[1]);
   if (!file && !child(top, "gazebo")) throw new Unsupported("Only SDF files of Gazebo can be compared.");
@@ -106,6 +123,7 @@ export function sdf(text: string): Document {
   const items: Document["items"] = new Map(),
     unmeasured: Unmeasured = new Map();
   let references = false,
+    included = false, unplacedInclude = false, loose = false,
     count = 0;
   // What is read is taken out of its element. So what is still there at the end was not compared.
   const read = new Map<Tag, string>([[file, "sdf"]]);
@@ -155,11 +173,11 @@ export function sdf(text: string): Document {
     const matrix = new Matrix4().makeRotationFromQuaternion(new Quaternion(...turn).normalize()).setPosition(...(xyz as [number, number, number]));
     return { xyz, turn: angles(matrix), frame, matrix };
   }
-  function write(item: Pick<Shape, "fields" | "places">, name: string, { xyz, turn, frame, matrix }: ReturnType<typeof pose>, place: Pick<Placed, "frame" | "implied">, model: Matrix4) {
+  function write(item: Pick<Shape, "fields" | "places">, name: string, { xyz, turn, frame, matrix }: ReturnType<typeof pose>, place: Pick<Placed, "frame" | "implied">, model?: Matrix4) {
     item.fields.set(name + " xyz (m)", xyz.map(tidy).join(" "));
     item.fields.set(name + " rpy (rad)", turn.map(tidy).join(" "));
     if (frame) item.fields.set(name + " relative_to", frame);
-    (item.places ??= new Map()).set(name, { ...place, own: flat(matrix), model: flat(model) });
+    (item.places ??= new Map()).set(name, { ...place, own: flat(matrix), model: model && flat(model) });
   }
   // The values of an element, each in an element of its own.
   function list(fields: Item["fields"], tag: Tag | undefined, label: string, names: Record<string, string>, unit = (name: string) => "", text = (name: string, value: string) => numeric(value, 1)) {
@@ -168,7 +186,6 @@ export function sdf(text: string): Document {
 
   const later: (() => void)[] = []; // once every name is known
   function enter(tag: Tag, scope: Scope) {
-    if (child(tag, "include")) throw new Unsupported("Expand the includes with gz sdf -p before comparing.");
     const name: Naming = (t, node) => {
       const own = required(attribute(t, "name"));
       // Up to version 1.6 a joint can have the name of a link. There a pose means the link.
@@ -189,12 +206,41 @@ export function sdf(text: string): Document {
         item.parts.push(marker(path, scope.world().clone().multiply(at()), 0.008));
       });
     }
+    for (const t of all(tag, "include")) include(t, scope);
     for (const t of all(tag, "joint")) joint(t, scope, name);
+  }
+
+  // The model in the other file is not read. So it is one item, with what this file says about it. Its name and its pose
+  // can stand in that file only. Then they are not known, and nothing here can stand on it.
+  function include(t: Tag, scope: Scope) {
+    const text = canonical(t), posed = !!child(t, "pose"), p = pose(t), home = p.frame ?? scope.own;
+    const uri = required(value(t, "uri")), written = value(t, "name"), merged = yes(attribute(t, "merge"));
+    if (take(t, "placement_frame")) throw closed();
+    const at = lazy(() => {
+      if (!posed) throw closed();
+      return find(scope, home).clone().multiply(p.matrix);
+    });
+    if (written && !merged && scope.names.has(written)) throw new Error("Duplicate name or oversized robot.");
+    // What is merged has no name of its own.
+    scope.names.set(written && !merged ? written : "include " + scope.names.size, { at, included: true });
+    included = true;
+    if (!posed) unplacedInclude = true;
+    const folder = (/\/models\/([^/]+)/.exec(uri) ?? /^\w+:\/\/([^/]+)/.exec(uri))?.[1] ?? uri, name = scope.path + (written ?? folder);
+    let id = written ? "model:" + name : "include:" + name + text;
+    while (!written && items.has(id)) id += "+";
+    const from = (here: unknown) => (here ? "this file" : "the included file");
+    const item = add(id, { name, level: "model", fields: new Map([["include uri", uri], ["name from", from(written)], ["pose from", from(posed)]]) });
+    read.set(t, "include " + name);
+    if (merged) item.fields.set("include merge", "true");
+    later.push(() => {
+      if (posed) write(item, "pose", p, { frame: home }, at());
+      item.parts.push(marker(name, posed ? scope.world().clone().multiply(at()) : scope.world()));
+    });
   }
 
   function model(t: Tag, scope: Scope, name: Naming, root = false) {
     const p = pose(t), home = p.frame ?? scope.own, placed = attribute(t, "placement_frame"), canonicalLink = attribute(t, "canonical_link");
-    const inner: Scope = { own: "__model__", path: "", names: new Map(), world: lazy(() => scope.world().clone().multiply(at())) };
+    const inner: Scope = { own: "__model__", path: "", names: new Map(), world: lazy(() => scope.world().clone().multiply(at())), links: [] };
     // With a placement frame the pose is that of a frame inside the model.
     const at = lazy(() => {
       const place = find(scope, home).clone().multiply(p.matrix);
@@ -211,6 +257,8 @@ export function sdf(text: string): Document {
       item.parts.push(marker(item.name, inner.world()));
     });
     enter(t, inner);
+    item.holds = inner.links;
+    for (const id of inner.links) scope.links.push(id);
   }
 
   function link(t: Tag, scope: Scope, name: Naming) {
@@ -218,6 +266,7 @@ export function sdf(text: string): Document {
     const at = lazy(() => find(scope, home).clone().multiply(p.matrix));
     const own = name(t, { at }), path = scope.path + own;
     const item = add("link:" + path, { name: path, level: "link", fields: new Map(), shapes: [] }), { fields } = item;
+    scope.links.push("link:" + path);
     later.push(() => write(item, "pose", p, { frame: home }, at()));
     const inertial = take(t, "inertial");
     if (inertial) {
@@ -275,8 +324,10 @@ export function sdf(text: string): Document {
     const full = (link: string) => (link === "world" && !scope.names.has(link) ? link : scope.path + link);
     fields.set("parent link", full(parent)).set("child link", full(target));
     later.push(() => {
-      write(item, "pose", p, { frame: p.frame ?? target, implied: !p.frame }, at());
-      drawJoint(item, scope.world().clone().multiply(find(scope, parent)), scope.world().clone().multiply(at()));
+      const [start, end] = [() => find(scope, parent), at].map(told);
+      write(item, "pose", p, { frame: p.frame ?? target, implied: !p.frame }, end);
+      if (start && end) drawJoint(item, scope.world().clone().multiply(start), scope.world().clone().multiply(end));
+      else loose = true;
     });
     const unit = type === "prismatic" ? "m" : type === "screw" ? "" : "rad";
     const units = (name: string) => !unit ? "" : ["lower", "upper"].includes(name) ? ` (${unit})`
@@ -291,9 +342,9 @@ export function sdf(text: string): Document {
       fields.set(key + " xyz", numeric(xyz, 3));
       if (frame) fields.set(key + " expressed_in", frame);
       later.push(() => {
-        const direction = new Vector3(...numbers(xyz, 3));
-        item.places!.set(key, { frame: frame ?? own, implied: !frame, own: direction.toArray(),
-          model: direction.clone().applyMatrix4((frame ? find(scope, frame) : at()).clone().setPosition(0, 0, 0)).toArray() });
+        const direction = new Vector3(...numbers(xyz, 3)), turned = told(() => (frame ? find(scope, frame) : at()));
+        (item.places ??= new Map()).set(key, { frame: frame ?? own, implied: !frame, own: direction.toArray(),
+          model: turned && direction.clone().applyMatrix4(turned.clone().setPosition(0, 0, 0)).toArray() });
       });
       list(fields, take(axis, "limit"), prefix + "limit", limits, units, limit);
       list(fields, take(axis, "dynamics"), prefix + "dynamics", dynamics);
@@ -313,14 +364,13 @@ export function sdf(text: string): Document {
 
   const roots = file.children.filter((t) => t.name === "world" || t.name === "model");
   if (roots.length !== 1) throw new Unsupported(roots.length ? "Choose an SDF file with one world or one model." : "There is no model in this SDF file.");
-  const space: Scope = { own: "world", path: "", names: new Map(), world: lazy(() => new Matrix4()) };
+  const space: Scope = { own: "world", path: "", names: new Map(), world: lazy(() => new Matrix4()), links: [] };
   attribute(file, "version");
   const world = take(file, "world", "world");
   if (world) {
     const fields = new Map([["name", required(attribute(world, "name"))], ["SDF version", "1." + version]]);
     add("world:", { name: fields.get("name")!, level: "world", fields });
     enter(world, space);
-    if (items.size === 1) throw new Unsupported("There is no model in this SDF file.");
   } else model(take(file, "model", "model")!, space, (t, node) => {
     const own = required(attribute(t, "name"));
     space.names.set(own, node);
@@ -341,11 +391,28 @@ export function sdf(text: string): Document {
   const notes = [
     "SDF at zero joint angles. Review covers poses, links, joints, axes, limits, mass, inertia and shapes. Materials, sensors, plugins, lights, physics and world settings are not compared.",
   ];
-  if (references) notes.unshift("Schematic view. External mesh paths and scales are compared. Referenced files stay unopened.");
-  return { items, notes, unmeasured };
+  if (references) notes.unshift("Schematic view. External mesh paths and scales are compared. Their files stay unopened.");
+  if (loose) notes.unshift("Joints to parts that are not in this file are compared, but not drawn.");
+  if (unplacedInclude) notes.unshift("An include without a pose in this file is drawn at the origin.");
+  return { items, notes, unmeasured, unopened: included ? "Included files were not opened, so changes inside them are not shown." : undefined };
+}
+
+// An include without a name is the old one with the same content, or else with the same address. One that got a name too.
+function matchIncludes(a: Document, b: Document) {
+  const unnamed = (id: string) => id.startsWith("include:");
+  const place = ({ name, fields }: Item) => name.slice(0, name.lastIndexOf("::") + 1) + fields.get("include uri");
+  const rest = (one: Document, other: Document) => [...one.items].filter(([id, { fields }]) => fields.has("include uri") && !other.items.has(id));
+  const old = rest(a, b), ids = new Map<string, string>();
+  for (const both of [true, false])
+    for (const [id, item] of rest(b, a)) {
+      const i = ids.has(id) ? -1 : old.findIndex(([was, before]) => place(before) === place(item) && (both ? unnamed(was) && unnamed(id) : unnamed(was) || unnamed(id)));
+      if (i >= 0) ids.set(id, old.splice(i, 1)[0][0]);
+    }
+  return { ...b, items: new Map([...b.items].map(([id, item]) => [ids.get(id) ?? id, item])) };
 }
 
 export function matchSdf(a: Document, b: Document) {
+  if (a.items.size === 1 && b.items.size === 1 && a.items.has("world:") && b.items.has("world:")) throw new Unsupported("There is no model in these SDF files.");
   if (a.items.has("world:") !== b.items.has("world:")) throw new Unsupported("Compare a world with a world, or a model with a model.");
-  return matchShapes(a, matchJoints(a, b), defaults);
+  return matchShapes(a, matchJoints(a, matchIncludes(a, b)), defaults);
 }

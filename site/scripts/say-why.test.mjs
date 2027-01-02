@@ -19,10 +19,9 @@ const iges = (...entities) => line("Compair", "S", 1) + line("1H,,1H;,5Hplate,9H
   entities.map(([type, numbers], i) => line(`${type},${numbers};`.padEnd(64) + String(2 * i + 1).padStart(8), "P", i + 1)).join("") + line(`S      1G      1D${String(2 * entities.length).padStart(7)}P${String(entities.length).padStart(7)}`, "T", 1);
 
 test("a file that is no STEP, IGES, BREP or OBJ file says so", async () => {
-  const page = "<!DOCTYPE html><html><head><title>Page not found</title></head><body>404: Not Found</body></html>";
   const noise = Uint8Array.from({ length: 20000 }, (_, i) => (i * i * 7919 + i * 31) >> 5);
   for (const [name, type] of [["a.step", "a STEP"], ["a.stp", "a STEP"], ["a.iges", "an IGES"], ["a.igs", "an IGES"], ["a.brep", "a BREP"], ["a.obj", "an OBJ"]])
-    for (const bytes of [new Uint8Array(33499), noise, page])
+    for (const bytes of [new Uint8Array(33499), noise])
       await refused(name, bytes, `This is not ${type} file, or it is damaged. Download or export it again.`, Damaged);
 });
 

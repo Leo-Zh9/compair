@@ -2875,6 +2875,24 @@ test("glTF parts keep the names in the file and one node is one part", async () 
   await assert.rejects(model(file("old.gltf", JSON.stringify({ asset: { version: "1.0" }, nodes: {}, meshes: {} })), "mm", noCad), /It holds glTF 1\.0/);
 });
 
+test("a URDF joint that moved shows its child link in color, and not what hangs on that", async () => {
+  const link = (name) => `<link name="${name}"><visual><geometry><box size="1 1 1"/></geometry></visual></link>`;
+  const joint = (name, parent, child, x, upper = 1) => `<joint name="${name}" type="revolute"><parent link="${parent}"/><child link="${child}"/><origin xyz="${x} 0 0"/><axis xyz="0 1 0"/><limit lower="-1" upper="${upper}" effort="1" velocity="1"/></joint>`;
+  const text = (x, upper) => ({ name: "arm.urdf", bytes: new TextEncoder().encode(`<robot name="r">${link("base")}${link("arm")}${link("hand")}${joint("shoulder", "base", "arm", x, upper)}${joint("wrist", "arm", "hand", 1)}</robot>`) });
+  const shown = async (...now) => {
+    const { report, scene } = await compare(text(1), text(...now), noCad), names = (list) => [...new Set(list.map((o) => o.name))];
+    return [names(scene.head.filter((o) => o.s)), report.changes.map((c) => [c.field, names(c.occ.head.map((i) => scene.head[i]))])];
+  };
+  assert.deepEqual(await shown(2), [["arm", "shoulder"], [["origin xyz (m)", ["shoulder", "arm"]]]]);
+  // A limit moves nothing.
+  assert.deepEqual(await shown(1, 2), [["shoulder"], [["limit upper (rad)", ["shoulder"]]]]);
+  // Two joints that exchanged their names hold other links now, which stand where they were.
+  const two = (...names) => ({ name: "arm.urdf", bytes: new TextEncoder().encode(`<robot name="r">${link("base")}${link("arm")}${link("hand")}${joint(names[0], "base", "arm", 1)}${joint(names[1], "base", "hand", 3)}</robot>`) });
+  const { scene } = await compare(two("left", "right"), two("right", "left"), noCad);
+  assert.deepEqual([...new Set(scene.head.filter((o) => o.s).map((o) => o.name))].sort(), ["left", "right"]);
+  assert.deepEqual(await shown(2, 2), [["arm", "shoulder"], [["origin xyz (m)", ["shoulder", "arm"]], ["limit upper (rad)", ["shoulder"]]]]);
+});
+
 test("URDF defaults and the order of shapes are not changes", async () => {
   const arm = ({ link = "", joint = "", mesh = "", type = "revolute" } = {}) => file("arm.urdf", `<robot name="r"><link name="base"/><link name="tip">
     <inertial>${link}<mass value="1"/></inertial>

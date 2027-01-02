@@ -34,6 +34,7 @@ export type Program = {
   always: (field: string) => boolean; // fields of a board that mean the same in every version when they are missing
   board: string; // what the report says about the files
   schematic: string;
+  missing?: string; // what its schematics do not hold
 };
 export const kicad: Program = {
   name: "KiCad", up: false, sides: ["F.Cu", "B.Cu"], edge: "Edge.Cuts", automatic: /^(?:Net-\(|unconnected-\()/, footprint: "footprint", zone: "Zone", box: "Sheet",

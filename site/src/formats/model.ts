@@ -95,7 +95,7 @@ export type Reader = (() => Promise<Kernel>) & {
   rhino?: () => Promise<RhinoModule>; // a new one each time, so that its memory is free when the files are read
   ifc?: () => Promise<{ api: IfcAPI; locate?: (file: string) => string }>; // the same
 };
-export type Input = { name: string; bytes: Uint8Array };
+export type Input = { name: string; bytes: Uint8Array; named?: string }; // named: the ending that it had, where that is not its type
 const decoder = new TextDecoder();
 const another = (kind: string) => new Damaged(`This is not ${kind} file, or it is damaged. Download or export it again.`);
 function say(why?: string) {

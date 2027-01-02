@@ -5,6 +5,7 @@ import { resolveOcctParams, type PrecisionTier, type TessellationParams } from "
 import { adaptivePrecision, budget, counted, deviceBudget, MB, reserveCadBudget } from "./formats/budget.ts";
 import { buffersOf, createWatchdog, together } from "./formats/limits.ts";
 import { sizeError } from "./formats/registry.ts";
+import { trueType } from "./formats/trueType.ts";
 import { damagedStep } from "./formats/step/damagedStep.ts";
 import { defaults, type Settings, type Unit } from "./formats/settings.ts";
 import {
@@ -101,9 +102,13 @@ export function prepareReader(names: string[]) {
 export async function readPair(base: File, head: File, signal: AbortSignal) {
   const error = sizeError(base) || sizeError(head);
   if (error) throw new Error(error);
-  const read = async (file: File) => ({ name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) });
+  const read = async (file: File) => trueType({ name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) });
   const pair = await Promise.all([read(base), read(head)]);
   signal.throwIfAborted();
+  for (const { name, bytes } of pair) { // the limit of what it holds can be lower
+    const error = sizeError({ name, size: bytes.length });
+    if (error) throw new Error(error);
+  }
   return pair;
 }
 

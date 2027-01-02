@@ -120,7 +120,7 @@ test("other files with the same suffix are refused with the reason", async () =>
   const good = board(two, [gnd]), drawn = schematic([first]);
   for (const [type, file, message] of [
     ["brd", [0x10, 0, 1, 2], /before Eagle 6.*save it/], ["sch", [0x10, 0x80, 1, 2], /before Eagle 6.*save it/],
-    ["sch", "EESchema Schematic File Version 4\n", /old KiCad.*KiCad 6/], ["brd", "PCBNEW-BOARD Version 1\n", /old KiCad.*KiCad 6/],
+    ["brd", "PCBNEW-BOARD Version 1\n", /old KiCad.*KiCad 6/],
     ["sch", "v 20130925 2\nC 400 200 1", /not an Eagle schematic/], ["brd", drawn, /no Eagle board, but a schematic/], ["sch", good, /no Eagle schematic, but a board/],
     ["brd", good.slice(0, good.length / 2), /cannot be read/], ["brd", good.replace('x="10"', 'x="ten"'), /number in the Eagle file/],
     ["brd", eagle("<board>" + "<a>".repeat(99)), /too many parts/],

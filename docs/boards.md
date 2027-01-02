@@ -36,7 +36,7 @@ When the whole board moved on the sheet, this is said once, and edits are measur
 
 ## KiCad schematics
 
-Choose two `.kicad_sch` files that KiCad 6 or later saved. Older schematics, `.sch` files among them, are refused. Save them once in a newer KiCad. Each sheet is a file of its own, so compare the sheets one by one. Other sheets on it are listed by name and file, and not opened.
+Choose two `.kicad_sch` files that KiCad 6 or later saved, or two [`.sch` files](#schematics-of-kicad-5-or-older) of an older KiCad. Each sheet is a file of its own, so compare the sheets one by one. Other sheets on it are listed by name and file, and not opened.
 
 Symbols are matched by their id, then by reference. Reference, value, footprint, other fields, unit and flags such as "do not populate" are listed one by one. What moved by the same distance in the same direction is one row, such as "R1, C3, U2 and 4 more: Moved 12.7 mm". A change in a library symbol is one row for all its uses, and so is the place of texts.
 
@@ -46,9 +46,15 @@ A wire that was split or joined at the same place is no change. Neither is savin
 
 Pictures, tables, groups, rule areas, embedded files and unused library symbols are left out. The report says how many there are and how many differ. The numbers of pages and power symbols are mentioned when they differ. The view shows labels and texts as lines.
 
+### Schematics of KiCad 5 or older
+
+A `.sch` file holds the names and places of its symbols. Their pins and drawings are in a library beside it, which is not opened. So pins and connections are not compared, and the report says so. Symbols are shown as crosses. Symbols, fields, labels, wires, junctions, texts and the boxes of other sheets are compared as above. Labels, wires and texts have no ids and are matched by place and by what they say.
+
+A `.sch` file cannot be compared with a `.kicad_sch` file. The conversion writes every symbol, label and wire anew. Open the older file in the newer KiCad, save it, and compare that one.
+
 ## Eagle boards and schematics
 
-Choose two `.brd` or two `.sch` files that Eagle 6 or later, or Fusion, saved. Older ones are binary and are refused. So are the `.brd` and `.sch` files of old KiCad versions and of other programs. Places are in millimeters as in the file, with y upward.
+Choose two `.brd` or two `.sch` files that Eagle 6 or later, or Fusion, saved. Older ones are binary and are refused. So are the `.brd` files of old KiCad versions, and files of other programs. A `.sch` file of KiCad is read as [one](#schematics-of-kicad-5-or-older). Places are in millimeters as in the file, with y upward.
 
 They are compared like those of KiCad, with these differences:
 
