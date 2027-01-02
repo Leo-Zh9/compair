@@ -5,7 +5,7 @@ import { damaged } from "../damaged.ts";
 import { circle, kicad, number, shortId, turned, type Fields, type Item, type Program } from "./kicad.ts";
 import { marked, underlined, type Placed, type Schematic } from "./schematic.ts";
 
-export const oldKicad: Program = {
+const oldKicad: Program = {
   ...kicad,
   schematic: "Schematic of KiCad 5 or older in millimeters. Symbols are shown as crosses, labels and texts as lines. Other sheets are listed by name and file, and not opened.",
   missing: "Pins and connections were not compared, because a .sch file of KiCad does not hold the pins of its symbols.",
