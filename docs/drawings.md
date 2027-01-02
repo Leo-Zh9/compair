@@ -36,11 +36,13 @@ Viewports in a paper layout, tables and the shapes of a paper layout, such as it
 
 ## Units and rounding
 
-Drawings can be in millimeters, centimeters, decimeters, meters, inches, mils, feet, yards or micrometers. The list is in millimeters, so a slot that moved by 10 micrometers moved by 0.01 mm. One in nanometers or another unit is refused with its name, because the smallest difference that is listed is 0.0001 mm.
+Drawings can be in millimeters, centimeters, decimeters, meters, inches, mils, feet, yards or micrometers. The list is in millimeters, so a slot that moved by 10 micrometers moved by 0.01 mm. One in nanometers or another unit is refused with its name, because no difference below 0.0001 mm is listed.
 
 Letters are read as UTF-8, or else in the code page that the drawing names. Heights of up to 0.001 mm count as flat.
 
 A program that writes fewer decimals moves every corner by up to half of the last one. When rounding the longer numbers gives exactly the shorter ones, this is said in one sentence with the number of shapes and the largest distance, and these shapes are not listed. A rounded angle or bulge can take a long arc much further. So a shape with any point more than 0.005 mm away stays in the list. Every other number is an edit and is listed. This holds for three or more decimals of a millimeter, or four of an inch, and when at least eight different numbers were rounded. In a drawing in micrometers the limits are a thousandth, so there a rounding that moves a shape by more than 0.0001 mm is listed. When the new file has more decimals, at least half of the drawing has to differ in this way, and not as if it was moved, turned or stretched. Otherwise the shapes are listed one by one. Numbers that were cut off instead of rounded are listed too.
+
+A program that computes its numbers can write other last digits for the same shape. When both files give a shape with more than six decimals and none of its corners, ends or arc middles is more than 0.001 mm away, it is not listed. One sentence says how many shapes that are and how far the furthest one is. Numbers with up to six decimals, as somebody types them, are listed from 0.0001 mm. In a drawing in inches the limit is the same, and in one in micrometers it is below what is listed at all.
 
 ## Limits
 

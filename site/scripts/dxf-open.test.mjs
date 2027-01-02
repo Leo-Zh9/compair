@@ -231,3 +231,48 @@ test("DXF refusal messages explain the reason in plain words", async () => {
   assert.throws(() => drawing("not\na dxf", "mm"), /not a DXF file/);
   assert.throws(() => drawing("0\nSECTION\n2\nENTITIES\n0\nENDSEC", "mm"), /end marker \(EOF\) or shapes are missing/);
 });
+
+test("what another export computes in the last digits is told once, and an edit is listed", async () => {
+  const told = async (a, b, opts) => {
+    const { changes, remarks = [] } = (await run(a, b, opts)).report;
+    return [changes.length, remarks.find((r) => r.kind === "fewer_decimals")?.text];
+  };
+  const says = (what) => `${what}, as two exports of one shape can, and ${/^1 /.test(what) ? "is" : "are"} not listed. An edit as small as this would not show.`;
+  const [x, y] = [654.5753548951568, 3894.12251056091];
+  const outline = (list, closed = 1, layer = "0") => ["LWPOLYLINE", 8, layer, 90, list.length, 70, closed, ...list.flatMap(([u, v, bulge = 0]) => [10, x + u, 20, y + v, 42, bulge])];
+  const slot = (d = 0, bulge = 0.4142135623731) => [[-d, 0], [75.7500002017, 0, bulge], [81.7500002017, 6], [81.7500002017, 18], [-d, 18]];
+  const bow = (d) => [...spline().slice(0, 27), ...[[0, 0], [10, 20 + d], [30, -20], [40, 0]].flatMap(([u, v]) => [10, x + u, 20, y + v])];
+  const wide = circle(x, y, 7.123456789), one = says("1 shape differs by up to 0.0009 mm");
+  assert.deepEqual(await told([outline(slot()), wide], [outline(slot(0.0009)), wide]), [0, one]);
+  assert.deepEqual(await told([outline(slot()), wide], [outline(slot(0.0009)), circle(x + 3, y, 7.123456789)]), [1, one]);
+  assert.deepEqual(await told([outline(slot()), wide], [outline(slot(0.0009), 1, "CUT"), wide]), [1, one]);
+  // From another corner, and the other way round
+  const later = [...slot(0.0009).slice(2), ...slot(0.0009).slice(0, 2)];
+  const back = slot(0.0009).map((_, i, all) => [...all[4 - i].slice(0, 2), -(all[(8 - i) % 5][2] ?? 0)]);
+  for (const list of [later, back]) assert.deepEqual(await told([outline(slot()), wide], [outline(list), wide]), [0, one]);
+  // Further away, an arc with other ends or height, another number of corners, and an open line
+  for (const other of [outline(slot(0.0011)), outline(slot(0, 0.4146)), outline([...slot(), [-5, 9]]), outline(slot(0.0009), 0)])
+    assert.deepEqual(await told([outline(slot()), wide], [other, wide]), [1, undefined]);
+  for (const [a, b, n] of [
+    [circle(x, y, 5), circle(x + 0.0005, y, 5.0004), 0], [circle(x, y, 5), circle(x, y, 5.002), 1],
+    [line(x, y, x + 40, y), line(x + 40, y + 0.0004, x, y), 0], [line(x, y, x + 40, y), line(x, y, x + 40, y + 0.002), 1],
+    [arc(x, y, 40, 10, 80), arc(x, y, 40, 10.001, 80), 0], [arc(x, y, 4000, 10, 80), arc(x, y, 4000, 10.001, 80), 1],
+    [circle(x, y, 5, 39, 2), circle(x, y, 5, 39, 2.5), 1],
+    [bow(0), bow(0.0008), 0], [bow(0), bow(0.3), 1],
+    // Numbers that somebody typed, in both files or in one
+    [circle(10, 20, 5), circle(10.0005, 20, 5), 1], [circle(10, 20, 5), circle(10.00050000123, 20, 5), 1],
+  ]) assert.deepEqual((await told([a], [b])).map((v) => (typeof v === "string" ? "told" : v)), [n, n ? undefined : "told"], JSON.stringify([a, b]));
+  // In micrometers a thousandth of that is the limit, which is less than what is listed at all.
+  const micro = { header: [[9, "$INSUNITS", 70, 13]] };
+  assert.deepEqual(await told([circle(x, y, 50)], [circle(x + 0.5, y, 50)], micro), [1, undefined]);
+  // A block that is only a little elsewhere, one that moved with noise inside, and one that turned about a far point
+  const holes = (d = 0, at = 0) => ({ blocks: [["PORT", [0, 0], [circle(at + 1.23456789, 0, 4), circle(at + 21.23456789 + d, 0, 4)]]] });
+  const placed = (d, angle = 0) => ["INSERT", 8, "0", 2, "PORT", 10, x + d, 20, y, 50, angle];
+  const pair = async (a, b) => {
+    const { changes, remarks = [] } = (await compare(dxfFile(...a), dxfFile(...b), noCad)).report;
+    return [changes.map((c) => c.field), remarks[0]?.text];
+  };
+  assert.deepEqual(await pair([[placed(0)], holes()], [[placed(0.0005)], holes()]), [[], says("2 shapes differ by up to 0.0005 mm")]);
+  assert.deepEqual(await pair([[placed(0)], holes()], [[placed(30)], holes(0.0005)]), [["place (mm)"], says("1 shape differs by up to 0.0005 mm")]);
+  assert.equal((await pair([[placed(0)], holes(0, 9000)], [[placed(0, 0.001)], holes(0, 9000)]))[0].length > 0, true);
+});

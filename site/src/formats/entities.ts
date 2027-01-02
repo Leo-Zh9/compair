@@ -6,6 +6,7 @@ import type { Placement } from "./placements.ts";
 import type { Cut, Digits } from "./fewer.ts";
 import type { Pieces } from "./remarks.ts";
 import type { Stroke } from "./strokes.ts";
+import { noise } from "./noise.ts";
 import { describeEllipse, ellipseLike, type Axes } from "./ellipse.ts";
 import { alikeSplineKey, buildSplineIndex, curveLike, curveStackKey, describeCurve, sameCurve, type Curve } from "./spline.ts";
 
@@ -34,6 +35,7 @@ export type Entity = RecordItem & {
   local?: string; // and its handle in the definition
   exact?: Entity; // as its file has it, when this one was rounded for the comparison
   cuts?: Cut[]; // the numbers of it that were rounded
+  noise?: number; // how far another export can take its points, in mm
   named?: boolean; // the handle is the name of a pin, which stays with it
   pieces?: Piece[]; // what a Gerber or drill file draws it with
   drawn?: Stroke; // the lines and curves of a cut file that it was read from
@@ -257,7 +259,7 @@ export function fieldsLike(a: Entity, b: Entity) {
 }
 
 // The old and the new values as their files have them. Where only the rounding differs, both get the old value.
-export function valuesOf(a: Entity, b: Entity): { before: Map<string, string>; after: Map<string, string> } {
+function listed(a: Entity, b: Entity): { before: Map<string, string>; after: Map<string, string> } {
   const now = fieldsLike(a, b);
   if (!a.exact && !b.exact) return { before: a.fields, after: now };
   const [old, next] = [a.exact ?? a, b.exact ?? b], before = old.fields;
@@ -267,6 +269,14 @@ export function valuesOf(a: Entity, b: Entity): { before: Map<string, string>; a
   const written = describe(b.layer, readFrom(next.shape, begin(a.shape, b.shape)));
   if (!alike(before, a.fields) || !alike(written, now)) return { before, after: written };
   return { before, after: new Map([...now].map(([k, v]) => [k, v === a.fields.get(k) ? before.get(k)! : written.get(k)!])) };
+}
+
+// The same, without what is only noise. Then `off` says how far that is.
+export function valuesOf(a: Entity, b: Entity) {
+  const { before, after } = listed(a, b);
+  const same = before.size === after.size && [...after].every(([k, v]) => k === "layer" || before.get(k) === v);
+  const off = same ? undefined : noise(a, b);
+  return off === undefined ? { before, after } : { before, after: new Map(before).set("layer", b.layer), off };
 }
 
 function sameShape(a: Entity, b: Entity) {
