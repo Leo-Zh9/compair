@@ -19,6 +19,9 @@ export type Place = {
   handle: string;
   cell: string; // the place in the grid of the outermost block
   inner: string; // the handles of the blocks inside that one
+  within?: { key: string; spot: string }[]; // their names in capitals, and how each lies in the one around it
+  z?: number; // its height in mm
+  up?: number; // and the scale of the heights in it, below 0 on the back
   loose?: boolean; // its scale or angle was rounded, so what it holds can be elsewhere
 };
 
@@ -41,17 +44,32 @@ export function through(sheet: Place, place: Place): Place {
   return { ...place, matrix: times(sheet.matrix, place.matrix), mirrored: place.mirrored !== sheet.mirrored };
 }
 
+const flags = (data: Raw["data"]) => Number(data.get(70)?.[0] ?? 0);
+// Bit 4 is a spline: its points are drawn, and the frame that it follows (16) is not.
+export const isDrawn = (corner: Raw["data"], { data }: Raw) => !(flags(data) & 4 && flags(corner) & 16);
+
 // A POLYLINE with the VERTEX entities that follow it, as the LWPOLYLINE that says the same.
 export function polyline({ data, written, line }: Raw, corners: Raw["data"][]): Raw {
+  const kind = flags(data);
   const all = new Map(data);
   for (const code of [10, 20, 42]) all.set(code, corners.map((c) => c.get(code)?.[0] ?? (code === 42 ? "0" : "")));
   for (const code of [30, 40, 41, 70]) all.set(code, [data, ...corners].flatMap((c) => c.get(code) ?? []));
   all.set(90, [String(corners.length)]);
-  const flags = (from: Raw["data"]) => Number(from.get(70)?.[0] ?? 0);
   const wide = [40, 41].some((code) => all.get(code)!.some((v) => Number(v) !== 0));
-  // Bit 1 closes a polyline, and bit 128 is about its dashes. The others are curve fitting, 3D and meshes.
-  const plain = !wide && !(flags(data) & 126) && corners.every((c) => !flags(c));
+  // Bit 1 closes a polyline, and bit 128 is about its dashes. 16, 32 and 64 are meshes. The corners say that they come
+  // from a fitted curve (2), from a spline or from a polyline with heights (8), which are checked like all others.
+  const point = kind & 4 ? 8 : 0, more = (kind & 2 ? 3 : 0) | (kind & 8 ? 32 : 0);
+  const plain = !wide && !(kind & 112) && corners.every((c) => (flags(c) & ~more) === point);
   return { type: plain ? "LWPOLYLINE" : "POLYLINE", data: all, written, line, label: "POLYLINE" };
+}
+
+// A 3DFACE, as the closed LWPOLYLINE around it. A triangle has its last corner twice, or leaves it out.
+export function face({ data, written, line }: Raw): Raw {
+  const nth = (i: number) => (i === 3 && ![13, 23, 33].some((code) => data.has(code)) ? 2 : i);
+  const all = new Map([...data].filter(([code]) => code < 10 || code === 60 || code === 67));
+  for (const code of [10, 20, 30]) all.set(code, [0, 1, 2, 3].map((i) => data.get(code + nth(i))?.[0] ?? (code === 30 ? "0" : "")));
+  all.set(90, ["4"]).set(70, ["1"]).set(71, data.get(70) ?? ["0"]); // 71 has a bit for each edge that is hidden
+  return { type: "LWPOLYLINE", data: all, written, line, label: "3DFACE" };
 }
 
 export const tooMany = "Choose a drawing with at most 50,000 entities and 325,000 polyline corners in its blocks.";
@@ -107,6 +125,7 @@ export function places(insert: Insert, outer?: Place): Place[] {
       const [x, y] = [column * gap[0], row * gap[1]]; // the grid is turned with the block, not scaled
       let matrix: Matrix = [cos * sx, sin * sx, -sin * sy, cos * sy, at[0] + cos * x - sin * y, at[1] + sin * x + cos * y];
       matrix = times(matrix, [1, 0, 0, 1, -base[0], -base[1]]);
+      const spot = outer && [layer, ...matrix.map((v) => +v.toFixed(6) + 0)].join();
       if (outer) matrix = times(outer.matrix, matrix);
       const [a, b, c, d] = matrix,
         size = Math.hypot(a, b);
@@ -121,6 +140,7 @@ export function places(insert: Insert, outer?: Place): Place[] {
         handle: (outer?.handle ?? "") + insert.handle + cell + "/",
         cell: outer ? outer.cell : cell,
         inner: outer ? outer.inner + insert.handle + cell + "/" : "",
+        within: outer && [...(outer.within ?? []), { key: insert.name.toUpperCase(), spot: spot! }],
       });
     }
   return out;

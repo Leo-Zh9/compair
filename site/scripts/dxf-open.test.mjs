@@ -165,8 +165,9 @@ test("flat entities with DXF thickness (39) are compared as flat and thickness c
   await assert.rejects(run([circle(10, 20, 5, 39, 2, 39, 5)], plate), /conflicting thickness values/);
   await assert.rejects(run([circle(10, 20, 5, 39, 2, 39, "4,2")], plate), /decimal comma, as in 4,2/);
 
-  // A shape at another height than the others is still refused.
-  await assert.rejects(run([...plate, circle(10, 20, 5, 30, 5, 39, 2)], plate), /has a CIRCLE outside it/);
+  // A shape can have a thickness and another height than the others.
+  const raised = await changes([...plate, circle(10, 20, 5, 30, 5, 39, 2)], [...plate, circle(10, 20, 5, 30, 7, 39, 3)]);
+  assert.deepEqual(raised.map(([, ...row]) => row), [["height (mm)", "5", "7"], ["thickness (mm)", "2", "3"]]);
 });
 
 test("DXF refusal messages explain the reason in plain words", async () => {
@@ -229,5 +230,9 @@ test("DXF refusal messages explain the reason in plain words", async () => {
   await assert.rejects(run(oldPoly(square).slice(0, -1), plate), /end marker \(SEQEND\) is missing/);
   await assert.rejects(run(plate, plate, { header: [[9, "$INSUNITS", 70, 99]] }), /unit code that cannot be read/);
   assert.throws(() => drawing("not\na dxf", "mm"), /not a DXF file/);
-  assert.throws(() => drawing("0\nSECTION\n2\nENTITIES\n0\nENDSEC", "mm"), /end marker \(EOF\) or shapes are missing/);
+  for (const cut of ["0\nSECTION\n2\nENTITIES\n0\nENDSEC", "0\nENDSEC\n0\nEOF"]) assert.throws(() => drawing(cut, "mm"), /end marker \(EOF\) or list of shapes is missing/);
+  assert.throws(() => drawing("0\nSECTION\n2\nENTITIES\n0\nENDSEC\n0\nEOF", "mm"), /^Error: The drawing is empty\.$/);
+  // A layout that was not open is stored as a block.
+  const layout = "0\nSECTION\n2\nBLOCKS\n0\nBLOCK\n2\n*Paper_Space\n0\nCIRCLE\n5\nA\n10\n0\n20\n0\n40\n5\n0\nENDBLK\n0\nENDSEC\n";
+  assert.throws(() => drawing(layout + "0\nSECTION\n2\nENTITIES\n0\nENDSEC\n0\nEOF", "mm"), /^Error: The drawing has only layout shapes\.$/);
 });
