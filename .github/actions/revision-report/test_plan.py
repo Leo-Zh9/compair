@@ -673,7 +673,7 @@ fi"""
         self.commit({"a.step": "1", "notes.txt": "1"})
         self.run_script("*")
         text = (self.tmp / "summary").read_text()
-        self.assertIn("0 files · no CAD files changed", text)
+        self.assertIn("0 files · nothing to review", text)
         self.assertIn("Skipped 1 changed file ", text)
 
     def test_added_copy_inspection_fails_open_on_missing_or_slow_objects(self):
@@ -1112,9 +1112,9 @@ esac""")
         summary, comment, out = self.set_up([first, edited, {**edited, "notes.md": "2"}], paths="*", FAIL_ON="geometry_modified", STL_DIR="prints")
         example = self.rev("HEAD~2")
         for text in (summary, comment):
-            self.assertIn(f"**{NAME}** · the review of CAD files is set up\n", text)
+            self.assertIn(f"**{NAME}** · the review is set up\n", text)
             self.assertIn("\n4 files here can be reviewed: 2 STEP, 1 STL, 1 XML. A pull request that changes one of them gets a review.\n", text)
-            self.assertIn("\n2 CAD files cannot be read: 1 F3D, 1 SLDPRT. Export such files as STEP, STL or DXF to have them reviewed.\n", text)
+            self.assertIn("\n2 design files cannot be read: 1 F3D, 1 SLDPRT. Export such files as STEP, STL or DXF to have them reviewed.\n", text)
             answer, review = text.split("\n**Example, not a change in this pull request.** ")
             self.assertIn(f"This is the review of [`{example[:8]}`](https://github.com/owner/repo/commit/{example}), an earlier commit", review)
             quoted = [line for line in review.split("## Detailed")[0].splitlines()[1:] if line]
@@ -1145,7 +1145,7 @@ esac""")
         part = {"a.step": "1", "hull.3dm": "1", "case.FCStd": "1", "plan.dwg": "1", "old.sldprt": "1"}
         for text in self.set_up([part], paths="*")[:2]:
             self.assertIn("\n4 files here can be reviewed: 1 3DM, 1 DWG, 1 FCSTD, 1 STEP. ", text)
-            self.assertIn("\n1 CAD file cannot be read: 1 SLDPRT. ", text)
+            self.assertIn("\n1 design file cannot be read: 1 SLDPRT. ", text)
         here = Path(__file__).parent
         readable = re.search(r'^FORMATS="(.*)"$', (here / "report.sh").read_text(), re.M)[1].split()
         others = re.search(r'^OTHER = \("(.*?)"\)', (here / "setup.py").read_text(), re.M | re.S)[1].split()
@@ -1340,7 +1340,7 @@ esac"""
         real = shutil.which("git")
         self.fake("git", f'if [[ "$1" == ls-tree ]]; then exit 1; fi; exec "{real}" "$@"')
         summary, comment, out = self.set_up([{"a.step": "1"}, {"a.step": "2"}])
-        self.assertIn("no CAD files changed", summary)
+        self.assertIn("nothing to review", summary)
         self.assertIsNone(comment)
         self.assertEqual((out["changed-files"], out["failed"]), ("0", "false"))
 
@@ -1356,7 +1356,7 @@ esac"""
         self.commit({"a.step": "1"})
         release = self.rev("HEAD")
         summary, comment, _ = self.set_up([{"a.step": "1", self.WORKFLOW: "1"}], given=release)
-        self.assertIn("no CAD files changed", summary)
+        self.assertIn("nothing to review", summary)
         self.assertIsNone(comment)
 
     def test_setup_gives_way_to_a_review(self):
@@ -1376,7 +1376,7 @@ esac"""
                 event = self.event(pull_request={"number": 5, "base": {"sha": base}})
                 self.run_script("*.step", BASE=base, GITHUB_EVENT_PATH=event, GITHUB_WORKFLOW_REF=ref)
                 self.assertEqual((self.tmp / "compair-setup.json").read_text(), "")
-                self.assertIn("no CAD files changed", (self.tmp / "summary").read_text())
+                self.assertIn("nothing to review", (self.tmp / "summary").read_text())
         base = self.rev("HEAD")
         self.commit({"a.step": "1"})
         event = self.event(pull_request={"number": 5, "base": {"sha": base}})

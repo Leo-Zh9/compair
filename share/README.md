@@ -1,7 +1,7 @@
 # Compair share service
 
 A small Cloudflare Worker that keeps the encrypted result of a comparison for 7 days, so that a link
-can open the same review without the CAD files. It has no dependencies.
+can open the same review without the files. It has no dependencies.
 
 The site does not use it yet, and uploads are switched off in the committed settings. The service
 has not run on Cloudflare yet: the tests run under Node with stand-ins for the platform, and

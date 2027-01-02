@@ -1,4 +1,4 @@
-"""Render the pull request comment, or the same table for the job summary, without running CAD again."""
+"""Render the pull request comment, or the same table for the job summary, without comparing again."""
 
 import json
 import math
@@ -134,7 +134,7 @@ def spins(file):
 # States without a result. A file that is not finished is one that a stopped run did not come to.
 MISSING = ("comparison_failed", "not_finished", "unsupported")
 REMARKS = {"below_threshold": "differences below the threshold",
-           "cad_threshold_unverified": "CAD differences with unverified threshold", "left_out": "differences in what was left out",
+           "cad_threshold_unverified": "differences with unverified threshold", "left_out": "differences in what was left out",
            "not_compared": "differences in what was not compared", "open_mesh": "meshes that are no longer closed", "large_surface": "surfaces that could not be checked closely",
            "fewer_decimals": "differences in the last decimals"}
 
@@ -747,7 +747,7 @@ def render(report, detail, url, failed=False, prints=False, repo=None, *, public
             which = "it is" if len(files) == 1 else f"{loose} {'is' if loose == 1 else 'are'}"
             parts.append(f"no change found, but {which} not identical")
         elif not (turned or differing):
-            unchanged = "no changes detected within supported checks" if files else "no CAD files changed"
+            unchanged = "no changes detected within supported checks" if files else "nothing to review"
             parts.append(f"no listed changes, notes in {count(noted, 'file')}" if noted else unchanged)
         if turned:
             parts.append(f"{count(turned, 'part')} turned")
@@ -817,7 +817,7 @@ def render_setup(setup, example, detail, url, repo):
         return ", ".join(f"{n} {name}" for name, n in numbers.items())
 
     lines = [MARK] if url else []
-    lines += [f"{BRAND} · the review of CAD files is set up" if setup["new"] else f"{BRAND} · the review workflow changed", ""]
+    lines += [f"{BRAND} · the review is set up" if setup["new"] else f"{BRAND} · the review workflow changed", ""]
     reviewed, other = sum(setup["reviewed"].values()), sum(setup["other"].values())
     if reviewed:
         lines.append(f"{count(reviewed, 'file')} here can be reviewed: {formats(setup['reviewed'])}. "
@@ -827,7 +827,7 @@ def render_setup(setup, example, detail, url, repo):
     else:
         lines.append("**Nothing will be reviewed yet.** No file has a format that can be read. Export a model as STEP or STL to start.")
     if other:
-        lines += ["", f"{count(other, 'CAD file')} cannot be read: {formats(setup['other'])}. Export such files as STEP, STL or DXF to have them reviewed."]
+        lines += ["", f"{count(other, 'design file')} cannot be read: {formats(setup['other'])}. Export such files as STEP, STL or DXF to have them reviewed."]
     if example:
         commit = code(example["headCommit"][:8])
         if repo:
