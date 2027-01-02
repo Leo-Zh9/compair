@@ -39,6 +39,7 @@ export const drawn: typeof solids = {
 };
 
 const unplaced = () => new Unsupported("The file has a pose that cannot be worked out. Correct the file or export it again.");
+const closed = () => new Unsupported("A part depends on an included file. Expand this file with gz sdf -p before comparing.");
 const template = () => new Unsupported("Expand the template to plain SDF before comparing.");
 // What a plugin holds is its own matter, and only compared as text.
 export const templated = ({ name, a, text = "", children }: Tag): boolean => name !== "plugin" &&
@@ -77,7 +78,7 @@ function lazy<T>(make: () => T) {
 }
 
 // The names that poses can refer to, in a world or in a model. A place is given in the frame of its scope.
-type Node = { at: () => Matrix4; scope?: Scope };
+type Node = { at: () => Matrix4; scope?: Scope; included?: true };
 type Naming = (t: Tag, node: Node) => string; // tells the scope, and returns the name
 type Scope = { own: string; path: string; names: Map<string, Node>; world: () => Matrix4 };
 function find(scope: Scope, name: string): Matrix4 {
@@ -89,7 +90,7 @@ function find(scope: Scope, name: string): Matrix4 {
     const model = scope.names.get(name.slice(0, i));
     if (model?.scope) return model.at().clone().multiply(find(model.scope, name.slice(i + 2)));
   }
-  throw unplaced();
+  throw [...scope.names.values()].some((node) => node.included) ? closed() : unplaced();
 }
 
 export function sdf(text: string): Document {
@@ -106,6 +107,7 @@ export function sdf(text: string): Document {
   const items: Document["items"] = new Map(),
     unmeasured: Unmeasured = new Map();
   let references = false,
+    included = false, unplacedInclude = false,
     count = 0;
   // What is read is taken out of its element. So what is still there at the end was not compared.
   const read = new Map<Tag, string>([[file, "sdf"]]);
@@ -168,7 +170,6 @@ export function sdf(text: string): Document {
 
   const later: (() => void)[] = []; // once every name is known
   function enter(tag: Tag, scope: Scope) {
-    if (child(tag, "include")) throw new Unsupported("Expand the includes with gz sdf -p before comparing.");
     const name: Naming = (t, node) => {
       const own = required(attribute(t, "name"));
       // Up to version 1.6 a joint can have the name of a link. There a pose means the link.
@@ -189,7 +190,36 @@ export function sdf(text: string): Document {
         item.parts.push(marker(path, scope.world().clone().multiply(at()), 0.008));
       });
     }
+    for (const t of all(tag, "include")) include(t, scope);
     for (const t of all(tag, "joint")) joint(t, scope, name);
+  }
+
+  // The model in the other file is not read. So it is one item, with what this file says about it. Its name and its pose
+  // can stand in that file only. Then they are not known, and nothing here can stand on it.
+  function include(t: Tag, scope: Scope) {
+    const text = canonical(t), posed = !!child(t, "pose"), p = pose(t), home = p.frame ?? scope.own;
+    const uri = required(value(t, "uri")), written = value(t, "name"), merged = yes(attribute(t, "merge"));
+    if (take(t, "placement_frame")) throw closed();
+    const at = lazy(() => {
+      if (!posed) throw closed();
+      return find(scope, home).clone().multiply(p.matrix);
+    });
+    if (written && !merged && scope.names.has(written)) throw new Error("Duplicate name or oversized robot.");
+    // What is merged has no name of its own.
+    scope.names.set(written && !merged ? written : "include " + scope.names.size, { at, included: true });
+    included = true;
+    if (!posed) unplacedInclude = true;
+    const folder = (/\/models\/([^/]+)/.exec(uri) ?? /^\w+:\/\/([^/]+)/.exec(uri))?.[1] ?? uri, name = scope.path + (written ?? folder);
+    let id = written ? "model:" + name : "include:" + name + text;
+    while (!written && items.has(id)) id += "+";
+    const from = (here: unknown) => (here ? "this file" : "the included file");
+    const item = add(id, { name, level: "model", fields: new Map([["include uri", uri], ["name from", from(written)], ["pose from", from(posed)]]) });
+    read.set(t, "include " + name);
+    if (merged) item.fields.set("include merge", "true");
+    later.push(() => {
+      if (posed) write(item, "pose", p, { frame: home }, at());
+      item.parts.push(marker(name, posed ? scope.world().clone().multiply(at()) : scope.world()));
+    });
   }
 
   function model(t: Tag, scope: Scope, name: Naming, root = false) {
@@ -320,7 +350,6 @@ export function sdf(text: string): Document {
     const fields = new Map([["name", required(attribute(world, "name"))], ["SDF version", "1." + version]]);
     add("world:", { name: fields.get("name")!, level: "world", fields });
     enter(world, space);
-    if (items.size === 1) throw new Unsupported("There is no model in this SDF file.");
   } else model(take(file, "model", "model")!, space, (t, node) => {
     const own = required(attribute(t, "name"));
     space.names.set(own, node);
@@ -341,11 +370,27 @@ export function sdf(text: string): Document {
   const notes = [
     "SDF at zero joint angles. Review covers poses, links, joints, axes, limits, mass, inertia and shapes. Materials, sensors, plugins, lights, physics and world settings are not compared.",
   ];
-  if (references) notes.unshift("Schematic view. External mesh paths and scales are compared. Referenced files stay unopened.");
-  return { items, notes, unmeasured };
+  if (references) notes.unshift("Schematic view. External mesh paths and scales are compared. Their files stay unopened.");
+  if (unplacedInclude) notes.unshift("An include without a pose in this file is drawn at the origin.");
+  return { items, notes, unmeasured, unopened: included ? "Included files were not opened, so changes inside them are not shown." : undefined };
+}
+
+// An include without a name is the old one with the same content, or else with the same address. One that got a name too.
+function matchIncludes(a: Document, b: Document) {
+  const unnamed = (id: string) => id.startsWith("include:");
+  const place = ({ name, fields }: Item) => name.slice(0, name.lastIndexOf("::") + 1) + fields.get("include uri");
+  const rest = (one: Document, other: Document) => [...one.items].filter(([id, { fields }]) => fields.has("include uri") && !other.items.has(id));
+  const old = rest(a, b), ids = new Map<string, string>();
+  for (const both of [true, false])
+    for (const [id, item] of rest(b, a)) {
+      const i = ids.has(id) ? -1 : old.findIndex(([was, before]) => place(before) === place(item) && (both ? unnamed(was) && unnamed(id) : unnamed(was) || unnamed(id)));
+      if (i >= 0) ids.set(id, old.splice(i, 1)[0][0]);
+    }
+  return { ...b, items: new Map([...b.items].map(([id, item]) => [ids.get(id) ?? id, item])) };
 }
 
 export function matchSdf(a: Document, b: Document) {
+  if (a.items.size === 1 && b.items.size === 1 && a.items.has("world:") && b.items.has("world:")) throw new Unsupported("There is no model in these SDF files.");
   if (a.items.has("world:") !== b.items.has("world:")) throw new Unsupported("Compare a world with a world, or a model with a model.");
-  return matchShapes(a, matchJoints(a, b), defaults);
+  return matchShapes(a, matchJoints(a, matchIncludes(a, b)), defaults);
 }

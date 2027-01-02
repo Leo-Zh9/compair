@@ -8,7 +8,7 @@ export type Stroke = { points: Point[]; radius: number };
 export type RecordItem = { name: string; level: string; fields: Map<string, string>; parts: ParsedPart[]; stroke?: Stroke };
 // One change that stands for those of several items, which its evidence keeps.
 export type Joined = EntityChange & { ids: string[]; entities?: EntityChange[]; evidence?: Change["evidence"] };
-export type Document = { items: Map<string, RecordItem>; notes: string[]; joined?: Joined[]; unmeasured?: Unmeasured };
+export type Document = { items: Map<string, RecordItem>; notes: string[]; joined?: Joined[]; unmeasured?: Unmeasured; unopened?: string };
 
 // Keep near-origin and sheet-shift previews in world space; rebase far-origin
 // drawings before Float32 conversion so sub-millimeter geometry stays intact.

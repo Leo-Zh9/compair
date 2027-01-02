@@ -255,6 +255,8 @@ async function compareOnce(
       return run(({ bytes }, side) => ((side === "base" ? old : now)?.read ?? robot)(xmlText(bytes)), (a, b) => {
         const result = records(a, match(a, b)), other = compareUnmeasured(a.unmeasured, b.unmeasured);
         if (other) remark(result.report, other);
+        const unopened = a.unopened ?? b.unopened;
+        if (unopened) remark(result.report, { kind: "not_compared", text: unopened, differs: false });
         return result;
       });
     }

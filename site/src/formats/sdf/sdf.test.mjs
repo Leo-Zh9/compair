@@ -87,6 +87,35 @@ test("nested models in an SDF keep their places", async () => {
   assert.deepEqual(await run(plain, nest("><pose>0 0 2 0 0 0</pose>", "<pose>0 0 1.5 0 0 0</pose>")), [["car::hand::palm", "pose xyz (m)", "0 0 1", "0 0 1.5"]]);
 });
 
+test("an include in an SDF is one item, and its file stays closed", async () => {
+  const world = (...includes) => `<sdf version="1.9"><world name="w">${includes.map((i) => `<include>${i}</include>`).join("")}</world></sdf>`;
+  const sun = "<uri>model://sun</uri>", mug = "<uri>https://fuel.gazebosim.org/1.0/someone/models/Mug/2</uri>", table = "<uri>model://table</uri><name>desk</name><pose>1 0 0 0 0 0</pose>";
+  const old = world(sun, mug, table), same = await report(old, world(table, sun, mug));
+  assert.deepEqual(same.changes, []);
+  assert.deepEqual(same.remarks, [{ kind: "not_compared", text: "Included files were not opened, so changes inside them are not shown.", differs: false }]);
+  const origin = "An include without a pose in this file is drawn at the origin.";
+  assert.ok(same.notes.includes(origin) && !(await report(world(table), world(table))).notes.includes(origin));
+  assert.deepEqual(await run(old, world(sun, mug, table.replace("1 0 0", "1 2 0"))), [["desk", "pose xyz (m)", "1 0 0", "1 2 0"]]);
+  assert.deepEqual(await run(old, world(sun, mug, table.replace("//table", "//bench"))), [["desk", "include uri", "model://table", "model://bench"]]);
+  assert.deepEqual(await run(old, world(sun, table)), [["Mug", "removed", undefined, undefined]]);
+  assert.deepEqual(await run(old, world(sun, mug, mug, table)), [["Mug", "added", undefined, undefined]]);
+  // Without a pose here it has the one in its file, which nobody knows. The same for the name.
+  assert.deepEqual(await run(old, world(sun + "<pose>0 0 0 0 0 0</pose>", mug, table)), [["sun", "pose from", "the included file", "this file"]]);
+  assert.deepEqual(await run(old, world(sun + "<name>sun</name>", mug, table)), [["sun", "name from", "the included file", "this file"]]);
+  assert.deepEqual(await run(world(sun), world(sun, sun + "<name>sun</name>")), [["sun", "added", undefined, undefined]]);
+  // Two without a name are told apart by what they say.
+  const at = (x) => `<uri>model://cone</uri><pose>${x} 0 0 0 0 0</pose>`;
+  assert.deepEqual(await run(world(at(1), at(2)), world(at(2), at(1))), []);
+  assert.deepEqual(await run(world(at(1), at(2)), world(at(2))), [["cone", "removed", undefined, undefined]]);
+  assert.deepEqual(await run(world(at(1), at(2)), world(at(1), at(3))), [["cone", "pose xyz (m)", "2 0 0", "3 0 0"]]);
+  // What else an include says is only counted.
+  const { changes, remarks } = await report(old, world(sun, mug, table + "<static>true</static>"));
+  assert.deepEqual([changes, remarks.map((r) => r.differs)], [[], [true, false]]);
+  // A part of this file can stand on the included model itself.
+  const on = (x) => edit(arm, ["<link", `<include><name>hand</name><uri>model://hand</uri><pose>${x} 0 0 0 0 0</pose></include><link`], ['relative_to="elbow"', 'relative_to="hand"']);
+  assert.deepEqual(await run(on(1), on(3)), [["hand", "pose xyz (m)", "1 0 0", "3 0 0"]]);
+});
+
 test("what an SDF comparison leaves out is said", async () => {
   for (const [from, to, said] of [
     ["<gain>1<", "<gain>2<", "The plugins differ."],
@@ -117,7 +146,13 @@ test("an SDF that cannot be compared in full is refused", async () => {
     return true;
   });
   const unplaced = "The file has a pose that cannot be worked out. Correct the file or export it again.";
-  await refuses(edit(arm, ["<link", "<include><uri>model://hand</uri></include><link"]), "Expand the includes with gz sdf -p before comparing.");
+  // What stands on a part of an included model has no known place.
+  const closed = "A part depends on an included file. Expand this file with gz sdf -p before comparing.", hand = ["<link", "<include><uri>model://hand</uri></include><link"];
+  for (const more of [["<parent>base<", "<parent>hand::palm<"], ['relative_to="elbow"', 'relative_to="hand::palm"'], ["</uri></include>", "</uri><placement_frame>palm</placement_frame></include>"],
+    ['relative_to="elbow"', 'relative_to="hand"'], // its pose and its name are in the other file
+    [["</uri></include>", "</uri><name>hand</name></include>"], ['relative_to="elbow"', 'relative_to="hand"']],
+    [["<include>", '<include merge="true">'], ["<parent>base<", "<parent>palm<"]],
+    [["</uri></include>", "</uri><name>hand</name><pose>1 0 0 0 0 0</pose></include>"], ["<include>", '<include merge="true">'], ['relative_to="elbow"', 'relative_to="hand"']]]) await refuses(edit(arm, hand, ...(Array.isArray(more[0]) ? more : [more])), closed);
   for (const template of [["<mass>2", "<mass>${m}"], ["<mass>2", "<mass><%= m %>"], ["<link", "{% if a < b %}<link"], ["base.stl", "$(find arm)/base.stl"]])
     await refuses(edit(arm, template), "Expand the template to plain SDF before comparing.");
   await refuses(edit(arm, ["?>", "?><!DOCTYPE sdf>"]), "This is not a robot description, or it has a DOCTYPE. Export it again without one.");
@@ -130,4 +165,11 @@ test("an SDF that cannot be compared in full is refused", async () => {
   await refuses('<robot name="r"><link name="base"/></robot>', "An SDF file can only be compared with another SDF file.", "arm.urdf");
   // A parameter of a plugin is no template.
   assert.deepEqual(await run(edit(arm, ["<gain>1", "<gain>$(find arm)"]), edit(arm, ["<gain>1", "<gain>$(find arm)"])), []);
+});
+
+test("a world from which the last model was taken is compared, two without one are not", async () => {
+  const world = (inside) => `<sdf version="1.9"><world name="w">${inside}</world></sdf>`, mug = world("<include><name>mug</name><uri>model://mug</uri></include>");
+  const [removed, ...others] = await run(mug, world(""));
+  assert.deepEqual([removed.slice(0, 2), others], [["mug", "removed"], []]);
+  await assert.rejects(report(world(""), world("")), { message: "There is no model in these SDF files." });
 });
