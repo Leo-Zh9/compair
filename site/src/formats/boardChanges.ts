@@ -321,19 +321,28 @@ export function compareBoards(old: Board, now: Board) {
   // Which net is in another class now. A net is the one with the same copper, and without any the one with its name.
   if (classes) {
     const classOf = (side: Map<string, NetClass>) => new Map([...side].flatMap(([name, { nets }]) => [...nets].map((of) => [of, name] as const)));
-    const [old, now] = [classOf(classes.old), classOf(classes.now)], moves = new Map<string, { before?: string; after: string; nets: Map<string, string | undefined> }>();
-    for (const [name, after] of now) {
-      const from = was.get(name), of = !from ? (became.has(name) ? undefined : name) : from.has(name) ? name : from.size === 1 ? [...from][0] : undefined;
-      const before = old.get(of ?? "");
-      if (!name || before === after || (!before && (from || after === "Default"))) continue;
-      const key = before + "\n" + after;
-      if (!moves.get(key)?.nets.set(name, of)) moves.set(key, { before, after, nets: new Map([[name, of]]) });
+    const [old, now] = [classOf(classes.old), classOf(classes.now)], moves = new Map<string, { before?: string; after?: string; names: Set<string>; gone: Set<string | undefined>; come: Set<string | undefined> }>();
+    const other = (name: string, met: typeof was, back: typeof was) => {
+      const found = met.get(name);
+      return !found ? (back.has(name) ? undefined : name) : found.has(name) ? name : found.size === 1 ? [...found][0] : undefined;
+    };
+    const pairs = [...now.keys()].map((name) => ({ name, from: other(name, was, became), to: name as string | undefined }));
+    // The nets that are gone, or that are now a part of another one
+    for (const name of old.keys()) {
+      const to = other(name, became, was);
+      if (!to || !now.has(to) || other(to, was, became) !== name) pairs.push({ name, from: name, to });
     }
-    for (const [key, { before, after, nets }] of moves) {
-      const names = [...nets.keys()].map((name) => "Net " + name), gone = new Set(nets.values());
-      const id = draw("net class\n" + key, "Nets in " + after, ["Nets"], linesOf(a.tracks.filter(({ net }) => gone.has(net))), linesOf(b.tracks.filter(({ net }) => nets.has(net))));
+    for (const { name, from, to } of pairs) {
+      const before = old.get(from ?? ""), after = now.get(to ?? "");
+      if (!name || before === after || ((!before || !after) && ((before ? became : was).has(name) || (before ?? after) === "Default"))) continue;
+      const key = before + "\n" + after, move = moves.get(key) ?? { before, after, names: new Set(), gone: new Set(), come: new Set() };
+      moves.set(key, move);
+      move.names.add("Net " + name), move.gone.add(from), move.come.add(to);
+    }
+    for (const [key, { before, after, names, gone, come }] of moves) {
+      const id = draw("net class\n" + key, "Nets in " + (after ?? before), ["Nets"], linesOf(a.tracks.filter(({ net }) => gone.has(net))), linesOf(b.tracks.filter(({ net }) => come.has(net))));
       const edit = { category: "property_changed", field: "net class", before, after } as const;
-      row(listed(names), [id], edit, names.map((name) => ({ name, ...edit })));
+      row(listed([...names]), [id], edit, [...names].map((name) => ({ name, ...edit })));
     }
   }
 

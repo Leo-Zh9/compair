@@ -132,6 +132,12 @@ test("changed rules of a net class and nets in another class are listed", async 
   const classRows = async (...sides) => (await found(...sides)).rows.filter((row) => /class/.test(row));
   assert.deepEqual(await classRows(named(["", "GND", "VCC"], "VCC"), named(["", "GND", "+5V"], "GND")), ["Net +5V · net class | Property changed | Power → Default", "Net GND · net class | Property changed | Default → Power"]);
   assert.deepEqual(await classRows(named(["", "Net-(R1-Pad1)", "Net-(R2-Pad1)"], "Net-(R1-Pad1)"), named(["", "Net-(R2-Pad1)", "Net-(R1-Pad1)"], "Net-(R2-Pad1)")), []);
+  // A new net in a class and a net that is joined to another one are listed in both directions.
+  const nets = (names, power) => board([track(1, 1, 9, 1, "GND", { numbers: names }), track(1, 5, 9, 5, names.includes("VCC") ? "VCC" : "GND", { numbers: names }), ...(names.includes("+5V") ? [track(1, 9, 9, 9, "+5V", { numbers: names })] : [])],
+    { version: 20171130, numbers: names, head: rules("Default", { of: names.slice(1).filter((name) => !power.includes(name)) }) + rules("Power", { width: 0.5, of: power }) });
+  const [two, three, one] = [nets(["", "GND", "VCC"], ["VCC"]), nets(["", "GND", "VCC", "+5V"], ["VCC", "+5V"]), nets(["", "GND"], [])];
+  assert.deepEqual([await classRows(two, three), await classRows(three, two)], [["Net +5V · net class | Property changed | — → Power"], ["Net +5V · net class | Property changed | Power → —"]]);
+  assert.deepEqual([await classRows(one, two), await classRows(two, one)], [["Net VCC · net class | Property changed | Default → Power"], ["Net VCC · net class | Property changed | Power → Default"]]);
   // KiCad 6 and later have them in another file.
   const { report: crossed, rows: none } = await found(old(...before), board([resistor("R1", 5, 5, { own: r1 })]));
   assert.ok(!none.some((row) => /class/.test(row)));
