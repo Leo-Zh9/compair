@@ -1,6 +1,6 @@
 # Formats and limits
 
-This guide describes Studio and `main`. The [workflow in the README](../README.md#on-pull-requests) pins an older commit, which reads STEP, IGES, BREP, STL, OBJ, 3MF, GLB, glTF, DAE, URDF, Xacro and DXF.
+This guide describes Studio and `main`. The [workflow in the README](../README.md#on-pull-requests) pins an older commit, which reads STEP, IGES, BREP, STL, OBJ, 3MF, GLB, glTF, DAE, URDF, Xacro and text (ASCII) DXF.
 
 **Beta** types are still being tested, often because the format is closed or hard to read. Also check important results yourself.
 
@@ -15,7 +15,7 @@ This guide describes Studio and `main`. The [workflow in the README](../README.m
 | Rhino (`.3dm`, Beta) | Objects, layers, blocks, shape, placement and display colors | See [Rhino files](#rhino-files) |
 | IFC (Beta) | Objects of a building with storey, type, shape, placement, color and properties | See [IFC files](#ifc-files) |
 | URDF, expanded Xacro, Gazebo SDF, MuJoCo (`.xml`) | Links or bodies, joints, limits, axes, mass and inertia | See [robots](#robots) |
-| ASCII DXF, DWG (Beta), SVG, LightBurn (`.lbrn2`, `.lbrn`, Beta) | Lines, arcs, curves, outlines and blocks by layer | See [drawings](drawings.md) |
+| DXF, DWG (Beta), SVG, LightBurn (`.lbrn2`, `.lbrn`, Beta) | Lines, arcs, curves, outlines and blocks by layer | See [drawings](drawings.md) |
 | Gerber (`.gbr`, `.ger`, `.gtl`, `.gbl`, `.gts`, `.gbs`, `.gto`, `.gbo`, `.gtp`, `.gbp`, `.gko`, `.gm1`, `.g1` to `.g4`), drill (`.drl`, `.xln`) | Pads, tracks, areas, holes and slots of one layer | See [Gerber and drill files](boards.md#gerber-and-drill-files) |
 | KiCad boards (`.kicad_pcb`) and schematics (`.kicad_sch`) | Parts, tracks, vias, zones, symbols, wires and connections | See [boards](boards.md#kicad-boards) and [schematics](boards.md#kicad-schematics) |
 | Eagle boards (`.brd`) and schematics (`.sch`) | The same, on all sheets | See [Eagle](boards.md#eagle-boards-and-schematics) |
@@ -29,7 +29,7 @@ Compare two files of the same kind. 3D models of different formats can be compar
 
 ## Limits
 
-- A file can have up to 100 MB. A binary STL on your device can have up to four million triangles, about 200 MB. A DWG can have up to 20 MB, and the models in a 3MF up to 200 MB when unpacked.
+- A file can have up to 100 MB. A binary STL on your device can have up to four million triangles, about 200 MB. A DWG can have up to 20 MB, a binary DXF up to 100 MB when written as text, and the models in a 3MF up to 200 MB when unpacked.
 - A 3D model can have up to 5,000 parts and four million triangles.
 - The CAD kernel can use 2 GB of memory in the browser. A large assembly can reach that first. Then export the same part of it from both versions, with the same origin and units.
 - With a CAD file, a comparison stops after six minutes, or after two without progress. Without one, it stops after two minutes, or after one without progress. CAD files of more than 40 MB together get more time.
