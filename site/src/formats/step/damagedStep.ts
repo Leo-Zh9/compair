@@ -55,7 +55,17 @@ function untied(bytes: Uint8Array) {
     const owner = numbers(line).at(-1) ?? "";
     if (owners.has(owner)) (tied.has(id) ? whole : lost).add(owner);
   }
-  if ([...lost].some((id) => !whole.has(id))) return true; // a part can have another one, for a property
+  for (const id of whole) lost.delete(id); // a part can have another one, for a property
+  if (lost.size) {
+    // Some programs list a part that has no shape. Then no assembly holds it, and no shape is left over.
+    const bodies = new Set<string>();
+    for (const [, id, line] of text.matchAll(/#0*(\d+)\s*=\s*NEXT_ASSEMBLY_USAGE_OCCURRENCE\s*\(((?:[^';]|'[^']*')*);/gi)) if ([id, ...numbers(line)].some((n) => lost.has(n))) return true;
+    const left = new Set([...text.matchAll(/#0*(\d+)\s*=\s*(?!CONTEXT_DEPENDENT_)\w*SHAPE_REPRESENTATION\s*\(/gi)].map(([, id]) => id).filter((id) => !tied.has(id)));
+    for (const [, line] of text.matchAll(/=\s*SHAPE_REPRESENTATION_RELATIONSHIP\s*\(((?:[^';]|'[^']*')*);/gi)) if (numbers(line).some((id) => tied.has(id))) for (const id of numbers(line)) left.delete(id);
+    for (const [, id] of text.matchAll(/#0*(\d+)\s*=\s*(?:MANIFOLD_SOLID_BREP|BREP_WITH_VOIDS|FACETED_BREP|SHELL_BASED_SURFACE_MODEL|TESSELLATED_(?:SOLID|SHELL))\s*\(/gi)) bodies.add(id);
+    for (const [, line] of text.matchAll(/=\s*\w*SHAPE_REPRESENTATION\s*\(((?:[^';]|'[^']*')*);/gi)) for (const id of numbers(line)) bodies.delete(id);
+    if (left.size || bodies.size) return true;
+  }
   // Only what holds solids or surfaces. Triangles, sketches and the like can stand beside the part, and nothing names them.
   const shapes = new Set([...text.matchAll(/#0*(\d+)\s*=\s*(?:(?:ADVANCED|FACETED|ELEMENTARY)_BREP|(?:NON_)?MANIFOLD_SURFACE|GEOMETRICALLY_BOUNDED_SURFACE)_SHAPE_REPRESENTATION\s*\(/gi)].map(([, id]) => id));
   if (shapes.size) for (const [, id] of text.matchAll(/[(,]\s*#0*(\d+)/g)) if (shapes.delete(id) && !shapes.size) break;
@@ -68,7 +78,8 @@ function untied(bytes: Uint8Array) {
 // refused. When no shape is lost, the text to show beside the result is returned. An IFC file is written in the same
 // way, in other words.
 export function damagedStep(bytes: Uint8Array, type: "STEP" | "IFC" = "STEP") {
-  if (!/^\s*ISO-10303-21\s*;/i.test(new TextDecoder().decode(bytes.subarray(0, 100)))) return; // the kernel refuses it
+  const first = skip(bytes, 0);
+  if (!/^\s*ISO-10303-21\s*;/i.test(new TextDecoder().decode(bytes.subarray(first, first + 100)))) return; // the kernel refuses it
   const known = new Set<number>(), missing = new Set<number>();
   let text = false, last = 0;
   let broken = false, odd = false, depth = NaN, unclear = false; // of this entity. No depth: it is none. Unclear: where its texts end
