@@ -47,6 +47,17 @@ test("the order, the numbers of apertures, the unit and a moved board are no cha
   await rows(layer(board), layer(board.replaceAll("D11*", "D31*"), head.replace("D11R", "D31R")), []);
   const inch = layer(board.replace(/([XY])(\d+)/g, (_, axis, v) => axis + Math.round(v / 2540)), "%FSLAX24Y24*%\n%MOIN*%\n%ADD10C,0.0197*%\n%ADD11R,0.063X0.0315*%\n");
   assert.match(texts(await rows(layer(board), inch, [])), /only by the rounding of the files/);
+  // A stroke of 0.000101 mm is one of 0.000076 mm in inches, which is a dot.
+  const tiny = board + track(1.000011, 1, 1.000112, 1), fine = [layer(tiny), layer(tiny.replace(/([XY])(\d+)/g, (_, axis, v) => axis + Math.round(v / 25.4)),
+    "%FSLAX26Y26*%\n%MOIN*%\n%ADD10C,0.01968504*%\n%ADD11R,0.06299213X0.03149606*%\n")];
+  for (const pair of [fine, fine.toReversed()]) assert.equal(texts(await rows(...pair, [])), "");
+  await rows(layer(board), fine[1], ["pad 7 | added"]);
+  // Rounded to 0.00254 mm, a stroke of 0.0026 mm is one of 0.00508 mm, and one of 0.0024 mm is a dot.
+  const coarse = (text) => layer(text.replace(/([XY])(\d+)/g, (_, axis, v) => axis + Math.round(v / 2540)), "%FSLAX24Y24*%\n%MOIN*%\n%ADD10C,0.0197*%\n%ADD11R,0.063X0.0315*%\n");
+  const short = board + track(2.5387, 1, 2.5413, 1), dot = board + track(2.5388, 1, 2.5412, 1);
+  for (const [text, by] of [[short, "0.0013"], [dot, "0.0024"]])
+    for (const pair of [[layer(text), coarse(text)], [coarse(text), layer(text)]])
+      assert.ok(texts(await rows(...pair, [])).includes(`only by the rounding of the files, by ${by} mm or less`));
   const more = board + flashes([[8, 20], [12, 20], [17, 21], [3, 24]]);
   const moved = await rows(layer(more), layer(more.replace(/X(\d+)Y(\d+)/g, (_, x, y) => `X${+x + mm(12)}Y${+y + mm(7)}`)), []);
   assert.ok(moved.report.registration);
@@ -88,6 +99,29 @@ test("a moved hole, a new hole and another drill size are listed, and nothing el
   await check(holes.replace("T2\n", "X30.0Y5.0\nT2\n"), ["hole 4 | added"]);
   await check(holes, ["hole 4 | property_changed | diameter (mm) | 1.2 | 1.3", "slot 1 | property_changed | width (mm) | 1.2 | 1.3"], { tools: "T1C0.8\nT2C1.3\n" });
   await check(holes.replace("X20.0Y12.0G85X24.0Y12.0", "G00X20.0Y12.0\nM15\nG01X24.0Y12.0\nM16\nG05"), []);
+});
+
+test("holes that are plated now and were not are one row for each size", async () => {
+  const said = (...of) => `T1C0.8\nT2C1.2\n`.replace(/^T/gm, () => `${of.shift()}\nT`), kicad = (word) => `; #@! TA.AperFunction,${word},ComponentDrill`;
+  const places = "T1\nX5.0Y5.0\nX10.0Y5.0\nX15.0Y5.0\nT2\nX5.0Y12.0\n", board = (tools, body = places) => drill(body, { tools });
+  const [both, none] = [board(said(kicad("Plated,PTH"), kicad("Plated,PTH"))), board(said(kicad("NonPlated,NPTH"), kicad("NonPlated,NPTH")))];
+  const small = "3 holes of 0.8 mm | property_changed | plating | plated | not plated", large = "hole 4 | property_changed | plating | plated | not plated";
+  const all = await rows(both, none, [small, large], "board.drl");
+  assert.equal(all.report.changes[0].occ.head.length, 3);
+  await rows(both, board(said(kicad("Plated,PTH"), kicad("NonPlated,NPTH"))), [large], "board.drl");
+  // EasyEDA says it once for the tools after it, KiCad also for the whole file.
+  await rows(both, board(";TYPE=NON_PLATED\n" + said("", "").replace(/^\n/gm, "")), [small, large], "board.drl");
+  const whole = (word) => drill(places, { unit: `; #@! TF.FileFunction,${word}\nMETRIC` });
+  await rows(whole("Plated,1,2,PTH"), whole("NonPlated,1,2,NPTH"), [small, large], "board.drl");
+  // Another size or place keeps its own row, and a file that does not say it is no change.
+  await rows(both, none.replace("X15.0", "X15.3").replace("C1.2", "C1.3"), [small, "hole 3 | property_changed | center (mm) | 15, 5 | 15.3, 5", large, "hole 4 | property_changed | diameter (mm) | 1.2 | 1.3"], "board.drl");
+  // It is still the same hole when another one comes before it, and when the tool says its size once more.
+  const more = board(said(kicad("Plated,PTH"), kicad("NonPlated,NPTH")).replace("C1.2", "C1.3"), places.replace("T1\n", "T1C0.8\n").replace("T2", "X30.0Y5.0\nT2"));
+  await rows(both, more, ["hole 5 | property_changed | plating | plated | not plated", "hole 5 | property_changed | diameter (mm) | 1.2 | 1.3", "hole 4 | added"], "board.drl");
+  for (const silent of [board("T1C0.8\nT2C1.2\n"), whole("MixedPlating,1,2")]) {
+    await rows(both, silent, [], "board.drl");
+    await rows(silent, none, [], "board.drl");
+  }
 });
 
 test("the numbers of a drill file are read with and without zeros", async () => {

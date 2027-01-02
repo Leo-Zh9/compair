@@ -1,6 +1,6 @@
 // Compare two boards. A footprint that moved is one change, and tracks that came or went are one for each layer and net.
 import type { EntityChange } from "../types.ts";
-import type { Board, Footprint } from "./kicad/board.ts";
+import type { Board, Footprint, NetClass } from "./kicad/board.ts";
 import type { Point } from "./entities.ts";
 import { placeStep, type Item } from "./kicad/kicad.ts";
 import {
@@ -92,6 +92,19 @@ export function compareBoards(old: Board, now: Board) {
   if (boardEdits.length) draw("board", "Board", [], [], []);
   for (const edit of boardEdits) row("Board", ["board"], { category: "property_changed", ...edit });
 
+  // The rules that a net class gives to its nets
+  const classes = a.classes && b.classes && { old: a.classes, now: b.classes };
+  if (classes) {
+    const all = (one?: NetClass) => one && [...one.fields].map(([field, value]) => field.replace(" (mm)", "") + " " + show(value)).join(", ");
+    const rules = [...new Set([...classes.old.keys(), ...classes.now.keys()])].flatMap((name): Edit[] => {
+      const [p, q] = [classes.old.get(name), classes.now.get(name)];
+      return p && q ? fieldEdits(p.fields, q.fields, `net class ${name}, `) : [{ field: "net class " + name, before: all(p), after: all(q) }];
+    });
+    if (rules.length) draw("net classes", "Net classes", [], [], []);
+    for (const edit of rules) row("Board", ["net classes"], { category: "property_changed", ...edit });
+  }
+  const left = (side: Board) => (classes ? new Map([...side.left].filter(([noun]) => noun !== "net class")) : side.left);
+
   const prints = pairFootprints(a.footprints, b.footprints), swaps: { name: string; id: string; from: string; to: string; details: EntityChange[] }[] = [];
   prints.pairs.forEach(([p, q], i) => {
     const id = "footprint " + i, name = q.name || q.library || "Footprint", flip = p.back !== q.back, from = flip && !program.up ? flipped(p) : p;
@@ -163,8 +176,8 @@ export function compareBoards(old: Board, now: Board) {
     row(listed(list.map(({ name }) => name)), list.map(({ id }) => id),
       { category: "property_changed", field: details.length > 1 ? print_ + " and its contents" : print_, before: from, after: to }, list.flatMap(({ details }) => details));
   }
-  const lone = (f: Footprint) => [f.name || "Footprint", f.value, f.library].filter(Boolean).join(" · ");
   const linesOf = (items: Item[]) => items.flatMap((item) => item.lines);
+  const lone = (f: Footprint) => [f.name || "Footprint", f.value, f.library].filter(Boolean).join(" · ");
   for (const [list, category] of [[prints.gone, "removed"], [prints.come, "added"]] as const)
     list.forEach((f, i) => {
       const lines = linesOf([...f.pads, ...f.shapes]);
@@ -305,12 +318,40 @@ export function compareBoards(old: Board, now: Board) {
       all.map(([before, after]) => ({ name: "net", category: "metadata_changed", field: "name", before, after })));
   }
 
+  // Which net is in another class now. A net is the one with the same copper, and without any the one with its name.
+  if (classes) {
+    const classOf = (side: Map<string, NetClass>) => new Map([...side].flatMap(([name, { nets }]) => [...nets].map((of) => [of, name] as const)));
+    const [old, now] = [classOf(classes.old), classOf(classes.now)], moves = new Map<string, { before?: string; after?: string; names: Set<string>; gone: Set<string | undefined>; come: Set<string | undefined> }>();
+    const other = (name: string, met: typeof was, back: typeof was) => {
+      const found = met.get(name);
+      return !found ? (back.has(name) ? undefined : name) : found.has(name) ? name : found.size === 1 ? [...found][0] : undefined;
+    };
+    const pairs = [...now.keys()].map((name) => ({ name, from: other(name, was, became), to: name as string | undefined }));
+    // The nets that are gone, or that are now a part of another one
+    for (const name of old.keys()) {
+      const to = other(name, became, was);
+      if (!to || !now.has(to) || other(to, was, became) !== name) pairs.push({ name, from: name, to });
+    }
+    for (const { name, from, to } of pairs) {
+      const before = old.get(from ?? ""), after = now.get(to ?? "");
+      if (!name || before === after || ((!before || !after) && ((before ? became : was).has(name) || (before ?? after) === "Default"))) continue;
+      const key = before + "\n" + after, move = moves.get(key) ?? { before, after, names: new Set(), gone: new Set(), come: new Set() };
+      moves.set(key, move);
+      move.names.add("Net " + name), move.gone.add(from), move.come.add(to);
+    }
+    for (const [key, { before, after, names, gone, come }] of moves) {
+      const id = draw("net class\n" + key, "Nets in " + (after ?? before), ["Nets"], linesOf(a.tracks.filter(({ net }) => gone.has(net))), linesOf(b.tracks.filter(({ net }) => come.has(net))));
+      const edit = { category: "property_changed", field: "net class", before, after } as const;
+      row(listed([...names]), [id], edit, [...names].map((name) => ({ name, ...edit })));
+    }
+  }
+
   for (const [key, { path, name, items }] of still) draw("still\n" + key, name, path, undefined, linesOf(items), false);
 
   const counts = (pieces: Board["left"]) => new Map([...pieces].map(([noun, list]) => [noun, list.length]));
-  const unseen = moved && notCompared(counts(a.left), counts(b.left));
+  const unseen = moved && notCompared(counts(left(a)), counts(left(b)));
   return {
     documents: documents("board", program.board),
-    remarks: [...(moved ? (unseen ? [unseen] : []) : leftPieces(a.left, b.left)), ...versions()], moved,
+    remarks: [...(moved ? (unseen ? [unseen] : []) : leftPieces(left(a), left(b))), ...versions()], moved,
   };
 }

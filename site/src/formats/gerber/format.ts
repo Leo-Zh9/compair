@@ -1,7 +1,7 @@
 import type { BrowserFormat } from "../registry.ts";
 
 const limits =
-  "Gerber and drill files compare one layer with the same layer: pads, tracks, areas, holes and slots. What another shape covers is listed too. Names of nets and parts, and the plating of holes, are not compared.";
+  "Gerber and drill files compare one layer with the same layer: pads, tracks, areas, holes and slots. What another shape covers is listed too. Names of nets and parts, and what a pad or track is for, are not compared. Whether holes are plated is, when both files say it.";
 
 export const formats: BrowserFormat[] = [
   {
