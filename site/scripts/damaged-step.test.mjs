@@ -11,6 +11,7 @@ const bytes = (text) => new Uint8Array(Buffer.from(text, "latin1"));
 const file = (text) => ({ name: "gantry.step", bytes: bytes(text) });
 const damaged = "This STEP file is damaged, and parts may be missing from it. Download or export it again.";
 const cut = "This STEP file is cut off. Its end is missing. Download or export it again.";
+const told = "At least one STEP file is damaged. Data such as a color or a property is missing from it.";
 
 test("a damaged STEP file is refused, because the kernel would drop parts of it without a word", async () => {
   const middle = sound.indexOf("\n", sound.length / 2) + 1;
@@ -24,26 +25,20 @@ test("a damaged STEP file is refused, because the kernel would drop parts of it 
   }
   for (const part of [0.1, 0.5, 0.9]) assert.throws(() => damagedStep(bytes(sound.slice(0, sound.length * part))), { message: cut });
   assert.throws(() => damagedStep(bytes(sound.trimEnd().slice(0, -8))), { message: cut });
+  assert.equal(damagedStep(bytes("/* made by hand */\n" + sound)), undefined);
+  assert.throws(() => damagedStep(bytes("/* made by hand */\n" + sound.slice(0, sound.length / 2))), { message: cut });
 });
 
-test("a STEP file counts as damaged only when something in it is missing", () => {
+test("a STEP file is judged by the same cases as in the exact check", () => {
+  const cases = JSON.parse(readFileSync(new URL("damaged-step.json", import.meta.url), "utf8"));
   const step = (data, after = "") => bytes(`ISO-10303-21;\nHEADER;\nFILE_NAME('#77','',(''),(''),'','','');\nENDSEC;\nDATA;\n${data}\nENDSEC;\nEND-ISO-10303-21;${after}`);
+  for (const data of cases.sound) assert.equal(damagedStep(step(data)), undefined, data);
+  for (const data of cases.worn) assert.equal(damagedStep(step(data)), told, data);
+  for (const data of cases.damaged) assert.throws(() => damagedStep(step(data)), { message: damaged }, data);
+  for (const data of cases.cut) assert.throws(() => damagedStep(step(data)), { message: cut }, data);
   assert.equal(damagedStep(bytes(sound)), undefined);
-  for (const [data, after] of [
-    ["#1=PRODUCT('Screw #10-32','it''s #5',$,(#2));\n#2=PRODUCT_CONTEXT('',$,'');"],
-    ["#1 = PRODUCT('',\r\n  '',$,( #2 ) ) ;\r\n#2\r\n = PRODUCT_CONTEXT('',$,'') ;"],
-    ["/* #5=( #6 */ #1=PRODUCT('/*',$,(#2)); /* it's (#7) */ #2=PRODUCT_CONTEXT('*/',$,'');"],
-    ["#1/* = */=PRODUCT('',$,(/* a */#2));\n#2 /* it's\n #8 */ /**/ = PRODUCT_CONTEXT('',$,'');"],
-    ["#1=PRODUCT('Peter's plate',$);\n#2=PRODUCT_CONTEXT('',(#3));\n#3=APPLICATION_CONTEXT('');"], // one quote too many
-    ["#1=PRODUCT('','');", "\n\0\0(#9)"],
-    ["#1=PRODUCT('a ~ (b','it''s )',$);\n#2=AXIS2_PLACEMENT_3D('',*,-1.5E-07,+2.e3,.T.,(A_1()B2()));"],
-    ["#1=PRODUCT('5'6\" ~ (x',$);\n#2=PRODUCT('12' |',*);"], // nobody knows where these texts end
-  ]) assert.equal(damagedStep(step(data, after)), undefined, data);
+  assert.equal(damagedStep(step("#1=PRODUCT('','');", "\n\0\0(#9)")), undefined);
   assert.equal(damagedStep(bytes(Buffer.from(step("#1=PRODUCT('');")).toString().toLowerCase())), undefined);
-  for (const data of ["#1=PRODUCT('',(#2));", "#1=PRODUCT('',$,#2);", "#1=PRODUCT('');\0", "#1=PRODUCT('');/**/\0", "#1=PRODUCT('',(#2));\n2=PRODUCT_CONTEXT('');",
-    ...["#1=PRODUCT('',~0.);", "#1=PRODUcT('');", "#1=PRODUCT('',(1.,2.);", "#1=PRODUCT('',1.));", "#1=PRODUCT('',*=*);", "#1=PRODUCT('',#);", "#1=PRODUCT('',.T.*);", "#1=PRODUCT('',0.0V0);", "#1=PRODUCT#1('');",
-      "#1=PRODUCT('');\n#1=PRODUCT('');"]])
-    assert.throws(() => damagedStep(step(data)), { message: damaged }, data);
   assert.equal(damagedStep(bytes("no STEP file (#1)")), undefined); // the kernel refuses it
 });
 
@@ -63,13 +58,6 @@ test("a STEP file in which a part has lost its shape or its place is refused", a
 });
 
 test("a STEP file without a color or a property is compared, and the report says that it is damaged", async () => {
-  const told = "At least one STEP file is damaged. Data such as a color or a property is missing from it.";
-  const step = (data) => bytes(`ISO-10303-21;\nDATA;\n${data}\nENDSEC;\nEND-ISO-10303-21;`);
-  for (const data of ["STYLED_ITEM('',(#9),$)", "MECHANICAL_DESIGN_GEOMETRIC_PRESENTATION_REPRESENTATION('',(#9),$)", "PROPERTY_DEFINITION('CLOSED_SHELL(','',#9)", "PRODUCT_CATEGORY_RELATIONSHIP('','',#9,$)"])
-    assert.equal(damagedStep(step(`#1=${data};`)), told, data);
-  for (const data of ["ADVANCED_BREP_SHAPE_REPRESENTATION('',(#9),$)", "closed_shell('',(#9))", "NEXT_ASSEMBLY_USAGE_OCCURRENCE('','','',$,#9,$)", "PRODUCT_DEFINITION('','',#9,$)",
-    "(LENGTH_UNIT()NAMED_UNIT(#9))", "(REPRESENTATION_RELATIONSHIP('','',$,#9)SHAPE_REPRESENTATION_RELATIONSHIP())", "STYLED_ITEM('',(#9),$);\n#2=LINE('',#9,$)"])
-    assert.throws(() => damagedStep(step(`#1=${data};`)), { message: damaged }, data);
   const kernel = await occt(), worn = sound.replace(/ENDSEC;\s*END-ISO/, (end) => "#900001=STYLED_ITEM('color',(#900002),#10);\n" + end);
   for (const [old, now, said] of [[sound, sound, []], [worn, sound, [told]], [sound, worn, [told]], [worn, worn, [told]]]) {
     const { report } = await compare(file(old), file(now), async () => kernel);

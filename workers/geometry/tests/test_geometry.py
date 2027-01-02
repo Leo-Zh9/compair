@@ -3,6 +3,7 @@ import math
 import os
 import re
 import sys
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -16,6 +17,7 @@ from OCP.STEPControl import STEPControl_AsIs, STEPControl_Writer
 sys.path.insert(0, os.path.dirname(__file__))
 
 from compair_geom import cli, interference
+from compair_geom.damaged import CUT_OFF, OTHER_LOST, SHAPES_LOST, damage
 from compair_geom.equivalence import _moved, compare
 from compair_geom.props import part_properties
 from compair_geom.step_import import ImportError_, read_step
@@ -93,8 +95,20 @@ def test_a_damaged_file_is_refused(tmp_path):
         (more(b"/* see (#9001) */\n"), False),
         (more(b"#0009000 = DIRECTION('',(0.,0.,1.));\n#9001=AXIS1_PLACEMENT('',#11,#9000);\n"), False),
         (sound.replace(b"END-ISO-10303-21;", b"End-ISO-10303-21;") + b"\n" + b"\0" * 100, False),
+        # The kernel reads small letters and a comment before the first line.
+        (b"/* made by hand */\n" + sound.replace(b"ISO-10303-21;", b"iso-10303-21;").replace(b"HEADER;", b"header;"), False),
     ):
         assert read(data) == want
+
+
+def test_the_browser_judges_a_step_file_by_the_same_cases():
+    cases = json.loads((Path(__file__).parents[3] / "site/scripts/damaged-step.json").read_text(encoding="utf-8"))
+    answers = {"sound": (None, False), "worn": (OTHER_LOST, False), "damaged": (SHAPES_LOST, True), "cut": (CUT_OFF, True)}
+    assert cases.keys() == answers.keys()
+    for kind, files in cases.items():
+        for data in files:
+            text = f"ISO-10303-21;\nHEADER;\nFILE_NAME('#77','',(''),(''),'','','');\nENDSEC;\nDATA;\n{data}\nENDSEC;\nEND-ISO-10303-21;"
+            assert damage(text.encode("latin-1")) == answers[kind], data
 
 
 def test_a_file_with_triangles_beside_the_solids_is_read(tmp_path):
