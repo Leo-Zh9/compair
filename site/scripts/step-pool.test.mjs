@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { mock, test } from "node:test";
 import { createRequire, registerHooks } from "node:module";
 import { readFileSync } from "node:fs";
 import { OCCT_PARAMS, resolveOcctParams, unbroken } from "../src/approx/flatten.ts";
 import { compare } from "../src/formats/compare.ts";
-import { CAD_IDLE_TIMEOUT_MS, createWatchdog, NON_CAD_IDLE_TIMEOUT_MS } from "../src/formats/limits.ts";
+import { CAD_IDLE_TIMEOUT_MS, createWatchdog, NON_CAD_IDLE_TIMEOUT_MS, patience } from "../src/formats/limits.ts";
 import { finalizeCadRead } from "../src/formats/model.ts";
 import { defaults } from "../src/formats/settings.ts";
 import {
@@ -1260,4 +1260,51 @@ test("real occt-import-js end-to-end gantry-review split pool matches unsplit co
   assert.ok(pass2.refinement.refinedHeadDefs.includes(sampleHeadId));
   assert.equal(pass2.report.error_bounds.tessellationDeflectionMm, 0.1);
   assert.equal("precisionTier" in pass2.report.error_bounds, false);
+});
+
+// The old file takes 10 s and the new one 90 s, each read on its own or beside the other.
+for (const [helper, answer, seconds] of [
+  ["is too slow", undefined, 10 + patience(10_000, 1) / 1000 + 90],
+  ["fails late", { error: "out of memory" }, 40 + 90],
+  ["gives no shapes", { parsed: { parts: [] } }, 40 + 90],
+]) test(`a new file that the helper could not read has its whole time again: the helper ${helper}`, async () => {
+  mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const env = injectMockEnv((worker, data) => {
+    const after = (ms, say) => setTimeout(() => say.forEach((one) => worker.emit(one)), ms);
+    const alone = () => after(90_000, [{ result: "compared" }]);
+    if (data.file) return answer && after(40_000, [answer]);
+    if (data.second) return alone();
+    assert.equal(data.helped, true);
+    after(10_000, [{ progress: "Reading the new revision…" }]);
+    if (!answer) setTimeout(() => (worker.emit({ alone: true }), alone()), 10_000 + patience(10_000, 1));
+  });
+  try {
+    const file = (name) => ({ name, bytes: new Uint8Array(200_000).fill(32) });
+    let end;
+    const started = Date.now(), say = (what) => (end = [what, (Date.now() - started) / 1000]);
+    compareFiles([file("old.iges"), file("new.iges")], () => {}, { ...defaults, precision: "standard" }).then(say, (error) => say(error.message));
+    for (let second = 0; second < 300 && !end; second++) {
+      for (let i = 0; i < 9; i++) await Promise.resolve();
+      mock.timers.tick(1000);
+      for (let i = 0; i < 9; i++) await Promise.resolve();
+    }
+    assert.deepEqual(end, ["compared", seconds]);
+  } finally {
+    env.restore();
+    mock.timers.reset();
+  }
+});
+
+test("small files have two readers on a computer, but BREP only from 1 MB on", async () => {
+  const env = injectMockEnv((worker, data) => data.base && queueMicrotask(() => worker.emit({ result: "compared" })));
+  try {
+    const readers = async (type, size) => {
+      const before = env.workers.length, file = (name) => ({ name: `${name}.${type}`, bytes: new Uint8Array(size).fill(32) });
+      assert.equal(await compareFiles([file("old"), file("new")], () => {}, { ...defaults, precision: "standard" }), "compared");
+      return env.workers.length - before;
+    };
+    assert.deepEqual([await readers("iges", 1000), await readers("brep", 499_999), await readers("brep", 500_000)], [2, 1, 2]);
+  } finally {
+    env.restore();
+  }
 });
