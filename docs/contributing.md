@@ -44,7 +44,7 @@ A pair of uncomplicated models is easier to diagnose than a complete assembly. F
 
 Include the expected answer separately from Compair's output, based on the source geometry, a CAD tool measurement or another independent check. A little more detail in the file pair is useful if reducing it further makes the problem disappear.
 
-Files opened locally in the browser are not uploaded to Compair. Posting an issue, attachment, report or screenshot to this public repository is different. Do not post confidential or employer-owned CAD, customer geometry, private repository URLs, credentials or other private information. CAD files can contain names and other metadata, and reports can contain part names and dimensions. Make a synthetic example and inspect it before sharing. If you cannot share the files, describe the problem without them.
+Files opened locally in the browser are not uploaded to Compair. Posting an issue, attachment, report or screenshot to this public repository is different. Do not post confidential or employer-owned designs, customer geometry, private repository URLs, credentials or other private information. Design files can contain names and other metadata, and reports can contain part names and dimensions. Make a synthetic example and inspect it before sharing. If you cannot share the files, describe the problem without them.
 
 Only submit files and code you have permission to redistribute. The code is [MIT licensed](../LICENSE). Existing sample data retains its upstream license; do not assume that a file published on the internet is free to add here. For third-party data include the original URL, revision, author, license and required attribution.
 
@@ -87,4 +87,4 @@ Open an issue first and attach two small files that you may share. `site/src/for
 - List the commands run, their results and checks that could not be run. For visual or interaction changes, show the workflow before and after using shareable sample data.
 - Wait for the Checks and the Pull request guard. The guard runs on every pull request from a fork. It refuses changes to [protected files](../AGENTS.md#protected-files), such as `fixtures/`, `results/` and lock files, more than 600 added lines of code outside tests, more than 300 files, and tests that are deleted, renamed or skipped. If your change needs one of these, open an issue first.
 
-Be respectful. Results can differ between export tools, operating systems and CAD workflows.
+Be respectful. Results can differ between export tools, operating systems and workflows.

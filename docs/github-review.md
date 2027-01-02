@@ -1,4 +1,4 @@
-# CAD review on GitHub
+# Review pull requests on GitHub
 
 [See a review](https://github.com/Leo-Zh9/compair/pull/440#issuecomment-8148359895) · [Copy the workflow](../README.md#on-pull-requests) · [Supported formats](formats.md)
 
@@ -40,7 +40,7 @@ On the [homepage](https://compair3d.vercel.app/), open **GitHub setup**, choose 
 
 ### The first comment
 
-When a pull request adds the workflow but no CAD file, the comment says how many files of the repository can be reviewed. Below that it shows an example: the review of an earlier commit, if one of the last five changed such files. For this the workflow lists its own path under `on.pull_request.paths`, as the one in the README does. The review of a CAD file later replaces this comment.
+When a pull request adds the workflow but changes no file that can be reviewed, the comment says how many files of the repository can be reviewed. Below that it shows an example: the review of an earlier commit, if one of the last five changed such files. For this the workflow lists its own path under `on.pull_request.paths`, as the one in the README does. The first review of a changed file replaces this comment.
 
 ### What to print again
 
@@ -114,7 +114,7 @@ Without `time-limit`, a review that takes longer than `timeout-minutes` is stopp
 
 - **`unit`** (`mm`, `cm`, `m` or `in`) is the unit of files without one. The default is `mm`. Robot meshes are often drawn in metres. Read as millimetres, an edit of 60 mm is then 0.06 mm and stays below the threshold.
 - **`surface-threshold`** (0.001 to 100) is for sampled comparisons, in millimetres. The default is 0.15. Exact STEP checks ignore it.
-- **`fail-on`** turns the check red for the changes that you name, separated by commas, such as `geometry_modified,removed`. It also turns red when something could not be compared, so that the rule could not be checked. The categories are `added`, `removed`, `geometry_modified`, `geometry_inconclusive`, `position_modified`, `hierarchy_changed`, `quantity_changed`, `property_changed`, `metadata_changed` and `unresolved_identity`. A deleted CAD file counts as `removed` and an added one as `added`, unless it is an exact copy of an unchanged file. What was left out, such as a text in a drawing, matches no category.
+- **`fail-on`** turns the check red for the changes that you name, separated by commas, such as `geometry_modified,removed`. It also turns red when something could not be compared, so that the rule could not be checked. The categories are `added`, `removed`, `geometry_modified`, `geometry_inconclusive`, `position_modified`, `hierarchy_changed`, `quantity_changed`, `property_changed`, `metadata_changed` and `unresolved_identity`. A deleted file counts as `removed` and an added one as `added`, unless it is an exact copy of an unchanged file. What was left out, such as a text in a drawing, matches no category.
 - **Files that moved.** A file that moved to another folder and was exported again is compared with the old one when it kept its name and the match is clear. Otherwise the files are listed as deleted and added, and the job summary says why.
 
 A green check says that the review ran. It does not say that every file was compared, or that the change is right.
@@ -171,7 +171,7 @@ env:
 
 By default GitHub posts as `github-actions[bot]`. To use another name and logo, install a GitHub App that you own.
 
-1. [Register a private GitHub App](https://github.com/settings/apps/new?name=Compair%20CAD%20Review&description=Review%20CAD%20changes%20on%20pull%20requests.&url=https%3A%2F%2Fcompair3d.vercel.app%2F&public=false&webhook_active=false&pull_requests=write). Choose an available name. Leave webhooks off. Grant **Pull requests** read and write access.
+1. [Register a private GitHub App](https://github.com/settings/apps/new?name=Compair%20Review&description=Review%20changes%20on%20pull%20requests.&url=https%3A%2F%2Fcompair3d.vercel.app%2F&public=false&webhook_active=false&pull_requests=write). Choose an available name. Leave webhooks off. Grant **Pull requests** read and write access.
 2. Upload a square logo in the app settings. Install the app on the target repository only.
 3. In the repository, open **Settings → Secrets and variables → Actions**. Store the PEM private key as the secret `COMPAIR_APP_PRIVATE_KEY`. Then save the Client ID of the app as the variable `COMPAIR_APP_CLIENT_ID`. Never commit the key.
 4. Add this step before the Compair step:
