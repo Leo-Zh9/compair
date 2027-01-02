@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import io
 import os
+import re
 from dataclasses import dataclass, field
 
 from OCP.BinTools import BinTools, BinTools_FormatVersion
@@ -97,8 +98,8 @@ def verify_step_file(path: str) -> bool:
         raise ImportError_("too_large", f"file is {size} bytes, limit is {limits.MAX_STEP_BYTES}")
     with open(path, "rb") as f:
         head = f.read(4096)
-    text = head.lstrip(b"\xef\xbb\xbf").lstrip()
-    if not text.startswith(b"ISO-10303-21;"):
+    text = head.lstrip(b"\xef\xbb\xbf").upper()
+    if not re.match(rb"(?:\s|/\*.*?\*/)*+ISO-10303-21;", text, re.S):
         raise ImportError_("not_step", "file does not start with ISO-10303-21; (STEP Part 21 header)")
     if b"HEADER;" not in text:
         raise ImportError_("not_step", "STEP header section missing")
