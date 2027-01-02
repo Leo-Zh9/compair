@@ -126,7 +126,8 @@ test("LightBurn: equal projects have no changes, and the older format reads the 
   await same(all, all);
   const corner = (x, y) => `<V vx="${x}" vy="${y}" c0x="1" c0y="0" c1x="1" c1y="0"/>`;
   const old = [[40, 60], [55, 60], [55, 54], [40, 54]].map(([x, y]) => corner(x, y)).join("") + [2, 0, 3, 1].map((i) => `<P T="L" p0="${i}" p1="${(i + 1) % 4}"/>`).join("");
-  const curve = (order) => shape("Path", "", 0, 0, `<VertList>V0 0c0x0c0y5c1x1V10 0c0x1c1x10c1y5S</VertList><PrimList>${order}</PrimList>`);
+  const path = (corners, order) => shape("Path", "", 0, 0, `<VertList>${corners}</VertList><PrimList>${order}</PrimList>`);
+  const curve = (order) => path("V0 0c0x0c0y5c1x1V10 0c0x1c1x10c1y5S", order);
   for (const [what, a, b] of [
     ["lbrn", lbSlot, shape("Path", "", 0, 0, old)],
     ["a closed line", lbSlot, shape("Path", "", 0, 0, `<VertList>V40 60V55 60V55 54V40 54</VertList><PrimList>LineClosed</PrimList>`)],
@@ -136,6 +137,7 @@ test("LightBurn: equal projects have no changes, and the older format reads the 
     ["the outline of a text", outline([[0, 0], [9, 0], [0, 9]]) + shape("Text", `Str="A"`), shape("Text", `Str="A"`, 0, 0,
       outline([[0, 0], [9, 0], [0, 9]]).replace("<Shape", "<BackupPath").replace("</Shape", "</BackupPath").replace(`CutIndex="0"`, `VertID="1" PrimID="1"`)) + shape("Path", `VertID="1" PrimID="1"`)],
     ["the order of its lines", curve("B0 1L1 0"), curve("L1 0B0 1")],
+    ["a handle without its zero", path("V-5 3c0x-2c0y0c1x1V4 5c0x1c1x0c1y2", "B0 1L1 0"), path("V-5 3c0x-2c1x1V4 5c0x1c1y2", "B0 1L1 0")],
   ]) await same(project(a), { ...project(b), name: what === "lbrn" ? "part.lbrn" : "part.lbrn2" }, what);
 });
 
@@ -203,7 +205,8 @@ test("damaged, renamed, empty and hostile cut files are refused with fixed words
     ["a bad vertex", project(lbSlot.replace("V40", "V" + secret)), /cannot be read/],
     ["a missing vertex", project(lbSlot.replace("L0 1", "L0 9")), /cannot be read/],
     ["a list that is nowhere", project(shape("Path", `VertID="5" PrimID="5"`)), /cannot be read/],
-    ["half a handle", project(shape("Path", "", 0, 0, `<VertList>V0 0c0x5V9 0</VertList><PrimList>B0 1</PrimList>`)), /a curve, which cannot be read exactly/, true],
+    ["a curve without a handle", project(shape("Path", "", 0, 0, `<VertList>V0 0c0x5V9 0</VertList><PrimList>B0 1</PrimList>`)), /a curve, which cannot be read exactly/, true],
+    ["a handle that can mean none", project(shape("Path", "", 0, 0, `<VertList>V0 0c0x1V9 0c1x5</VertList><PrimList>B0 1</PrimList>`)), /a curve, which cannot be read exactly/, true],
     ["a negative corner", project(shape("Rect", `W="9" H="9" Cr="-2"`)), /corner radius/, true],
     ["an unknown shape", project(shape(secret, "")), /unknown type/, true],
   ]) {
