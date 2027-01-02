@@ -24,7 +24,7 @@ export function batchResidentBytes(installed: readonly Scene[], pending: readonl
       // Up to three independent edges per triangle, two vertices of three Float32 values.
       // Include temporary original normals even when marked geometry replaces them.
       bytes += position;
-      if (mesh.changedFaces?.some(value => value === 1)) {
+      if (mesh.changedFaces) {
         const cuts = mesh.changedCuts;
         // The exact number is triangles - cut faces + rows. Use rows alone as a safe upper bound.
         const expanded = triangles + (cuts ? cuts.length / CUT : 0);
