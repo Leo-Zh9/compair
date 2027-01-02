@@ -116,7 +116,7 @@ export function drawing(text: string, unit: Unit | number, sheet?: Sheet, placel
     now: Pick<Raw, "type" | "label" | "line"> = { type }, // what is being read
     data = new Map<number, string[]>(),
     seenEnd = false,
-    drawn = false,
+    listed = false, // it has the section for the shapes
     block: Block | undefined,
     chain: { raw: Raw; corners: Raw["data"][] } | undefined, // a POLYLINE that is not complete yet
     segments = 0,
@@ -466,7 +466,6 @@ export function drawing(text: string, unit: Unit | number, sheet?: Sheet, placel
         if (chain.corners.length <= maxCorners) chain.corners.push(data); // one too many is enough to refuse it
       } else if (type === "POLYLINE") chain = { raw, corners: [] };
       else if (type && section === "ENTITIES") {
-        drawn = true;
         entity(raw);
       }
       else if (type === "BLOCK") {
@@ -481,8 +480,10 @@ export function drawing(text: string, unit: Unit | number, sheet?: Sheet, placel
       written = [];
       type = "";
       start = above + i + 1;
-      if (value === "SECTION") section = lines[i + 3]?.trim();
-      else if (value === "ENDSEC") section = "";
+      if (value === "SECTION") {
+        section = lines[i + 3]?.trim();
+        listed ||= section === "ENTITIES";
+      } else if (value === "ENDSEC") section = "";
       else if (value === "EOF") seenEnd = true;
       else if (block && value !== "ENDBLK" && (block.cut || full(value))) {
         block.cut = true;
@@ -526,11 +527,11 @@ export function drawing(text: string, unit: Unit | number, sheet?: Sheet, placel
     }
   }
   // Read to the end first, so that a damaged file is reported as damaged.
-  if (!seenEnd || section || !drawn) throw new Error("Incomplete or empty DXF. Its end marker (EOF) or shapes are missing. Export the drawing again.");
+  if (!seenEnd || section || !listed) throw new Error("Incomplete DXF. Its end marker (EOF) or list of shapes is missing. Export the drawing again.");
   layouts();
   if (refused) throw refused;
   if (!items.size)
-    throw new Unsupported("The drawing has " + (left.size + skipped.size ? "only " + [...left.keys(), ...skipped.keys()].map((noun) => noun + "s").join(", ") + "." : "no shapes."));
+    throw new Unsupported(left.size + skipped.size ? "The drawing has only " + [...left.keys(), ...skipped.keys()].map((noun) => noun + "s").join(", ") + "." : "The drawing is empty.");
   return {
     items,
     left,

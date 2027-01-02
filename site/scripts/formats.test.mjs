@@ -1522,7 +1522,7 @@ test("a DXF block that cannot be placed is refused before it is expanded", async
   await refuses([["A", [0, 0], [[...circle(0, 0), 67, 1]]]], [frame, put("A", 0, 0)], /has a CIRCLE outside it/);
   await refuses([hole], [frame, put("HOLE", 0, 0, 230, 0.5)], /has a INSERT outside it/);
   await refuses([["A", [0, 0], [["REGION"]]]], [frame, put("A", 0, 0)], /Unsupported DXF entity REGION/);
-  await refuses([["A", [0, 0], []]], [put("A", 0, 0)], /has no shapes/);
+  await refuses([["A", [0, 0], []]], [put("A", 0, 0)], /is empty/);
   await refuses([[...hole, 30, 5]], [frame, put("HOLE", 0, 0)], /has a block outside it/);
   for (const n of [1.5, -2, "x"]) await refuses([hole], [frame, put("HOLE", 0, 0, 70, n)], /Invalid DXF block|number in the DXF cannot be read \(INSERT, line/);
   // 123 by 123 holes are too many, and 70 by 71 are not. The first is not even read.

@@ -229,5 +229,9 @@ test("DXF refusal messages explain the reason in plain words", async () => {
   await assert.rejects(run(oldPoly(square).slice(0, -1), plate), /end marker \(SEQEND\) is missing/);
   await assert.rejects(run(plate, plate, { header: [[9, "$INSUNITS", 70, 99]] }), /unit code that cannot be read/);
   assert.throws(() => drawing("not\na dxf", "mm"), /not a DXF file/);
-  assert.throws(() => drawing("0\nSECTION\n2\nENTITIES\n0\nENDSEC", "mm"), /end marker \(EOF\) or shapes are missing/);
+  for (const cut of ["0\nSECTION\n2\nENTITIES\n0\nENDSEC", "0\nENDSEC\n0\nEOF"]) assert.throws(() => drawing(cut, "mm"), /end marker \(EOF\) or list of shapes is missing/);
+  assert.throws(() => drawing("0\nSECTION\n2\nENTITIES\n0\nENDSEC\n0\nEOF", "mm"), /^Error: The drawing is empty\.$/);
+  // A layout that was not open is stored as a block.
+  const layout = "0\nSECTION\n2\nBLOCKS\n0\nBLOCK\n2\n*Paper_Space\n0\nCIRCLE\n5\nA\n10\n0\n20\n0\n40\n5\n0\nENDBLK\n0\nENDSEC\n";
+  assert.throws(() => drawing(layout + "0\nSECTION\n2\nENTITIES\n0\nENDSEC\n0\nEOF", "mm"), /^Error: The drawing has only layout shapes\.$/);
 });

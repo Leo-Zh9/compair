@@ -86,7 +86,6 @@ export const withoutLine = (message: string) => message.replace(/, line \d+(?=\)
 export function inDwg(message: string) {
   message = withoutLine(message);
   if (message.includes("3DSOLID")) return "This DWG holds 3D solids, which are not compared. Export them as STEP.";
-  if (message.startsWith("Incomplete or empty DXF")) return "This DWG has no shapes in model space.";
   return message.includes("DWG") ? message : message.replaceAll("DXF", "DWG"); // one from here can advise a DXF
 }
 
