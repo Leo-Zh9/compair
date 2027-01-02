@@ -1,6 +1,6 @@
 # Compair
 
-Compare two versions of a 3D model, drawing or circuit board in the browser, and review CAD changes on GitHub pull requests.
+Compare two versions of a 3D model, drawing or circuit board in the browser, and review the changes on GitHub pull requests.
 
 [Open Studio](https://compair3d.vercel.app/studio/?files=1) · [See a review on a pull request](https://github.com/Leo-Zh9/compair/pull/440#issuecomment-8148359895) · [Documentation](docs/README.md)
 
@@ -24,7 +24,7 @@ Add this workflow as `.github/workflows/cad-review.yml` in a pull request that i
 <summary>Show workflow</summary>
 
 ```yaml
-name: CAD review
+name: Compair review
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
@@ -88,7 +88,7 @@ The [review guide](docs/github-review.md) has every setting.
 Paste this to your agent in your own repository:
 
 ```
-Add Compair CAD review to this repository. Follow https://raw.githubusercontent.com/Leo-Zh9/compair/main/AGENTS.md
+Add the Compair review to this repository. Follow https://raw.githubusercontent.com/Leo-Zh9/compair/main/AGENTS.md
 ```
 
 To compare files instead, ask it to compare them and give it the same link. [AGENTS.md](AGENTS.md) has the steps, and [the skill](skills/compair/SKILL.md) works with agents that load Agent Skills.
@@ -133,4 +133,4 @@ The site counts page views and finished comparisons, without file names or conte
 
 ## License
 
-The code is [MIT licensed](LICENSE). Sample CAD data keeps the license of its design, with source and attribution beside each sample. The hand in the picture is [OpenHand](https://github.com/AleksaHeler/OpenHand) by AleksaHeler (MIT). The browser loads these as separate files: occt-import-js and Open CASCADE (LGPL-2.1, unmodified), dwgdxf (MIT) with acadrust (MPL-2.0) for DWG, rhino3dm (MIT) for Rhino, and web-ifc (MPL-2.0) for IFC.
+The code is [MIT licensed](LICENSE). Each sample keeps the license of its design, with source and attribution beside it. The hand in the picture is [OpenHand](https://github.com/AleksaHeler/OpenHand) by AleksaHeler (MIT). The browser loads these as separate files: occt-import-js and Open CASCADE (LGPL-2.1, unmodified), dwgdxf (MIT) with acadrust (MPL-2.0) for DWG, rhino3dm (MIT) for Rhino, and web-ifc (MPL-2.0) for IFC.

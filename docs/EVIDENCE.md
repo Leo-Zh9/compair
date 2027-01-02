@@ -4,7 +4,7 @@ These measurements cover the exact STEP engine and the [self-hosted workbench](a
 
 Each entry: what it does, how, where the code is, what it was compared against, the measured result, the workload, how to reproduce it, and its limits. Numbers come from the files in `results/`; nothing here is estimated.
 
-## 1. CAD revision comparison that survives real exports
+## 1. Comparison of STEP revisions that survives real exports
 
 - Capability: given two STEP exports of an assembly, reports added, removed, reshaped, moved, re-parented and renamed components, BOM changes (per definition and per identical geometry) and the assemblies that contain each change.
 - Mechanism: assembly-aware STEP import (Open CASCADE XDE) separating definitions from placements; three-stage matching (exact evidence, scored candidates, Hungarian assignment with ambiguity detection); a layered geometric equivalence check (mass-property screen, aligned boolean symmetric difference, sampled surface deviation with Kabsch refinement for coincident solids); world-space position comparison with revision registration.
@@ -58,6 +58,6 @@ Each entry: what it does, how, where the code is, what it was compared against, 
 
 ## Main results
 
-1. Revision comparison that holds up on real CAD exports (entry 1): it finds the change a user had to find by hand, and the handling of re-framing, registration, renumbering and coincident geometry came from real files, not from my own fixtures.
+1. Revision comparison that holds up on real STEP exports (entry 1): it finds the change a user had to find by hand, and the handling of re-framing, registration, renumbering and coincident geometry came from real files, not from my own fixtures.
 2. Incremental geometry analysis with measured savings and zero disagreement (entry 2).
 3. PostgreSQL dependency traversal: a 41× faster BOM roll-up with identical results, measured with saved plans (entry 3).

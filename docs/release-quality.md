@@ -62,9 +62,9 @@ Use the existing browser scorecard (public real revision pairs, generated pairs,
 
 Before promotion, run the full matrix on the candidate commit and on the deployed build, check browser and Action agreement for shared supported behavior, and publish the results by format. Any known silent false verdict, wrong confirmed dimension, crash or undetected incomplete import blocks the claimed support. When a feature cannot qualify, limit the claim rather than weakening the criteria.
 
-## CAD files in the browser
+## STEP, IGES, BREP and FreeCAD files in the browser
 
-These rules apply to CAD files that the browser compares:
+These rules apply when the browser compares them:
 
 - **Adaptive precision tiers:** Interactive browser comparisons default to `precision: "auto"` (programmatic defaults remain `standard` at `0.1 mm`). `adaptivePrecision()` selects among `ultra` (`0.01 mm`), `high` (`0.02 mm`), `standard` (`0.1 mm`), and `coarse` (`0.25 mm`) using face count, curved-surface count, file size, and memory headroom.
 - **ISO 2768-1 inspired scale brackets:** Four simplified bands (`micro` `< 20 mm`, `standard` `20–500 mm`, `large` `500–5,000 mm`, `site` `> 5,000 mm`) classify model extent alongside separated `error_bounds` fields (`sourcePrecisionMm` storage roundoff, `numericalErrorMm`, `significanceThresholdMm`, and optional `tessellationDeflectionMm` / `precisionTier`).
