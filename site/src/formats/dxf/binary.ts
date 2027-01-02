@@ -1,4 +1,5 @@
 // A binary DXF has the codes and values of a text one, packed. Here it becomes that text, which is then read like any other.
+import { standardBytes } from "../limits.ts";
 import { drawingText } from "../text.ts";
 
 const mark = "AutoCAD Binary DXF";
@@ -18,19 +19,16 @@ const kindOf = Array.from({ length: 1073 }, (_, code) => kinds.filter(([from]) =
 export function asText(bytes: Uint8Array) {
   if (String.fromCharCode(...bytes.subarray(mark.length, 22)) !== "\r\n\x1a\0") throw cutOff();
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.length), wide = bytes[23] === 0 || (bytes[22] === 231 && bytes[23] === 3); // the first code is 0, or 999 for a comment. Up to release 12 a code takes one byte
-  let out = new Uint8Array(4 * bytes.length + 64), length = 0, at = 22;
+  const out = new Uint8Array(Math.min(4 * bytes.length, standardBytes)); // no value gets longer than that as text
+  let length = 0, at = 22;
   const write = (value: string | Uint8Array) => {
-    if (length + 2 * value.length + 2 > out.length) {
-      const larger = new Uint8Array(2 * (out.length + value.length));
-      larger.set(out);
-      out = larger;
-    }
     for (let i = 0; i < value.length; i++) {
       const byte = typeof value === "string" ? value.charCodeAt(i) : value[i];
       if (byte < 32) out[length++] = 26; // marked until the letters are known, see below
       out[length++] = byte < 32 ? byte + 64 : byte;
     }
     out[length++] = 10;
+    if (length > standardBytes) throw new Error("This binary DXF is too large. Written as text, it takes more than 100 MB. Export a part of the drawing.");
   };
   const take = (size: number) => {
     at += size;

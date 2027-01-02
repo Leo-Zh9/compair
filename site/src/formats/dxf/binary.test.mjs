@@ -64,3 +64,10 @@ test("a binary DXF that is cut off or damaged is refused, and quickly", async ()
   const broken = packed([0, "SECTION", 2, "ENTITIES", 0, "LINE", 5, "1", 8, "0", 10, 0, 20, 0, 11, 1, 0, "ENDSEC", 0, "EOF"]);
   await assert.rejects(run(broken, broken), (error) => /LINE/.test(error.message) && !/line \d/.test(error.message));
 });
+
+test("a binary DXF has to fit in 100 MB as text, like any other", () => {
+  const [start, end] = [packed(plate(), false).subarray(0, -5), Buffer.from("\0EOF\0")], counts = Buffer.alloc(33e6);
+  counts.fill(Buffer.of(70, 0, 128)); // three bytes that become ten: 70 and -32768
+  assert.throws(() => asText(new Uint8Array(Buffer.concat([start, counts, end]))), /too large\. Written as text, it takes more than 100 MB/);
+  assert.ok(asText(new Uint8Array(Buffer.concat([start, counts.subarray(0, 3e6), end]))).endsWith("-32768\n0\nEOF\n"));
+});

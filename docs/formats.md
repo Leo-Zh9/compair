@@ -29,7 +29,7 @@ Compare two files of the same kind. 3D models of different formats can be compar
 
 ## Limits
 
-- A file can have up to 100 MB. A binary STL on your device can have up to four million triangles, about 200 MB. A DWG can have up to 20 MB, and the models in a 3MF up to 200 MB when unpacked.
+- A file can have up to 100 MB. A binary STL on your device can have up to four million triangles, about 200 MB. A DWG can have up to 20 MB, a binary DXF up to 100 MB when written as text, and the models in a 3MF up to 200 MB when unpacked.
 - A 3D model can have up to 5,000 parts and four million triangles.
 - The CAD kernel can use 2 GB of memory in the browser. A large assembly can reach that first. Then export the same part of it from both versions, with the same origin and units.
 - With a CAD file, a comparison stops after six minutes, or after two without progress. Without one, it stops after two minutes, or after one without progress. CAD files of more than 40 MB together get more time.
