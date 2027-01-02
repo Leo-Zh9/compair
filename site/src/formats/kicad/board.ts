@@ -80,13 +80,22 @@ export function board(source: string): Board {
     fields: fieldsOf([...lists(list), ...flags(more)], skip),
   });
 
+  // Most tracks, vias and graphics have the same settings as many others, so those share one table. Later code may only change a copy.
+  const tables = new Map<string, Fields>();
+  function sharing(one: Item): Item {
+    const key = JSON.stringify([...one.fields]), known = tables.get(key);
+    if (known) one.fields = known;
+    else tables.set(key, one.fields);
+    return one;
+  }
+
   function graphic(list: Sexpr, kind: string): Item | undefined {
     const known = shape(kind, list);
     if (!known) return undefined;
     const one = item(list, kind, "", known.points, known.lines, words(list));
     if (known.loop) one.loop = true;
     if (known.extra) one.fields.set(...known.extra);
-    return one;
+    return sharing(one);
   }
   // Up to KiCad 4 the place of a 3D model is in inches. Later its list has another name, except where nothing was moved.
   const modelLists = (model: Sexpr) => lists(model).map((list): Sexpr => list[0] !== "at" ? list : ["offset", ...lists(list).map(([name, ...values]): Sexpr =>
@@ -225,14 +234,14 @@ export function board(source: string): Board {
     else if (kind === "footprint" || kind === "module") footprint(list);
     else if (kind === "segment") {
       const points = [point(child(list, "start")), point(child(list, "end"))];
-      found.tracks.push(item(list, "track", "", points, [points], words(list)));
+      found.tracks.push(sharing(item(list, "track", "", points, [points], words(list))));
     } else if (kind === "arc") {
       const points = ["start", "mid", "end"].map((name) => point(child(list, name)));
-      found.tracks.push(item(list, "arc", "", points, [arc(points[0], points[1], points[2])], words(list)));
+      found.tracks.push(sharing(item(list, "arc", "", points, [arc(points[0], points[1], points[2])], words(list))));
     } else if (kind === "via") {
       const at = point(child(list, "at")), via = item(list, "via", "", [at], [circle(at, number(text(list, "size")) / 2, 12)], words(list));
       via.fields.delete("layers");
-      found.tracks.push(via);
+      found.tracks.push(sharing(via));
     } else if (kind === "zone") {
       const area = zone(list);
       if (area) found.zones.push(area);
