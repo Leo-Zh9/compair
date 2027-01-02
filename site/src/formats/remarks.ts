@@ -9,7 +9,7 @@ export function remark(report: Report, found: Remark) {
   (report.notes ??= []).push(found.text);
 }
 
-export const count = (n: number, noun: string) => n + " " + noun + (n === 1 ? "" : "s");
+export const count = (n: number, noun: string) => n + " " + noun + (n === 1 ? "" : noun.endsWith("ss") ? "es" : "s");
 
 // The largest distance between the surfaces of a part, and how much of it other triangles cannot explain.
 export type Gap = { mm: number; sure: number; name: string; partOf?: number; beside?: number; unsure?: boolean }; // `beside` counts the bodies of a part that is listed
