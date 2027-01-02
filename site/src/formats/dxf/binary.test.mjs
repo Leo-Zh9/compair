@@ -6,8 +6,8 @@ import { asText, isBinary } from "./binary.ts";
 const encode = (text) => new TextEncoder().encode(text);
 const plate = (x = 40) => [0, "SECTION", 2, "HEADER", 9, "$ACADVER", 1, "AC1018", 9, "$DWGCODEPAGE", 3, "ANSI_1252", 9, "$INSUNITS", 70, 4, 9, "$HANDSEED", 5, "FF", 0, "ENDSEC", 0, "SECTION", 2, "ENTITIES",
   0, "LINE", 5, "1", 8, "Stäbe", 62, 1, 10, 0.1, 20, -1e-7, 11, x, 21, 1 / 3, 0, "CIRCLE", 5, "2", 8, "0", 420, 255, 10, 5, 20, 5, 40, 2.5,
-  0, "MTEXT", 5, "3", 8, "0", 10, 1, 20, 1, 40, 2, 1, "two\nlines", 310, "00FFA0", 1000, "note", 1040, 2.5, 1070, 7, 1071, -70000, 0, "ENDSEC", 0, "EOF"];
-const text = (tags) => Buffer.from(tags.map((value) => (typeof value === "string" ? value.replaceAll("\n", "^J") : value)).join("\n") + "\n", "latin1");
+  0, "MTEXT", 5, "3", 8, "0", 10, 1, 20, 1, 40, 2, 1, "two\nlines \\S+0.1^-0.1;", 310, "00FFA0", 1000, "note", 1040, 2.5, 1070, 7, 1071, -70000, 0, "ENDSEC", 0, "EOF"];
+const text = (tags) => Buffer.from(tags.map((value) => (typeof value === "string" ? value.replaceAll("^", "^ ").replaceAll("\n", "^J") : value)).join("\n") + "\n", "latin1");
 // As a CAD program packs it. In release 12 a code takes one byte, or three from 255 on.
 function packed(tags, wide = true) {
   const parts = [encode("AutoCAD Binary DXF\r\n\x1a\0")], number = (size, write) => { const view = new DataView(new ArrayBuffer(size)); write(view); return Buffer.from(view.buffer); };
@@ -29,13 +29,25 @@ test("a binary DXF is the same drawing as its text, in both ways to pack it", as
   for (const wide of [true, false]) {
     const bytes = packed(plate(), wide);
     assert.ok(isBinary(bytes) && !isBinary(text(plate())));
-    assert.equal(Buffer.from(asText(bytes)).toString("latin1"), text(plate()).toString("latin1"));
+    assert.equal(asText(bytes), text(plate()).toString("latin1"));
     const noted = [999, "made by hand", ...plate()];
-    assert.equal(Buffer.from(asText(packed(noted, wide))).toString("latin1"), text(noted).toString("latin1"));
+    assert.equal(asText(packed(noted, wide)), text(noted).toString("latin1"));
     const same = await run(text(plate()), bytes);
     assert.deepEqual([same.report.changes, same.scene.head.length, same.report.remarks?.filter(({ differs }) => differs) ?? []], [[], 2, []]);
     assert.deepEqual((await run(bytes, text(plate(41)))).report.changes.map(({ name, before, after }) => [name, before, after]), (await run(text(plate()), text(plate(41)))).report.changes.map(({ name, before, after }) => [name, before, after]));
   }
+});
+
+test("a number that a program writes as 2.0 is the same as 2", async () => {
+  const added = (number) => plate().flatMap((value, i, all) => (all[i - 1] === 1040 && i % 2 ? [value, 460, 1, 1010, 3] : [value])).map((value, i, all) => ([1040, 460, 1010].includes(all[i - 1]) && i % 2 ? number(value) : value));
+  const differ = async (a, b) => (await run(a, b)).report.remarks?.filter(({ differs }) => differs).length ?? 0;
+  assert.equal(await differ(text(added((n) => n.toFixed(1))), packed(added((n) => n))), 0);
+  assert.equal(await differ(text(added((n) => n.toFixed(1))), packed(added((n) => n + 0.001))), 1);
+});
+
+test("a ^ that is half a letter stays so", () => {
+  const tags = [0, "SECTION", 2, "HEADER", 9, "$DWGCODEPAGE", 3, "ANSI_932", 0, "ENDSEC", 0, "SECTION", 2, "ENTITIES", 1, "\x83\x5e^", 0, "EOF"];
+  assert.match(asText(packed(tags)), /\nタ\^ \n/);
 });
 
 test("a binary DXF that is cut off or damaged is refused, and quickly", async () => {

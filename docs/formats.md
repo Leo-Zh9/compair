@@ -1,6 +1,6 @@
 # Formats and limits
 
-This guide describes Studio and `main`. The [workflow in the README](../README.md#on-pull-requests) pins an older commit, which reads STEP, IGES, BREP, STL, OBJ, 3MF, GLB, glTF, DAE, URDF, Xacro and DXF.
+This guide describes Studio and `main`. The [workflow in the README](../README.md#on-pull-requests) pins an older commit, which reads STEP, IGES, BREP, STL, OBJ, 3MF, GLB, glTF, DAE, URDF, Xacro and text (ASCII) DXF.
 
 **Beta** types are still being tested, often because the format is closed or hard to read. Also check important results yourself.
 

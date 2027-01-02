@@ -93,5 +93,5 @@ export function inDwg(message: string) {
 // The text of a drawing, as DXF.
 export async function sourceText({ name, bytes }: Input, reader: Reader) {
   if (ext(name) === "dwg") return dwgText(bytes, reader.dwg);
-  return checkText(drawingText(isBinary(bytes) ? asText(bytes) : bytes), "DXF");
+  return checkText(isBinary(bytes) ? asText(bytes) : drawingText(bytes), "DXF");
 }

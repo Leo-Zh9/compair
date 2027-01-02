@@ -49,6 +49,7 @@ const nameable = new Set([...compared, ...known, ...annotations.keys(), ...unsee
 const reference = (code: number) =>
   [5, 102, 105, 480, 481, 999, 1005].includes(code) || (code >= 320 && code < 370) || (code >= 390 && code < 400);
 const numeric = (code: number) => (code >= 10 && code < 100) || (code >= 110 && code < 180) || (code >= 210 && code < 240);
+const extra = (code: number) => (code >= 460 && code < 470) || (code >= 1010 && code < 1060); // numbers of color gradients, and those that programs add
 // Whether an annotation or a dimension style holds a length under this code, which is then compared in mm. Every
 // other number is an angle, a factor, a count or a direction, and is compared as written.
 const lengthsUpTo: Record<string, number> = { MTEXT: 1, HATCH: 2, TOLERANCE: 1, XLINE: 1, RAY: 1, IMAGE: 3, WIPEOUT: 3 }; // of the points 10 to 19
@@ -500,7 +501,7 @@ export function drawing(text: string, unit: Unit | number, sheet?: Sheet, placel
       // Another export can differ in the last digits.
       const long = !Number.isNaN(number) && length(type, code, data), far = /^(IMAGE|WIPEOUT|XLINE|RAY)$/.test(type) && code % 10 > 0; // a direction, or the size of one pixel
       written.push(code + " " + (long ? +round(number * scale, far ? 1e-7 : 1e-4) : !Number.isNaN(number) ? +round(number, far ? 1e-7 : code < 40 ? 1e-4 : 1e-6)
-        : code === 8 ? value.toUpperCase() : code < 10 ? lines[i + 1] : value));
+        : code === 8 ? value.toUpperCase() : code < 10 ? lines[i + 1] : extra(code) && Number.isFinite(+value) ? +(+value).toPrecision(12) : value));
     }
   }
   // Read to the end first, so that a damaged file is reported as damaged.

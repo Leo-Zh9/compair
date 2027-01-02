@@ -1,5 +1,6 @@
-// A binary DXF has the codes and values of a text one, packed. Here it becomes the bytes of that text, which is then
-// read like any other, also its letters.
+// A binary DXF has the codes and values of a text one, packed. Here it becomes that text, which is then read like any other.
+import { drawingText } from "../text.ts";
+
 const mark = "AutoCAD Binary DXF";
 const cutOff = () => new Error("Incomplete binary DXF. Export the drawing again.");
 
@@ -14,7 +15,7 @@ const kinds: [from: number, kind?: "text" | "double" | "int16" | "int32" | "int6
 ];
 const kindOf = Array.from({ length: 1073 }, (_, code) => kinds.filter(([from]) => from <= code).at(-1)![1]);
 
-export function asText(bytes: Uint8Array): Uint8Array<ArrayBuffer> {
+export function asText(bytes: Uint8Array) {
   if (String.fromCharCode(...bytes.subarray(mark.length, 22)) !== "\r\n\x1a\0") throw cutOff();
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.length), wide = bytes[23] === 0 || (bytes[22] === 231 && bytes[23] === 3); // the first code is 0, or 999 for a comment. Up to release 12 a code takes one byte
   let out = new Uint8Array(4 * bytes.length + 64), length = 0, at = 22;
@@ -26,7 +27,7 @@ export function asText(bytes: Uint8Array): Uint8Array<ArrayBuffer> {
     }
     for (let i = 0; i < value.length; i++) {
       const byte = typeof value === "string" ? value.charCodeAt(i) : value[i];
-      if (byte < 32) out[length++] = 94; // a line break within a text is ^J there
+      if (byte < 32) out[length++] = 26; // marked until the letters are known, see below
       out[length++] = byte < 32 ? byte + 64 : byte;
     }
     out[length++] = 10;
@@ -62,6 +63,8 @@ export function asText(bytes: Uint8Array): Uint8Array<ArrayBuffer> {
     if (code === 0 && !found.length) throw cutOff(); // zeros in place of data
     write(String(code));
     write(found);
-    if (code === 0 && found.length === 3 && typeof found !== "string" && String.fromCharCode(...found) === "EOF") return out.slice(0, length);
+    if (code === 0 && found.length === 3 && typeof found !== "string" && String.fromCharCode(...found) === "EOF") break;
   }
+  // In a text DXF a line break within a text is ^J, and a ^ has a space after it. In some code pages its byte is half a letter.
+  return drawingText(out.subarray(0, length)).replace(/\^/g, "^ ").replace(/\x1a/g, "^");
 }
