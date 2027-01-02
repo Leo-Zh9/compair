@@ -252,7 +252,10 @@ test("two files are read at the same time only where that helps and the budget h
   // Each kernel may take the whole of its budget, and both together stay inside the device's part.
   for (const [file, device] of [[step(2.4, 1641), laptop], [step(0.6, 100), phone], [step(10, 4500), laptop]])
     assert.ok(300 + 2 * budget(file, file, device).kernel + 12 * file.mb <= (device === phone ? 800 : 3500));
-  assert.deepEqual([[8, true], [4, true], [2, true], [8, false]].map((given) => together(...given)), [true, true, false, false]);
+  const kilobyte = [1e3, 8, true], [computer, tablet] = [false, true];
+  assert.deepEqual([[...kilobyte, computer], [9e7, 4, true, computer], [5e6, 2, true, computer], [5e6, 8, false, computer]].map((given) => together(...given)), [true, true, false, false]);
+  // On a phone or tablet only larger files are, as before.
+  assert.deepEqual([[...kilobyte, tablet], [1e6 - 1, 8, true, tablet], [1e6, 8, true, tablet], [1e6, 8, false, tablet]].map((given) => together(...given)), [false, false, true, false]);
 });
 
 test("a file that takes far more than it should is stopped, and what a refused kernel read is never a result", async () => {
