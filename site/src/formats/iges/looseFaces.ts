@@ -8,16 +8,36 @@ type Group = { name: string; members: (Group | null)[] }; // null for a surface
 const SURFACES = new Set([108, 114, 118, 120, 122, 128, 140, 143, 144, 190, 192, 194, 196, 198]);
 const OWN_PLACE = new Set([186, 308, 408]); // solids, and parts with a place and a name
 
-// The groups that an IGES file sorts its surfaces into. Undefined for a file with solids or with parts that have
-// a place of their own, because the CAD kernel keeps those apart.
-function groupsOf(bytes: Uint8Array): Group[] | undefined {
-  const entries: { type: number; form: number; label: string }[] = [], records: string[][] = [];
+type Entry = { type: number; form: number; label: string; matrix: number };
+
+function entriesOf(bytes: Uint8Array) {
+  const entries: Entry[] = [], records: string[][] = [];
+  let head = "";
   for (const line of new TextDecoder("latin1").decode(bytes).split(/\r?\n/)) {
     const n = parseInt(line.slice(73), 10) - 1;
-    if (line[72] === "D" && n % 2 === 0) entries[n / 2] = { type: Number(line.slice(0, 8)), form: 0, label: "" };
+    if (line[72] === "D" && n % 2 === 0) entries[n / 2] = { type: Number(line.slice(0, 8)), form: 0, label: "", matrix: Number(line.slice(48, 56)) };
     else if (line[72] === "D" && entries[n >> 1]) Object.assign(entries[n >> 1], { form: Number(line.slice(32, 40)), label: line.slice(56, 64) });
     else if (line[72] === "P") (records[(parseInt(line.slice(64, 72), 10) - 1) >> 1] ??= []).push(line.slice(0, 64));
+    else if (line[72] === "G" && head.length < 72) head += line.slice(0, 72);
   }
+  const [, comma = ",", end = ";"] = /^\s*(?:1H(.))?.(?:1H(.))?/.exec(head) ?? []; // a file can choose its own
+  return { entries, records, comma, end };
+}
+
+// The matrices that move each solid, empty for one that stays. The CAD kernel does not apply them.
+const STILL = "1,0,0,0,0,1,0,0,0,0,1,0";
+function placesOf({ entries, records, comma, end }: ReturnType<typeof entriesOf>): string[] {
+  const values = (n: number) => (records[n]?.join("") ?? "").split(end)[0].split(comma).slice(1, 13).map((x) => Number(x.replace(/D/i, "E"))).join();
+  const matrices = (n: number, seen: number[] = []): string[] => {
+    const next = (entries[n]?.matrix - 1) >> 1;
+    return !(entries[n]?.matrix > 0) || seen.includes(next) ? [] : [values(next), ...matrices(next, [...seen, next])];
+  };
+  return entries.flatMap(({ type }, n) => (type === 186 ? [matrices(n).filter((m) => m !== STILL).join(" ")] : []));
+}
+
+// The groups that an IGES file sorts its surfaces into. Undefined for a file with solids or with parts that have
+// a place of their own, because the CAD kernel keeps those apart.
+function groupsOf({ entries, records }: ReturnType<typeof entriesOf>): Group[] | undefined {
   if (entries.some((e) => OWN_PLACE.has(e?.type))) return undefined;
   const at = (pointer: string) => (Math.abs(Number(pointer)) - 1) >> 1;
   const fields = new Map<number, string[]>(), inside = new Set<number>();
@@ -123,10 +143,12 @@ const cut = ({ mesh, first, last }: Face): CadMesh => {
 
 // Many programs write no solids to an IGES file, only loose surfaces, and the CAD kernel gives them as one body or
 // each on its own. The groups in the file say what belongs together, or else the corners where the surfaces meet.
-export function sortLooseFaces(bytes: Uint8Array, root: OcctNode, meshes: CadMesh[]): { root: OcctNode; meshes: CadMesh[]; loose?: "sorted" | "apart" } {
+export function sortLooseFaces(bytes: Uint8Array, root: OcctNode, meshes: CadMesh[]): { root: OcctNode; meshes: CadMesh[]; loose?: "sorted" | "apart"; places?: string[] } {
+  const file = entriesOf(bytes), places = placesOf(file);
+  if (places.some(Boolean)) return { root, meshes, places };
   const all = (node: OcctNode): number[] => [...node.meshes, ...node.children.flatMap(all)];
   const faces = all(root).flatMap((i) => (meshes[i].brep_faces ?? []).map(({ first, last }) => ({ mesh: meshes[i], first, last })));
-  const groups = faces.length > 1 ? groupsOf(bytes) : undefined;
+  const groups = faces.length > 1 ? groupsOf(file) : undefined;
   if (!groups) return { root, meshes };
   const out: CadMesh[] = [], body = (list: Face[]) => out.push(join(list.map(cut))) - 1;
   const leaf = (name: string, list: Face[]): OcctNode => ({ name, meshes: [body(list)], children: [] });
