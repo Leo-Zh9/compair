@@ -19,8 +19,8 @@ import {
   Mesh,
   MeshBasicMaterial,
   MeshStandardMaterial,
-  NeutralToneMapping,
   MOUSE,
+  NeutralToneMapping,
   PerspectiveCamera,
   Plane,
   PlaneGeometry,
@@ -39,6 +39,7 @@ import { cameraDepthRange } from "./cameraDepth";
 import { type Orientation, quarterTurn, toModel } from "./orientation";
 import { addsToSelection } from "./studioActions";
 import { currentGuidedRequest, guidedDistance, narrowness, type GuidedRequest } from "./guidedReview";
+import { FloorShadow, SOLID, studioReflections } from "./studioLight";
 import type { PartSize } from "../../lib/partSize";
 import { assemblyBounds, registrationInverse } from "./assemblyBounds";
 import { SizeLines, SizeOverlay } from "./SizeLines";
@@ -304,11 +305,12 @@ function makeStandardMat(
   },
 ) {
   const opacity = opts.opacity ?? 1;
-  const isLight = opts.theme === "light";
+  // Unchanged parts look like satin metal, changed parts like painted metal.
+  const [roughness, metalness] = opacity < 1 ? [0.55, 0.15] : opts.semantic ? [0.42, 0.3] : [0.38, 0.6];
   const material = new MeshStandardMaterial({
     color: new Color(hex),
-    roughness: opts.semantic ? (isLight ? 0.46 : 0.40) : isLight ? 0.58 : 0.48,
-    metalness: 0.04,
+    roughness,
+    metalness,
     transparent: opacity < 1,
     opacity,
     depthWrite: opacity >= 1,
@@ -316,6 +318,15 @@ function makeStandardMat(
     clipShadows: false,
   });
   setDepthRank(material, opts.rank);
+  material.userData.plain = material.color.clone();
+  const { r, g, b } = material.color;
+  if (opts.semantic && Math.min(r, g, b) < 0.55 * Math.max(r, g, b)) { // not a gray
+    // Half of a change color shines by itself, so that it stays close to the color in the list on faces turned away
+    // from the light.
+    material.emissive.copy(material.color);
+    material.emissiveIntensity = 0.5;
+    material.color.multiplyScalar(opts.theme === "light" ? 0.6 : 0.7);
+  }
   return material;
 }
 
@@ -342,7 +353,7 @@ interface MaterialBank {
   edgeSelected: LineBasicMaterial;
   edgeReshaped: LineBasicMaterial; // small changes are easy to miss without it
   setPlanes: (planes: Plane[]) => void;
-  setEdges: (even: number) => void; // from 0 to 1, how much the edges alone have to show the shape
+  setEven: (even: number) => void; // from 0 to 1, how much each surface has one plain color and the edges alone show the shape
   setFront: (front: boolean) => void; // in front of the other version and its outlines, whatever the change
   dispose: () => void;
 }
@@ -376,6 +387,8 @@ function makeMaterialBank(theme: StudioTheme): MaterialBank {
       "#include <project_vertex>\n  gl_Position = projectionMatrix * vec4(mvPosition.xyz * pull, 1.0);");
   };
   const shaded = [edgeSolid, edgeSemantic, edgeSelected].map((m) => [m, m.opacity] as const);
+  const lit = [neutral, ghost, overlayGhost, ...byCat.values()].map((m) =>
+    ({ m, color: m.color.clone(), plain: m.userData.plain as Color, metalness: m.metalness, glow: m.emissiveIntensity }));
   const all = [neutral, ghost, overlayGhost, ...byCat.values(), edgeSolid, edgeFaint, edgeSemantic, edgeSelected, edgeReshaped];
   return {
     neutral,
@@ -392,8 +405,13 @@ function makeMaterialBank(theme: StudioTheme): MaterialBank {
     setPlanes(planes: Plane[]) {
       for (const m of all) m.clippingPlanes = planes;
     },
-    setEdges(even: number) {
+    setEven(even: number) {
       for (const [m, opacity] of shaded) m.opacity = opacity + (0.8 - opacity) * even;
+      for (const { m, color, plain, metalness, glow } of lit) {
+        m.color.lerpColors(color, plain, even);
+        m.metalness = metalness * (1 - even);
+        m.emissiveIntensity = glow * (1 - even);
+      }
     },
     setFront(front: boolean) {
       const shift = front ? -RANKS.length - 1 : 0;
@@ -407,8 +425,9 @@ function makeMaterialBank(theme: StudioTheme): MaterialBank {
   };
 }
 
-// How strong the lights are, in the order that they are drawn. The last one is even, and replaces the others.
-const LIGHTS = { light: [1.6, 2.1, 0.75, 0.5, 3.1], dark: [1.25, 2.5, 0.85, 0.95, 2.9] };
+// How strong the lights are, in the order that they are drawn. The last one is even, and replaces the others and the reflections.
+const LIGHTS = { light: [1.35, 0.3, 3.1], dark: [1.7, 0.3, 2.9] };
+const REFLECTIONS = { light: 0.7, dark: 0.85 };
 const LIGHTS_MS = 220;
 
 const TOOLBAR = 72; // px at the bottom of the view
@@ -838,6 +857,20 @@ function StudioEngine({
 
   const hasSelection = selected !== null;
 
+  useEffect(() => {
+    const reflections = studioReflections(gl, theme === "light");
+    threeScene.environment = reflections.texture;
+    invalidate();
+    return () => {
+      threeScene.environment = null;
+      reflections.dispose();
+    };
+  }, [gl, threeScene, theme, invalidate]);
+
+  const floor = useMemo(() => new FloorShadow(axisPlan.bounds, axisPlan.radius, theme === "light"), [axisPlan, theme]);
+  useEffect(() => () => floor.dispose(), [floor]);
+  const shownRef = useRef(false);
+
   // Apply materials, fadeUnchanged, overlay z-fighting separation, isolate, and hidden keys
   useEffect(() => {
     const isOverlay = layout === "single" && singleMode === "overlay";
@@ -943,6 +976,8 @@ function StudioEngine({
         meta.isGhost = isGhost;
         mesh.material = mat;
         mesh.visible = true;
+        if (isGhost) mesh.layers.disable(SOLID);
+        else mesh.layers.enable(SOLID);
         mesh.renderOrder = isSelectedMovedBase ? 1 : isOverlayBg ? (isGhost ? 1 : 2) : isOverlayFg ? 3 : 0;
         pane.edges[idx].material = edgeMat;
         pane.edges[idx].visible = true;
@@ -956,9 +991,11 @@ function StudioEngine({
       if (d !== sceneGroups.baseData) applyToPane(d, isSplit && d === activeRefBase);
     });
     sceneGroups.heads.forEach((d) => applyToPane(d, false));
+    floor.forget();
     invalidate();
   }, [
     sceneGroups,
+    floor,
     activeVariant.id,
     baseBank,
     headBank,
@@ -1139,9 +1176,10 @@ function StudioEngine({
       (light as Light).intensity = LIGHTS[theme][i] * share;
       light.visible = share > 0;
     });
-    for (const bank of [baseBank, headBank]) bank.setEdges(1 - lightsOn.current);
+    for (const bank of [baseBank, headBank]) bank.setEven(1 - lightsOn.current);
+    threeScene.environmentIntensity = REFLECTIONS[theme] * lightsOn.current;
     invalidate();
-  }, [theme, baseBank, headBank, invalidate]);
+  }, [theme, baseBank, headBank, threeScene, invalidate]);
   useLayoutEffect(setLights, [setLights]);
   useEffect(() => {
     if (lightsOn.current === Number(lit)) return;
@@ -1154,11 +1192,17 @@ function StudioEngine({
     lightsOn.current += Math.sign(left) * Math.min(Math.abs(left), Math.min(delta, 0.034) * 1000 / LIGHTS_MS);
     setLights();
   });
+  const turnLight = (to: Quaternion) => {
+    lightsRef.current?.quaternion.copy(to);
+    threeScene.environmentRotation.setFromQuaternion(to);
+  };
+  useLayoutEffect(() => floor.stand(toModel(standsRef.current)), [floor]);
   const standAt = (to: Orientation) => {
     turnRef.current = null;
     standsRef.current = to;
     setUp(new Vector3(0, 0, 1).applyQuaternion(toModel(to)).round());
-    lightsRef.current?.quaternion.copy(toModel(to));
+    turnLight(toModel(to));
+    floor.stand(toModel(to));
   };
   const turnTo = (part: number) => {
     const turning = turnRef.current;
@@ -1168,7 +1212,8 @@ function StudioEngine({
     const by = new Quaternion().slerp(turning.by, eased);
     if (part < 1) {
       setUp(turning.up.clone().applyQuaternion(by));
-      lightsRef.current?.quaternion.copy(by).multiply(turning.light);
+      turnLight(by.clone().multiply(turning.light));
+      if (part >= 0.5) floor.stand(toModel(standsRef.current));
     } else standAt(standsRef.current);
     lastCamDistRef.current = null;
     syncingRef.current = true;
@@ -1893,6 +1938,14 @@ function StudioEngine({
     const allGroups: Group[] = [sceneGroups.baseData.group];
     sceneGroups.activeBases.forEach((d) => allGroups.push(d.group));
     sceneGroups.heads.forEach((d) => allGroups.push(d.group));
+    // The parts come first and their shadow a frame later, so that it does not hold up the first picture.
+    const shadow = shownRef.current;
+    if (!shadow) {
+      shownRef.current = true;
+      invalidate();
+    }
+    // Halfway through a turn the shadow is gone, and comes back on the new floor.
+    floor.strength = shadow ? lightsOn.current * (turnRef.current ? Math.abs(1 - 2 * turnRef.current.part) : 1) : 0;
     const hideAll = () => allGroups.forEach((g) => { g.visible = false; });
 
     if (layout === "split") {
@@ -1936,6 +1989,7 @@ function StudioEngine({
           if (headD) headD.group.visible = true;
         }
 
+        floor.show(gl, threeScene, `pane ${i}`);
         gl.setViewport(x, y, w, h);
         gl.setScissor(x, y, w, h);
         gl.render(threeScene, pCam);
@@ -1968,6 +2022,7 @@ function StudioEngine({
       if (cutGrp) cutGrp.visible = false;
     }
 
+    floor.show(gl, threeScene, `${activeBase.group.visible} ${activeHead.group.visible}`);
     gl.setScissorTest(false);
     gl.setViewport(0, 0, size.width, size.height);
     fitCameraDepth(camera as PerspectiveCamera);
@@ -1987,13 +2042,12 @@ function StudioEngine({
     <>
       {/* The light comes from above on the screen, whichever way up the model is. */}
       <group ref={lightsRef}>
-        <hemisphereLight args={["#FFFFFF", isLight ? "#DAD9D6" : "#5A5A5C"]} />
         <directionalLight position={[cx + r * 2.2, cy - r * 1.9, cz + r * 2.8]} />
-        <directionalLight position={[cx - r * 2.4, cy + r * 1.4, cz + r * 1.2]} color={isLight ? "#F7F9FC" : "#F4F6FA"} />
-        <directionalLight position={[cx - r * 0.6, cy + r * 2.4, cz - r * 1.2]} color={isLight ? "#F7F9FC" : "#F4F6FA"} />
+        <directionalLight position={[cx - r * 2.4, cy + r * 1.4, cz + r * 1.2]} />
         <ambientLight />
       </group>
 
+      <primitive object={floor.mesh} />
       <group ref={mountedRootRef} />
 
       <group ref={cutPlaneGroupRef} position={cutPos} quaternion={cut.faces} visible={false} renderOrder={20}>

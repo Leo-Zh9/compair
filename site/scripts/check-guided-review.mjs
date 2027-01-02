@@ -25,7 +25,8 @@ export const checkGuidedReview = () => inBrowser(SOFTWARE_3D, async (browser) =>
     const studio = gl => gl.canvas.closest?.(".studio-stage");
     proto.getUniformLocation = function(program, name) {
       const location = locate.call(this, program, name);
-      if (location) names.set(location, name);
+      // Not the floor, which is not where the parts are
+      if (location && !locate.call(this, program, "shadow")) names.set(location, name);
       return location;
     };
     // All meshes in this fixture have the same model transform.

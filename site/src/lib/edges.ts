@@ -1,7 +1,8 @@
 const GRID = 1e4; // corners in the same 0.1 µm count as one
 
 /** The lines of three's EdgesGeometry, in the same order, from numbers instead of text: about five times as fast.
- * Keeps the edges where two triangles meet at more than `degrees`, and those with a triangle on one side only. */
+ * Keeps the edges where two triangles meet at more than `degrees`, and those with a triangle on one side only.
+ * A triangle that is there twice counts once: some files hold a surface twice, and its flat faces would be covered in lines. */
 export function sharpEdges(p: ArrayLike<number>, index: ArrayLike<number> | null, degrees: number): Float32Array {
   const limit = Math.cos((Math.PI / 180) * degrees), vertices = p.length / 3, corners = index?.length ?? vertices;
   const table = (n: number) => new Int32Array(2 ** Math.ceil(Math.log2(2 * n + 2)));
@@ -31,12 +32,27 @@ export function sharpEdges(p: ArrayLike<number>, index: ArrayLike<number> | null
       if (e < 0 || (same[from[e]] === a && same[to[e]] === b)) return at;
     }
   };
+  // Whether the same triangle came before, from any of its corners
+  const seen = table(corners), turned = new Int32Array(corners);
+  const repeats = (i: number, a: number, b: number, c: number) => {
+    const [x, y, z] = a < b && a < c ? [a, b, c] : b < c ? [b, c, a] : [c, a, b];
+    let at = Math.imul(Math.imul(Math.imul(x, 73856093) ^ y, 19349663) ^ z, 83492791);
+    for (at ^= at >>> 15; ; at++) {
+      const t = seen[(at &= seen.length - 1)] - 1;
+      if (t < 0) break;
+      if (turned[t] === x && turned[t + 1] === y && turned[t + 2] === z) return true;
+    }
+    seen[at] = i + 1;
+    turned[i] = x; turned[i + 1] = y; turned[i + 2] = z;
+    return false;
+  };
   const lines: number[] = [];
   const line = (a: number, b: number) => lines.push(p[3 * a], p[3 * a + 1], p[3 * a + 2], p[3 * b], p[3 * b + 1], p[3 * b + 2]);
   let count = 0;
   for (let i = 0; i < corners; i += 3) {
     const a = index ? index[i] : i, b = index ? index[i + 1] : i + 1, c = index ? index[i + 2] : i + 2;
     if (same[a] === same[b] || same[b] === same[c] || same[c] === same[a]) continue;
+    if (repeats(i, same[a], same[b], same[c])) continue;
     const bx = p[3 * b], by = p[3 * b + 1], bz = p[3 * b + 2];
     const ux = p[3 * c] - bx, uy = p[3 * c + 1] - by, uz = p[3 * c + 2] - bz, vx = p[3 * a] - bx, vy = p[3 * a + 1] - by, vz = p[3 * a + 2] - bz;
     let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;

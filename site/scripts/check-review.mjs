@@ -2407,14 +2407,15 @@ async function studioOccurrenceIdentity() {
     await p.addInitScript(() => {
       const proto = WebGL2RenderingContext.prototype;
       const clear = proto.clear, arrays = proto.drawArrays, elements = proto.drawElements;
-      const own = gl => gl.canvas.closest?.(".studio-stage");
+      // Not the shadow, which is drawn off the screen first
+      const own = gl => gl.canvas.closest?.(".studio-stage") && !gl.getParameter(gl.FRAMEBUFFER_BINDING);
       window.pinTriangles = {};
       proto.clear = function(...args) {
         if (own(this)) window.pinTriangles = {};
         return clear.apply(this,args);
       };
       function count(gl, mode, n) {
-        if (own(gl) && mode === gl.TRIANGLES) {
+        if (mode === gl.TRIANGLES && n === 3 && own(gl)) { // the floor is two triangles
           const x = gl.getParameter(gl.VIEWPORT)[0];
           window.pinTriangles[x] = (window.pinTriangles[x] || 0) + n / 3;
         }
@@ -4245,7 +4246,8 @@ async function studioWholeFitResize() {
         const studio = gl => gl.canvas.closest?.(".studio-stage");
         proto.getUniformLocation = function(program, name) {
           const location = locate.call(this, program, name);
-          if (location) names.set(location, name);
+          // Not the floor, which is not where the parts are
+          if (location && !locate.call(this, program, "shadow")) names.set(location, name);
           return location;
         };
         proto.uniformMatrix4fv = function(location, transpose, value, ...rest) {
