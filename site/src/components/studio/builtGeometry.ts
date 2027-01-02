@@ -1,7 +1,7 @@
 import { BufferAttribute, BufferGeometry } from "three";
-import { sharpEdges } from "@/lib/edges";
-import { markedGeometry } from "@/lib/marks";
-import type { MeshData, Scene } from "@/types";
+import { sharpEdges } from "../../lib/edges.ts";
+import { markedGeometry } from "../../lib/marks.ts";
+import type { MeshData, Scene } from "../../types.ts";
 
 export interface BuiltGeometry {
   mesh: BufferGeometry;
@@ -9,7 +9,18 @@ export interface BuiltGeometry {
   marked: boolean;
 }
 
-function build(m: MeshData): BuiltGeometry {
+// The meshes with a marked face, and those whose other version has one: nothing of them is changed. Where no face of
+// either version is marked, the place of the change is not known, and all of both is colored.
+function located({ meshes, pairs, base, head }: Scene) {
+  const marked = new Set(meshes.filter((m) => m.changedFaces?.includes(1)));
+  for (const [b, h] of pairs) {
+    const both = [meshes[base[b]!.g], meshes[head[h]!.g]];
+    if (both.some((m) => m?.changedFaces?.includes(1))) for (const m of both) if (m?.changedFaces) marked.add(m);
+  }
+  return marked;
+}
+
+function build(m: MeshData, marked: boolean): BuiltGeometry {
   const g = new BufferGeometry();
   g.setAttribute("position", new BufferAttribute(m.positions, 3));
   const sequential =
@@ -21,7 +32,6 @@ function build(m: MeshData): BuiltGeometry {
   let finalGeo: BufferGeometry = g;
   let edgeSource: BufferGeometry = g;
 
-  const marked = !!m.changedFaces?.some((v) => v === 1);
   if (marked) {
     const { geometry, hot } = markedGeometry(g, m);
     finalGeo = geometry;
@@ -60,7 +70,7 @@ export async function prepareGeometries(scenes: Scene[], signal: AbortSignal, on
   let until = performance.now() + STEP;
   for (const scene of scenes) {
     if (scene.flat || ready.has(scene)) continue;
-    const built: BuiltGeometry[] = [];
+    const built: BuiltGeometry[] = [], known = located(scene);
     for (const mesh of scene.meshes) {
       if (performance.now() > until) {
         await new Promise((next) => setTimeout(next));
@@ -68,7 +78,7 @@ export async function prepareGeometries(scenes: Scene[], signal: AbortSignal, on
         onPart?.(built.length / scene.meshes.length);
         until = performance.now() + STEP;
       }
-      built.push(build(mesh));
+      built.push(build(mesh, known.has(mesh)));
     }
     ready.set(scene, built);
   }
@@ -76,7 +86,10 @@ export async function prepareGeometries(scenes: Scene[], signal: AbortSignal, on
 
 export function geometriesOf(scene: Scene) {
   let built = ready.get(scene);
-  if (!built) ready.set(scene, (built = scene.meshes.map(build)));
+  if (!built) {
+    const known = located(scene);
+    ready.set(scene, (built = scene.meshes.map((mesh) => build(mesh, known.has(mesh)))));
+  }
   return built;
 }
 
