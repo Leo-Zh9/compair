@@ -1708,6 +1708,7 @@ async function cadReaders() {
       await page.close();
     }
     const both = await reading(largeSingle, 8, "", "");
+    await both.waitForFunction(() => window.readers === 2); // the button is there before they start
     await both.locator(".studio-progress-cancel").click();
     await both.locator(".studio-progress-hud").waitFor({ state: "hidden" });
     assert.deepEqual(await readers(both), [2, 2]);
