@@ -322,6 +322,10 @@ export function compareBoards(old: Board, now: Board) {
   if (classes) {
     const classOf = (side: Map<string, NetClass>) => new Map([...side].flatMap(([name, { nets }]) => [...nets].map((of) => [of, name] as const)));
     const [old, now] = [classOf(classes.old), classOf(classes.now)], moves = new Map<string, { before?: string; after?: string; names: Set<string>; gone: Set<string | undefined>; come: Set<string | undefined> }>();
+    // A pad that goes from a net that lives on to a new one, or back, does not make these two the same net. A track in the same place does.
+    const copper = new Set([...a.tracks, ...a.zones]);
+    for (const { from, to, items } of nets.values()) if (now.has(from) !== old.has(to) && (now.has(from) ? became.get(from)!.has(from) : was.get(to)!.has(to)) && !items.some(([p]) => copper.has(p)))
+      for (const [met, name, gone] of [[became, from, to], [was, to, from]] as const) if (met.get(name)!.delete(gone) && !met.get(name)!.size) met.delete(name);
     const other = (name: string, met: typeof was, back: typeof was) => {
       const found = met.get(name);
       return !found ? (back.has(name) ? undefined : name) : found.has(name) ? name : found.size === 1 ? [...found][0] : undefined;
