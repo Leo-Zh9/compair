@@ -1,7 +1,7 @@
 import { lacksUnit } from "../formats/registry.ts";
 import { markdown } from "./markdown.ts";
 import { previewNote, type Preview } from "./githubPreview.ts";
-import { kind, type Settings } from "../formats/settings.ts";
+import { ext, kind, type Settings } from "../formats/settings.ts";
 import type { Decisions } from "./review.ts";
 import type { ChangeRow } from "./rows.ts";
 import { SITE_NAME } from "./site.ts";
@@ -17,14 +17,14 @@ export function reportNotes(report: Report) {
 
 // State requested settings only where they apply, separately from measured report bounds.
 export function pairSettingsNotes(report: Report, settings: Settings, old: string, next: string) {
-  const notes: string[] = [];
-  if (lacksUnit(old)) notes.push(`Old file units (unitless input): ${settings.base}.`);
-  if (lacksUnit(next)) notes.push(`New file units (unitless input): ${settings.head}.`);
+  const notes: string[] = [], types = report.file_types ?? [ext(old), ext(next)];
+  if (lacksUnit(types[0])) notes.push(`Old file units (unitless input): ${settings.base}.`);
+  if (lacksUnit(types[1])) notes.push(`New file units (unitless input): ${settings.head}.`);
   const threshold = report.error_bounds?.significanceThresholdMm ?? report.threshold_mm;
   if (threshold !== undefined) {
     notes.push(`Surface threshold requested: ${settings.tolerance} mm. Reported: ${threshold} mm.`);
   }
-  if ([old, next].some(name => /\.(ste?p|ige?s|brep|fcstd)$/i.test(name))) {
+  if (types.some(type => /^(ste?p|ige?s|brep|fcstd)$/.test(type))) {
     const tier = report.error_bounds?.precisionTier;
     notes.push(`Requested CAD precision: ${settings.precision ?? "standard"}.${tier ? ` Reported tier: ${tier}.` : ""}`);
   }

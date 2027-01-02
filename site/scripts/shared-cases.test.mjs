@@ -58,6 +58,6 @@ for (const type of extensions) test(`.${type} passes the shared cases`, async ()
     if (!written.includes(0)) await refuses("a file with a hole", holed, clear);
     else assert.deepEqual((await run(all, holed).catch(() => ({ report: { changes: [] } }))).report.changes, [], "a file with a hole at " + place);
   }
-  await refuses("a web page", page, clear);
-  await refuses("a file of another type", type === "obj" ? types.step[0]([pin]) : types.obj[0]([pin]), clear);
+  await refuses("a web page", page, [/^This is a web page, not the \S.* file\. Download .+\.$/]);
+  await refuses("a file of another type", type === "obj" ? types.dae[0]([pin]) : types.obj[0]([pin]), clear);
 });

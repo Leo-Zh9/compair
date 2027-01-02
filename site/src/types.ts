@@ -108,6 +108,7 @@ export interface Report {
   geometry_bom: BOMLine[] | null;
   impacted_assemblies: Impact[];
   notes?: string[];
+  file_types?: string[]; // the endings that fit the old and the new file, only when one has another
   remarks?: Remark[];
   threshold_mm?: number; // shapes that differ by less are not listed. Exact and robot comparisons have none
   error_bounds?: ErrorBounds; // separated source, numerical, tessellation, and significance bounds

@@ -32,7 +32,6 @@ const plain = (type: string) => type.replace(/^Ifc/, "").replace(/StandardCase$|
 
 function checked(bytes: Uint8Array) {
   const head = new TextDecoder("latin1").decode(bytes.subarray(0, 20_000));
-  if (/^PK/.test(head)) throw new Unsupported("Unzip the IFC file first. This one is compressed.");
   if (/^[^\w]*<\?xml|^[^\w]*<\w*:?ifc/i.test(head)) throw new Unsupported("Export the IFC file in the usual form. The XML form cannot be read.");
   const schema = /^\s*ISO-10303-21\s*;[^]*?\bFILE_SCHEMA\s*\(\s*\(\s*'([^']*)'/i.exec(head)?.[1].trim().toUpperCase();
   if (!schema?.startsWith("IFC")) throw new Damaged("This is not an IFC file, or it is damaged. Download or export it again.");

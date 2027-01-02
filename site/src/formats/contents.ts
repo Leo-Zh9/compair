@@ -5,6 +5,7 @@ import { drawing } from "./drawing.ts";
 import { sourceText } from "./dwg/dwg.ts";
 import { bounds, marks, type Shape } from "./entities.ts";
 import { model, type Input, type Reader } from "./model.ts";
+import { trueType } from "./trueType.ts";
 import { besides } from "./noShape.ts";
 import { along, turn } from "./outline.ts";
 import { ext, kind, type Unit } from "./settings.ts";
@@ -30,7 +31,8 @@ const furthest = ({ kind, points: [center], radius = 0, start = 0, span = 0 }: S
   kind === "ARC" ? [0, 90, 180, 270].filter((angle) => turn(angle - start) < span).map((angle) => along({ center, radius, start: angle, sweep: 0 }, 0)) : [];
 
 // What a single file holds. Nothing where the reader left something out, because the size would be that of a part of it.
-export async function contents(file: Input, unit: Unit, reader: Reader): Promise<Contents | undefined> {
+export async function contents(given: Input, unit: Unit, reader: Reader): Promise<Contents | undefined> {
+  const file = trueType(given);
   const error = sizeError({ name: file.name, size: file.bytes.length });
   if (error) throw new Error(error);
   const type = ext(file.name), format = formatOf(file.name), cad = format?.group === "cad", family = kind(file.name);

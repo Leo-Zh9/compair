@@ -126,6 +126,7 @@ const stored = record<Stored>({
     geometry_bom: orNull(lines),
     impacted_assemblies: list(record<Impact>({ head: name, name, because: list(words, 50) }), maxParts),
     notes: maybe(list(words, 50)),
+    file_types: maybe(list(text(9), 2, 2)),
     remarks: maybe(list(record<Remark>({
       kind: only(...(Object.keys(KINDS) as Remark["kind"][])), text: words, differs: flag, parts: maybe(list(record({ name, count: amount, mm: amount }), 200)),
     }), 100)),

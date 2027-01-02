@@ -182,7 +182,6 @@ test("damaged, renamed, empty and hostile cut files are refused with fixed words
     ["empty", file("a.svg", ""), /non-empty/],
     ["an empty drawing", svg(""), /no shapes/, true],
     ["only text", svg(`<text>${secret}</text>`), /only texts/, true],
-    ["a renamed DXF", file("a.svg", dxf(circle(1, 1, 1)).bytes), /cannot be read/],
     ["a renamed project", file("a.svg", lb), /not an SVG/],
     ["a renamed SVG", file("a.lbrn", body), /not a LightBurn project/],
     ["too large", { name: "a.svg", bytes: { length: standardBytes + 1, subarray: () => new Uint8Array() } }, /100 MB/],

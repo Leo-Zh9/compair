@@ -28,6 +28,7 @@ import { defaults, ext, finest, kind, onlySdf, scaleBracket, validate, type Sett
 import { changedNumbers } from "./step/partNumbers.ts";
 import { sameSplit } from "./sameSplit.ts";
 import { nativeSphere, sameNativeSphere } from "./step/nativeSphere.ts";
+import { renamed, trueTypes } from "./trueType.ts";
 import { besideFreecad, model, rhinoModels, zUpDae, type Input, type Reader } from "./model.ts";
 import { changedFacts } from "./ifc/ifc.ts";
 import { compareLooks } from "./look.ts";
@@ -186,7 +187,14 @@ const finer: Partial<Record<PrecisionTier, PrecisionTier>> = { coarse: "high", s
 
 // A curve is read only to within a certain distance, so a difference of that size can come from the reading. Before it
 // is reported, both files are read again more finely: then such a difference shrinks, and an edit keeps its size.
-export async function compare(...[base, head, reader, settings = defaults, progress = () => {}, second, options]: Parameters<typeof compareOnce>) {
+export async function compare(...[old, now, ...rest]: Parameters<typeof compareOnce>) {
+  const files = trueTypes(old, now), result = await compareClosely(files[0], files[1], ...rest);
+  if (files.some(({ named }) => named)) result.report.file_types = [ext(files[0].name), ext(files[1].name)];
+  for (const found of renamed(files)) remark(result.report, found);
+  return result;
+}
+
+async function compareClosely(...[base, head, reader, settings = defaults, progress = () => {}, second, options]: Parameters<typeof compareOnce>) {
   const first = await compareOnce(base, head, reader, settings, progress, second, options);
   const { tessellationDeflectionMm: reach, precisionTier } = first.report.error_bounds ?? {}, tier = precisionTier && finer[precisionTier];
   if (!reach || !tier || options?.preParsed || base.bytes.length + head.bytes.length > LOOKS) return first;

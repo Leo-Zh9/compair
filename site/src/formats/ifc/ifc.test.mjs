@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { zipSync } from "fflate";
 import { IfcAPI } from "web-ifc";
 import { compare } from "../compare.ts";
 import { model } from "../model.ts";
@@ -137,9 +138,17 @@ test("what is not drawn is counted", async () => {
   assert.ok([...unmeasured.keys()].includes("undrawn object"));
 });
 
+test("an IFC file in a zip is unpacked", async () => {
+  const good = file(house), packed = zipSync({ "house.ifc": good, "about.txt": good });
+  assert.deepEqual((await diff(packed, good)).changes, []);
+  assert.deepEqual((await diff(zipSync({ "a/house.IFC": good, "__MACOSX/a/._house.IFC": file([]) }), good)).changes, []);
+});
+
 test("files that cannot be compared are refused", async () => {
   const good = file(house), text = new TextDecoder().decode(good);
-  await assert.rejects(read(edited(good, "ISO-10303-21;", "PK")), /Unzip the IFC file first/);
+  await assert.rejects(diff(edited(good, "ISO-10303-21;", "PK\x03\x04"), good), /damaged/);
+  await assert.rejects(diff(zipSync({ "a.ifc": good, "b.ifc": good }), good), /zip with 2 IFC files in it/);
+  await assert.rejects(diff(zipSync({ "a.txt": good }), good), /zip with no IFC files in it/);
   await assert.rejects(read(new TextEncoder().encode('<?xml version="1.0"?><ifcXML/>')), /XML form cannot be read/);
   await assert.rejects(read(file(house, { schema: "IFC2X2_FINAL" })), /Export the IFC file as IFC2x3, IFC4 or IFC4\.3/);
   await assert.rejects(read(edited(good, "'IFC4'", "'AP214'")), /not an IFC file/);
