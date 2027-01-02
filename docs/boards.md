@@ -8,6 +8,8 @@ Compare one layer with the same layer of another revision, and a drill file with
 
 What the file draws is compared, not only what it looks like. A track below a filled area is listed when it changes, although the layer looks the same. A new version of a layout program can draw the same pad in another way, and that is listed too. The report says when a file draws and erases in another order.
 
+Names of nets and parts, and what a pad or track is for, are not compared. Neither are the numbers and speeds of tools. Whether holes are plated is compared when both files say it of every hole.
+
 A layer that moved, turned or was mirrored as a whole is listed once. When two files have another unit or number of decimals, a difference that their last digits explain is not listed. The report counts those of more than 0.0001 mm.
 
 Pads and tracks are shown with their real size, areas by their outline, and what a file erases by its center line or outline. A pad with a hole or gaps is shown without them.
@@ -18,7 +20,7 @@ A drawing can have up to 15,000 shapes, with up to 325,000 preview points. A cir
 
 ## KiCad boards
 
-Choose two `.kicad_pcb` files that KiCad 5 or later saved. Older boards are refused. Save them once in a newer KiCad. Places are in millimeters as in the file, and differences up to 0.00001 mm do not count.
+Choose two `.kicad_pcb` files that KiCad 4 or later saved. Older boards are refused. Save them once in a newer KiCad. Places are in millimeters as in the file, and differences up to 0.00001 mm do not count.
 
 Footprints are matched by their id, then by reference. One that moved or turned is one change, such as "C12: Moved 2 mm", whatever number of pads it has. Value, reference, side, footprint name and other properties are listed one by one. The same edit of many footprints is one row, such as "C9, C17, C18 and 54 more". When a footprint was replaced by another one, the differences between their pads and graphics are under `evidence.entities` of the JSON report.
 
@@ -26,7 +28,9 @@ Tracks and vias are matched by place, layer and net. They are listed in groups, 
 
 Saving a file again in another order, with other ids or other net numbers is no change. When the files come from different KiCad versions, settings that only one of them states are not listed. The report counts them. Fields and texts that a new version writes in another way can still be listed.
 
-Copper fills, teardrops, dimensions, groups, tables, text boxes, pictures, embedded files, net classes, plot settings, hidden texts and links to the schematic are left out. The report says how many there are and how many differ. Copper fills usually differ after any edit, because KiCad computes them again. The outline and settings of each zone are compared.
+Copper fills, teardrops, dimensions, groups, tables, text boxes, pictures, embedded files, plot settings, hidden texts and links to the schematic are left out. The report says how many there are and how many differ. Copper fills usually differ after any edit, because KiCad computes them again. The outline and settings of each zone are compared.
+
+Net classes are compared between two boards of KiCad 4 or 5: their rules, and which net is in which class. Later versions keep them in the project file (`.kicad_pro`), which is not read.
 
 When the whole board moved on the sheet, this is said once, and edits are measured apart from it. The view shows tracks as lines of one width and texts as small crosses.
 

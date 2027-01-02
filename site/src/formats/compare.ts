@@ -17,7 +17,7 @@ import { matchDrawings } from "./placements.ts";
 import { tolerance, type Drawing } from "./entities.ts";
 import { resolveOcctParams, type PrecisionTier } from "../approx/flatten.ts";
 import { toolbox } from "./apertures.ts";
-import { boardRemarks, closer } from "./gerber/boardLayers.ts";
+import { boardRemarks, closer, platingRows } from "./gerber/boardLayers.ts";
 import { drillReader } from "./gerber/drill.ts";
 import { gerberReader } from "./gerber/gerber.ts";
 import { cutFileRemarks, plain, sameJoins } from "./mixed.ts";
@@ -263,7 +263,7 @@ async function compareOnce(
     const [before, after] = [base, head].map((file) => formatForExtension(ext(file.name))!.name), mixed = before !== after || dwgVersion(base.bytes) !== dwgVersion(head.bytes) && before === "AutoCAD DWG";
     const readers = { base: drawingReaders[ext(base.name)], head: drawingReaders[ext(head.name)] };
     const cut = before !== after && !!(readers.base ?? readers.head); // those sort lines in their own way
-    const layer = [before, after].some((name) => name === "Gerber" || name === "Excellon drill"), toolOf = toolbox(); // of a circuit board
+    const layer = [before, after].some((name) => name === "Gerber" || name === "Excellon drill"), toolOf = toolbox(), drilled = before === "Excellon drill"; // of a circuit board
     if (mixed && layer) throw new Error("Compare a Gerber file with another Gerber file, and a drill file with another drill file.");
     let page: number | undefined; // two SVGs count from the page of the old one
     return run(
@@ -306,7 +306,8 @@ async function compareOnce(
         }
         const rounded = sameDecimals(old, now), laid = rounded ? { ...rounded, found: undefined } : laidOut(old, now), { found } = laid;
         const [a, b] = cut ? sameJoins(laid.a, laid.b) : [laid.a, laid.b];
-        const result = records(rounded ? old.drawing : a, matchDrawings(a, b)),
+        const paired = matchDrawings(a, b), from = rounded ? old.drawing : a;
+        const result = records(from, drilled ? platingRows(from, b, paired) : paired),
           left = mixed ? undefined : comparePieces(a.left, b.left, !found?.turn && !found?.mirrored);
         result.report.threshold_mm = tolerance;
         for (const text of [lent?.text, filledBlocks(bytes, result.report.changes)]) if (text) remark(result.report, { kind: "not_compared", text, differs: false });
