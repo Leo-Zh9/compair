@@ -3,7 +3,7 @@ import type { Joined, Document, RecordItem } from "./records.ts";
 import type { EntityChange } from "../types.ts";
 import { outlineChange } from "./corners.ts";
 import { count } from "./remarks.ts";
-import { bounds, marks, pairEqual, pairRest, Pairs, valuesOf, type Drawing, type Entity, type Point } from "./entities.ts";
+import { bounds, marks, pairEqual, pairRest, Pairs, heightText, sameHeight, valuesOf, type Drawing, type Entity, type Point } from "./entities.ts";
 
 // A block that is placed in the drawing itself, not in another block.
 export type Placement = {
@@ -17,10 +17,17 @@ export type Placement = {
   scale: Point;
   grid: string; // rows and columns, or empty
   members: Entity[];
+  z?: number; // the height that it has in the file, in mm
+  height?: number; // and when the heights of two drawings are compared
   exact?: Placement; // as its file has it, when this one was rounded for the comparison
 };
 
 const inBlock = (e: Entity) => e.cell + "|" + e.local;
+// The blocks inside its block that an entity is in: the name of each and how it lies there, the handle of the entity in it, and the handle of the block.
+const inner = ({ within = [], local = "" }: Entity) => within.map(({ key, spot }, i) => {
+  const path = local.split("/");
+  return { key, spot, local: path.slice(i + 1).join("/"), at: path.slice(0, i + 1).join("/") };
+});
 
 function differences(base: Entity[], head: Entity[], pairs: Pairs) {
   const list: EntityChange[] = [];
@@ -60,10 +67,11 @@ function twins(base: Drawing["definitions"], head: Drawing["definitions"]) {
 }
 
 // A placement as an entity: its origin and both axes, as long as the block is wide.
-function asEntity({ handle, layer, matrix: [a, b, c, d, e, f] }: Placement, key: string, reach: number): Entity {
+function asEntity({ handle, layer, height, matrix: [a, b, c, d, e, f] }: Placement, key: string, reach: number): Entity {
   const points: Point[] = [[e, f], [e + a * reach, f + b * reach], [e + c * reach, f + d * reach]];
   const fields = new Map(points.map((p, i) => ["point " + (i + 1) + " (mm)", p.join(", ")]));
-  return { name: "", level: "block", fields: fields.set("layer", layer), parts: [], handle, layer, shape: { kind: "INSERT " + key, points }, course: () => points };
+  if (height !== undefined) fields.set("height (mm)", heightText(height));
+  return { name: "", level: "block", fields: fields.set("layer", layer), parts: [], handle, layer, shape: { kind: "INSERT " + key, points, height }, course: () => points };
 }
 function reach(list: Entity[]) {
   const [low, high] = bounds(list.flatMap(({ shape }) => marks(shape)));
@@ -74,10 +82,12 @@ function reach(list: Entity[]) {
 function placeWords(p: Placement, q: Placement) {
   const angle = p.angle !== q.angle,
     scale = p.scale.join() !== q.scale.join(),
-    grid = p.grid !== q.grid;
+    grid = p.grid !== q.grid,
+    height = !sameHeight(p.height, q.height);
   return [p, q].map((one) =>
     [
       one.at.join(", "),
+      height && `height ${heightText(one.height)} mm`,
       angle && "turned " + one.angle + "°",
       scale && "scaled " + (one.scale[0] === one.scale[1] ? one.scale[0] : one.scale.join(" × ")),
       grid && (one.grid || "once"),
@@ -154,24 +164,42 @@ export function matchDrawings(base: Drawing, head: Drawing): Document {
   const id = (e: Entity) => (base.items.get(e.handle) === e ? e.handle : pairs.old(e) ? pairs.old(e)!.handle : "new " + e.handle);
   const title = (p: Placement) => p.name + " " + p.handle;
   const joined: Joined[] = [];
-  const edits = new Map<Twin, { q: Placement; ids: Set<string> }>();
+  type Edit = { twin: Twin; q: Placement; ids: Set<string>; changed: Record<"old" | "new", Set<string>> };
+  const edits = new Map<Twin, Edit>();
+  for (const { q, twin } of joins) {
+    if (!twin.changes.length || edits.has(twin)) continue;
+    const changed = { old: new Set<string>(), new: new Set<string>() };
+    for (const e of base.definitions.get(twin.key)!) {
+      const b = twin.pairs.get(e);
+      if (!b || differences([e], [b], twin.pairs).length) changed.old.add(e.handle);
+    }
+    for (const e of head.definitions.get(q.key)!) {
+      const a = twin.pairs.old(e);
+      if (!a || changed.old.has(a.handle)) changed.new.add(e.handle);
+    }
+    edits.set(twin, { twin, q, ids: new Set(), changed });
+  }
+  // An edit of a block that is also placed by itself is said there, and not again for each block that holds it.
+  const named = { old: new Map([...edits.values()].map((edit) => [edit.twin.key, edit])), new: new Map([...edits.values()].map((edit) => [edit.q.key, edit])) };
+  const saidIn = (e: Entity, side: "old" | "new") =>
+    inner(e).flatMap(({ key, local }) => { const edit = named[side].get(key); return edit?.changed[side].has(local) ? [edit] : []; }).at(-1);
+  const held = new Set<Edit>();
+  for (const edit of edits.values()) {
+    const lists = [["old", base.definitions.get(edit.twin.key)!], ["new", head.definitions.get(edit.q.key)!]] as const;
+    const [before, after] = lists.map(([side, list]) => {
+      const spots = new Map(list.flatMap((e) => inner(e).map(({ key, spot, at }) => [at, (named[side].get(key)?.q.key ?? key) + "|" + spot])));
+      return [...spots.values()].sort().join("\n");
+    });
+    // A block that also changed by itself, or that holds the other one differently, keeps its own row.
+    if (before === after && lists.every(([side, list]) => list.every((e) => !edit.changed[side].has(e.handle) || saidIn(e, side)))) held.add(edit);
+  }
   for (const { p, q, twin, moved } of joins) {
     const mine = new Set([...p.members, ...q.members].map(id)),
-      edited = new Set<string>();
-    if (twin.changes.length) {
-      const changed = new Set<string>();
-      for (const e of base.definitions.get(twin.key)!) {
-        const b = twin.pairs.get(e);
-        if (!b || differences([e], [b], twin.pairs).length) changed.add("old|" + e.handle);
-      }
-      for (const e of head.definitions.get(q.key)!) {
-        const a = twin.pairs.old(e);
-        if (!a || changed.has("old|" + a.handle)) changed.add("new|" + e.handle);
-      }
-      for (const e of p.members) if (changed.has("old|" + e.local)) edited.add(id(e));
-      for (const e of q.members) if (changed.has("new|" + e.local)) edited.add(id(e));
-      if (!edits.has(twin)) edits.set(twin, { q, ids: new Set() });
-      for (const one of edited) edits.get(twin)!.ids.add(one);
+      edited = new Set<string>(), edit = edits.get(twin);
+    if (edit) for (const [members, side] of [[p.members, "old"], [q.members, "new"]] as const) for (const e of members) {
+      if (!edit.changed[side].has(e.local!)) continue;
+      edited.add(id(e));
+      (held.has(edit) ? saidIn(e, side)! : edit).ids.add(id(e));
     }
     // An entity on one side only belongs to the edit, unless the grid of the block grew or shrank.
     const both = (one: string) => base.items.has(one) && items.has(one);
@@ -183,11 +211,17 @@ export function matchDrawings(base: Drawing, head: Drawing): Document {
     if (p.layer !== q.layer)
       joined.push({ name: title(q), category: "property_changed", field: "layer", before: p.layer, after: q.layer, ids: carried.filter(both) });
   }
-  const places = new Map<string, number>();
-  for (const one of head.order)
-    if ("members" in one) places.set(one.key, (places.get(one.key) ?? 0) + new Set(one.members.map((e) => e.cell)).size);
-  for (const [{ key, changes }, { q, ids }] of edits) {
-    const name = `${q.name} (${count(places.get(q.key)!, "place")})`;
+  const places = new Map<string, Set<string>>();
+  for (const one of head.order) if ("members" in one) for (const e of one.members)
+    for (const { key, at } of [{ key: one.key, at: "" }, ...inner(e)]) {
+      if (!named.new.has(key)) continue;
+      if (!places.has(key)) places.set(key, new Set());
+      places.get(key)!.add([one.handle, e.cell, at].join("|"));
+    }
+  for (const edit of edits.values()) {
+    if (held.has(edit)) continue;
+    const { twin: { key, changes }, q, ids } = edit;
+    const name = `${q.name} (${count(places.get(q.key)!.size, "place")})`;
     if (changes.length === 1 && changes[0].category === "property_changed") {
       const { name: entity, ...change } = changes[0];
       joined.push({ ...change, name: name + ", " + entity, ids: [...ids], entities: changes });
@@ -213,17 +247,17 @@ export function matchDrawings(base: Drawing, head: Drawing): Document {
   }
   for (const [list, category] of [[gone, "removed"], [come, "added"]] as const)
     for (const p of list) joined.push({ name: title(p), category, ids: p.members.map(id) });
-  // An outline is one row, unless one value says it all or its block does.
+  // An outline is one row, unless one value says it all or its block does. These do not belong to its corners.
+  const apart = ["thickness (mm)", "height (mm)", "hidden edges"];
   const spoken = new Set(joined.flatMap(({ ids }) => ids));
   for (const [key, a] of base.items) {
     const b = pairs.get(a);
     if (!b || spoken.has(key)) continue;
-    const values = changesOf(a, b), row = outlineChange(a, b, values.filter(({ field }) => field !== "layer" && field !== "thickness (mm)"));
+    const values = changesOf(a, b), row = outlineChange(a, b, values.filter(({ field }) => !["layer", ...apart].includes(field!)));
     if (!row) continue;
     joined.push({ ...row, ids: [key] });
     if (a.layer !== b.layer) joined.push({ name: b.name, category: "property_changed", field: "layer", before: a.layer, after: b.layer, ids: [key], entities: [] });
-    const thickness = values.find(({ field }) => field === "thickness (mm)");
-    if (thickness) joined.push({ ...thickness, ids: [key], entities: [] });
+    for (const value of values) if (apart.includes(value.field!)) joined.push({ ...value, ids: [key], entities: [] });
   }
   return { items, notes: head.notes, joined };
 }
