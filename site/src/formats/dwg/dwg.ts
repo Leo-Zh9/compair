@@ -1,7 +1,7 @@
 // A DWG (AutoCAD) is turned into a DXF by a library, dwgdxf, and then read as one. What the library leaves out or
 // works out in another way than AutoCAD is refused here, because nothing else would say so.
 import { checkText } from "../damaged.ts";
-import { refuseBinary } from "../drawing.ts";
+import { asText, isBinary } from "../dxf/binary.ts";
 import type { Input, Reader } from "../model.ts";
 import { ext } from "../settings.ts";
 import { drawingText } from "../text.ts";
@@ -79,9 +79,12 @@ async function dwgText(bytes: Uint8Array, load: Reader["dwg"]) {
   return withSplines(text);
 }
 
+// The line in a message is one of the text made here.
+export const withoutLine = (message: string) => message.replace(/, line \d+(?=\))| \(line \d+\)/, "");
+
 // What the reader of drawings says, in the words of this format.
 export function inDwg(message: string) {
-  message = message.replace(/, line \d+(?=\))| \(line \d+\)/, ""); // of the DXF made here
+  message = withoutLine(message);
   if (message.includes("3DSOLID")) return "This DWG holds 3D solids, which are not compared. Export them as STEP.";
   if (message.startsWith("Incomplete or empty DXF")) return "This DWG has no shapes in model space.";
   return message.includes("DWG") ? message : message.replaceAll("DXF", "DWG"); // one from here can advise a DXF
@@ -90,6 +93,5 @@ export function inDwg(message: string) {
 // The text of a drawing, as DXF.
 export async function sourceText({ name, bytes }: Input, reader: Reader) {
   if (ext(name) === "dwg") return dwgText(bytes, reader.dwg);
-  refuseBinary(bytes);
-  return checkText(drawingText(bytes), "DXF");
+  return checkText(drawingText(isBinary(bytes) ? asText(bytes) : bytes), "DXF");
 }

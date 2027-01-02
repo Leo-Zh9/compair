@@ -64,13 +64,6 @@ function length(type: string, code: number, data: Map<number, string[]>) {
   return type === "DIMENSION" && code === 42 && ![2, 5].includes(Number(data.get(70)?.[0]) & 7); // not an angle
 }
 
-export function refuseBinary(bytes: Uint8Array) {
-  const text = (part: Uint8Array) => String.fromCharCode(...part);
-  if (!text(bytes.subarray(0, 18)).startsWith("AutoCAD Binary DXF")) return;
-  if (text(bytes.subarray(18, 22)) !== "\r\n\x1a\0" || text(bytes.subarray(-5)) !== "\0EOF\0") throw new Error("Incomplete binary DXF. Export the drawing again as an ASCII DXF.");
-  throw new Unsupported("Save the drawing as an ASCII DXF.");
-}
-
 // The units of $INSUNITS in mm. Smaller ones than a micrometer would hide their edits behind the tolerance.
 const lengths = new Map<number, [mm: number, name: string]>([[1, [25.4, "inches"]], [2, [304.8, "feet"]], [4, [1, "millimeters"]], [5, [10, "centimeters"]], [6, [1000, "meters"]],
   [9, [0.0254, "mils"]], [10, [914.4, "yards"]], [13, [0.001, "micrometers"]], [14, [100, "decimeters"]]]);
@@ -439,7 +432,7 @@ export function drawing(text: string, unit: Unit | number, sheet?: Sheet, placel
   for (let i = 0; i < lines.length; i += 2) {
     const code = Number(lines[i]);
     let value = lines[i + 1]?.trim();
-    if (!Number.isInteger(code) || value === undefined) throw new Error("This is not an ASCII DXF file, or it is damaged. Export the drawing again as ASCII DXF.");
+    if (!Number.isInteger(code) || value === undefined) throw new Error("This is not a DXF file, or it is damaged. Export the drawing again.");
     if (code === 0) {
       let raw: Raw = { type, data, written, line: start };
       if (chain && type === "SEQEND") {

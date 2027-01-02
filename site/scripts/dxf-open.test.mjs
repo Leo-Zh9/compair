@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { compare } from "../src/formats/compare.ts";
-import { drawing, refuseBinary } from "../src/formats/drawing.ts";
+import { drawing } from "../src/formats/drawing.ts";
 import { Unsupported } from "../src/formats/unsupported.ts";
 
 const noCad = async () => {
@@ -214,7 +214,6 @@ test("DXF refusal messages explain the reason in plain words", async () => {
   await assert.rejects(run([line("1".repeat(501), 0, 10, 0)], plate), /number in the DXF is too long/);
 
   // Other plain refusal messages.
-  assert.throws(() => refuseBinary(new TextEncoder().encode("AutoCAD Binary DXF\r\n\x1a\0cut")), /Incomplete binary DXF.*ASCII DXF/);
   await assert.rejects(run([["MYSTERY"]], plate), /Unknown DXF entity\./);
   await assert.rejects(run([line(0, 0, 1, 0, 5, "A"), line(0, 1, 1, 1, 5, "A")], plate), /share the same ID \(handle\)/);
   await assert.rejects(run([["LINE", 5, "A", 8, "L".repeat(501), 10, 0, 20, 0, 11, 1, 21, 0]], plate), /layer, handle or block name cannot be read/);
@@ -229,6 +228,6 @@ test("DXF refusal messages explain the reason in plain words", async () => {
   );
   await assert.rejects(run(oldPoly(square).slice(0, -1), plate), /end marker \(SEQEND\) is missing/);
   await assert.rejects(run(plate, plate, { header: [[9, "$INSUNITS", 70, 99]] }), /unit code that cannot be read/);
-  assert.throws(() => drawing("not\na dxf", "mm"), /not an ASCII DXF file/);
+  assert.throws(() => drawing("not\na dxf", "mm"), /not a DXF file/);
   assert.throws(() => drawing("0\nSECTION\n2\nENTITIES\n0\nENDSEC", "mm"), /end marker \(EOF\) or shapes are missing/);
 });
