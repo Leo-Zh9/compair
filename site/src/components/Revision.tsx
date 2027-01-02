@@ -214,7 +214,7 @@ export function Revision() {
       <figcaption>
         <a className="assembly-review-link" href={asset("/studio/") + "?sample=" + sample.name}>Open this review <span aria-hidden="true">↗</span></a>
         <small>
-          <a href={"https://github.com/" + sample.repo}>Machine Agency</a> · <a href={sample.license_url}>CC BY 4.0</a> · Adapted
+          <a href={"https://github.com/" + sample.repo}>Joshua Vasquez</a> · <a href={sample.license_url}>CC BY 4.0</a> · Adapted
         </small>
       </figcaption>
       <div className="assembly-rim" aria-hidden="true">

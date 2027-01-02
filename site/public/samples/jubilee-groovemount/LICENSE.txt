@@ -1,3 +1,6 @@
+Jubilee (c) by Joshua Vasquez
+Both versions are under this license since commit 94f6320257fd6b08c82f2706d3afc5ec39f18f21 of the source.
+
 Attribution 4.0 International
 
 =======================================================================
