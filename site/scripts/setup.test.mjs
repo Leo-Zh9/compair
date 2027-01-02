@@ -3,12 +3,12 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { entryError } from "../src/lib/reviewEntry.ts";
 import { githubLink } from "../src/lib/review.ts";
-import { SITE_URL } from "../src/lib/site.ts";
+import { SITE_NAME, SITE_URL } from "../src/lib/site.ts";
 
 const read = (path) => readFileSync(path, "utf8");
 const template = read("src/components/Integration.tsx").match(/return `([^]*?)`;/)[1];
-const fill = new Function("detail", "SITE_URL", "return `" + template + "`");
-const makeWorkflow = (detail) => fill(detail, SITE_URL);
+const fill = new Function("detail", "SITE_NAME", "SITE_URL", "return `" + template + "`");
+const makeWorkflow = (detail) => fill(detail, SITE_NAME, SITE_URL);
 
 // The workflow stands in the README and in the setup window. Both have to install the same version.
 test("the README and the setup window have the same workflow", () => {
@@ -21,7 +21,7 @@ test("the README and the setup window have the same workflow", () => {
   assert.match(readme, /cancel-in-progress: true\npermissions:\n  contents: read\n  pull-requests: write/);
   assert.match(readme, /timeout-minutes: 60/);
   // What the window adds depends on the chosen comment style.
-  const shown = source.replace(/\$\{detail === "quiet" \? "" : "(.*?)"\}/, (_, text) => text.replace("\\n", "\n")).replaceAll("\\${", "${");
+  const shown = source.replace(/\$\{detail === "quiet" \? "" : "(.*?)"\}/, (_, text) => text.replace("\\n", "\n")).replace("${SITE_NAME}", SITE_NAME).replaceAll("\\${", "${");
   assert.equal(shown.slice(0, readme.length), readme);
   assert.ok(shown.slice(readme.length).startsWith("\n          ${detail === \"quiet\" ? 'comment: \"false\"' : \"comment-detail: \" + detail}"));
 });

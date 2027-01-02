@@ -20,12 +20,12 @@ const section = (heading) => agents.split(`\n${heading}\n`)[1].split(/\n##/)[0];
 // The cells of the table below a heading, without its head.
 const table = (heading) => section(heading).split("\n").filter((line) => line.startsWith("|")).slice(2)
   .map((line) => line.split("|").slice(1, -1).map((cell) => cell.trim()));
-const workflow = (text) => /```yaml\n(name: CAD review\n[\s\S]*?)\n```/.exec(text)[1];
+const workflow = (text) => /```yaml\n(name: Compair review\n[\s\S]*?)\n```/.exec(text)[1];
 
 test("the agent workflow is the one of the README and the site", () => {
   assert.equal(workflow(agents), workflow(readme));
-  const site = /return `(name: CAD review[\s\S]*?)`;/.exec(read("site/src/components/Integration.tsx"))[1]
-    .replaceAll("\\$", "$").replace(/\$\{detail === "quiet" \? "" : "\\n(.*?)"\}/, "\n$1").split("\n      - name:")[0]
+  const site = /return `(name: \$\{SITE_NAME\} review[\s\S]*?)`;/.exec(read("site/src/components/Integration.tsx"))[1]
+    .replace("${SITE_NAME}", "Compair").replaceAll("\\$", "$").replace(/\$\{detail === "quiet" \? "" : "\\n(.*?)"\}/, "\n$1").split("\n      - name:")[0]
     .split("\n").filter((line) => !line.includes("${detail")).join("\n");
   assert.equal(workflow(agents), site);
 });

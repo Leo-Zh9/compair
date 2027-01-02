@@ -24,7 +24,7 @@ Add this workflow as `.github/workflows/cad-review.yml` in a pull request that i
 <summary>Show workflow</summary>
 
 ```yaml
-name: CAD review
+name: Compair review
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]

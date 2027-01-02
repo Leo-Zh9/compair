@@ -20,7 +20,7 @@ Check first:
 1. On a new branch, write `.github/workflows/cad-review.yml` exactly as below.
 
 ```yaml
-name: CAD review
+name: Compair review
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
