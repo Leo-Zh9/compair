@@ -18,6 +18,7 @@ import { repairFaces } from "./faces.ts";
 import { linear, materials } from "./colors.ts";
 import { checkBuffers, checkDae, checkGlb, checkObj, checkText, damaged, hole } from "./damaged.ts";
 import { damagedStep } from "./step/damagedStep.ts";
+import { withoutEmptyHidden } from "./step/emptyHidden.ts";
 import { verifyStepSphericalTrim } from "./step/stepSphericalTrim.ts";
 import { looks } from "./look.ts";
 import { noMesh, noShape } from "./noShape.ts";
@@ -476,8 +477,8 @@ export async function model(
         type === "brep" ? "ReadBrepFile" : type === "igs" || type === "iges" ? "ReadIgesFile" : "ReadStepFile";
       if (method !== "ReadStepFile" && incomplete(type, bytes))
         throw new Damaged(`This ${type.toUpperCase()} file is cut off or damaged. A part of it is missing. Download or export it again.`);
-      const { limit } = reader;
-      const { result: r, short, stopped } = watched(() => api[method](bytes, occtParams), limit?.bytes, () => limit!.over({ name, bytes }));
+      const { limit } = reader, sound = step ? withoutEmptyHidden(bytes) : bytes;
+      const { result: r, short, stopped } = watched(() => api[method](sound, occtParams), limit?.bytes, () => limit!.over({ name, bytes }));
       // What a kernel read without the memory that it asked for is never a result.
       if (stopped !== undefined) throw new Error(stopped);
       if (short) throw new Error(`The browser had no more memory for this ${type.toUpperCase()} file. Close other tabs and compare again, or export the changed subassembly from both revisions.`);
