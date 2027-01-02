@@ -48,6 +48,7 @@ export type Drawing = {
   definitions: Map<string, Entity[]>; // the entities of each block that is placed, where the block has them
   digits: Digits;
   scale: number; // mm for each unit of the file
+  stated?: string; // that unit, when a DXF says it
   height?: number; // where a DXF has its flat drawing, in mm
   page?: number; // the height of an SVG page in mm, from which its places are counted
   perInch?: number; // how many units of an SVG were taken for an inch, when it does not say

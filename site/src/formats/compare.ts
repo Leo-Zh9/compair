@@ -11,6 +11,7 @@ import { drawingReaders, pairReaders, robotReaders } from "./entries.ts";
 import { matchJoints, matchShapes, robot } from "./robot.ts";
 import { drawing } from "./drawing.ts";
 import { dwgVersion, inDwg, sourceText } from "./dwg/dwg.ts";
+import { filledBlocks, lentUnit } from "./dwg/older.ts";
 import { matchDrawings } from "./placements.ts";
 import { tolerance, type Drawing } from "./entities.ts";
 import { resolveOcctParams, type PrecisionTier } from "../approx/flatten.ts";
@@ -22,7 +23,7 @@ import { cutFileRemarks, plain, sameJoins } from "./mixed.ts";
 import { formatForExtension, formatOf, lacksUnit, sizeError } from "./registry.ts";
 import { approximateDiff, type Parsed, type ParsedPart, type SecondLook } from "../approx/diff.ts";
 import { adaptivePrecision, counted, MB } from "./budget.ts";
-import { defaults, ext, finest, kind, onlySdf, scaleBracket, validate, type Settings } from "./settings.ts";
+import { defaults, ext, finest, kind, onlySdf, scaleBracket, validate, type Settings, type Unit } from "./settings.ts";
 import { changedNumbers } from "./step/partNumbers.ts";
 import { sameSplit } from "./sameSplit.ts";
 import { nativeSphere, sameNativeSphere } from "./step/nativeSphere.ts";
@@ -210,6 +211,12 @@ export type Run = <T>(
   read: (file: Input, side: "base" | "head") => T | Promise<T>, diff: (a: T, b: T) => ReturnType<typeof records>,
 ) => Promise<ReturnType<typeof records> & { timing: { readMs: number; diffMs: number } }>;
 
+type Reading = {
+  drawing: Drawing; text: string;
+  again: (sheet?: Sheet, placeless?: boolean, fewer?: Fewer) => Drawing;
+  readIn?: (unit: Unit | number) => Reading; // a DXF or DWG in another unit
+};
+
 async function compareOnce(
   base: Input,
   head: Input,
@@ -258,7 +265,7 @@ async function compareOnce(
     if (mixed && layer) throw new Error("Compare a Gerber file with another Gerber file, and a drill file with another drill file.");
     let page: number | undefined; // two SVGs count from the page of the old one
     return run(
-      async (file, side) => {
+      async (file, side): Promise<Reading> => {
         const type = side === "base" ? before : after;
         if (layer) {
           const again = (type === "Gerber" ? gerberReader : drillReader)(checkText(drawingText(file.bytes), type), toolOf);
@@ -272,11 +279,24 @@ async function compareOnce(
           return { drawing, text: "", again };
         }
         const text = await sourceText(file, reader);
-        const again = (sheet?: Sheet, placeless?: boolean, fewer?: Fewer) =>
-          (cut ? plain : same)(drawing(text, settings[side], sheet, placeless, fewer, layers));
-        return { drawing: again(), text, again };
+        const readIn = (unit: Unit | number): Reading => {
+          const again = (sheet?: Sheet, placeless?: boolean, fewer?: Fewer) =>
+            (cut ? plain : same)(drawing(text, unit, sheet, placeless, fewer, layers));
+          return { drawing: again(), text, again, readIn };
+        };
+        return readIn(settings[side]);
       },
       (old, now) => {
+        const bytes: [Uint8Array, Uint8Array] = [base.bytes, head.bytes], lent = lentUnit([old.drawing, now.drawing], bytes, settings);
+        if (lent?.mm) {
+          try {
+            if (lent.side) now = now.readIn!(lent.mm);
+            else old = old.readIn!(lent.mm);
+          } catch (error) {
+            (error as Error).message = inDwg((error as Error).message);
+            throw error;
+          }
+        }
         let rounding: ReturnType<typeof closer> | undefined;
         if (layer) {
           const { again } = old, near = (drawing: Drawing, moved: boolean) => (rounding = closer(drawing, now.drawing, moved)).drawing;
@@ -287,6 +307,7 @@ async function compareOnce(
         const result = records(rounded ? old.drawing : a, matchDrawings(a, b)),
           left = mixed ? undefined : comparePieces(a.left, b.left, !found?.turn && !found?.mirrored);
         result.report.threshold_mm = tolerance;
+        for (const text of [lent?.text, filledBlocks(bytes, result.report.changes)]) if (text) remark(result.report, { kind: "not_compared", text, differs: false });
         if (found) tellSheet(result, found);
         if (rounding?.count) {
           const { count: n, most } = rounding, one = n === 1;

@@ -165,9 +165,11 @@ function properties(tag: Tag, out: Map<string, string>, prefix = "") {
   }
 }
 
-// An element as one text, whatever the order of its attributes and its spaces.
-const plain = ({ name, a, text = "", children }: Tag): unknown[] => [name, Object.entries(a).sort(), text.trim(), children.map(plain)];
-export const canonical = (tag: Tag) => JSON.stringify(plain(tag));
+// The same number can be written in several ways. A name such as 01 is none.
+export const plain = (text: string) => text.trim().split(/\s+/).map((s) => (/^[-+]?(0|[1-9]\d*|\d*\.\d+|\d+\.)(e[-+]?\d+)?$/i.test(s) ? tidy(Number(s)) : s)).join(" ");
+// An element as one text, whatever the order of its attributes, its spaces and how its numbers are written.
+const whole = ({ name, a, text = "", children }: Tag): unknown[] => [name, Object.entries(a).map(([k, v]) => [k, plain(v)]).sort(), plain(text), children.map(whole)];
+export const canonical = (tag: Tag) => JSON.stringify(whole(tag));
 // The elements of the robot, of a link and of a joint that are compared, or only change its look.
 const known: Record<string, string[]> = {
   robot: ["link", "joint", "material"],

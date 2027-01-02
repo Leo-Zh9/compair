@@ -4,8 +4,8 @@ import type { Long } from "./remarks.ts";
 
 // An entity as the file has it: its values by code, and its text when it is compared as written.
 // It can be placed thousands of times, so what does not depend on the place is found out once.
-export type Raw = { type: string; data: Map<number, string[]>; written: string[]; text?: Long; flat?: boolean; height?: number; label?: string };
-export type Block = { data: Raw["data"]; entities: Raw[]; cut?: boolean }; // cut when it has too many to keep
+export type Raw = { type: string; data: Map<number, string[]>; written: string[]; text?: Long; flat?: boolean; height?: number; label?: string; line?: number };
+export type Block = { data: Raw["data"]; entities: Raw[]; line?: number; cut?: boolean }; // cut when it has too many to keep
 const deepest = 20; // blocks inside each other
 export const blockName = (data: Raw["data"]) => (data.get(2)?.[0] ?? "").toUpperCase();
 
@@ -42,7 +42,7 @@ export function through(sheet: Place, place: Place): Place {
 }
 
 // A POLYLINE with the VERTEX entities that follow it, as the LWPOLYLINE that says the same.
-export function polyline({ data, written }: Raw, corners: Raw["data"][]): Raw {
+export function polyline({ data, written, line }: Raw, corners: Raw["data"][]): Raw {
   const all = new Map(data);
   for (const code of [10, 20, 42]) all.set(code, corners.map((c) => c.get(code)?.[0] ?? (code === 42 ? "0" : "")));
   for (const code of [30, 40, 41, 70]) all.set(code, [data, ...corners].flatMap((c) => c.get(code) ?? []));
@@ -51,7 +51,7 @@ export function polyline({ data, written }: Raw, corners: Raw["data"][]): Raw {
   const wide = [40, 41].some((code) => all.get(code)!.some((v) => Number(v) !== 0));
   // Bit 1 closes a polyline, and bit 128 is about its dashes. The others are curve fitting, 3D and meshes.
   const plain = !wide && !(flags(data) & 126) && corners.every((c) => !flags(c));
-  return { type: plain ? "LWPOLYLINE" : "POLYLINE", data: all, written, label: "POLYLINE" };
+  return { type: plain ? "LWPOLYLINE" : "POLYLINE", data: all, written, line, label: "POLYLINE" };
 }
 
 export const tooMany = "Choose a drawing with at most 50,000 entities and 325,000 polyline corners in its blocks.";

@@ -23,10 +23,10 @@ function value(text: string | undefined) {
 }
 
 // c0 is the handle that leaves the point and c1 the one that arrives. A point without one has c0x1 or nothing.
+// A handle at a coordinate of 0 is written without it, as in c0x5 for 5, 0.
 function handle(x: string | undefined, y: string | undefined): Point | undefined {
   if (x === undefined ? y === undefined : y === undefined && value(x) === 1) return undefined;
-  if (x === undefined || y === undefined) return [NaN, NaN];
-  return [value(x), value(y)];
+  return [value(x ?? "0"), value(y ?? "0")];
 }
 const vertex = (x: string | undefined, y: string | undefined, c: Record<string, string>): Vertex =>
   ({ at: [value(x), value(y)], out: handle(c.c0x, c.c0y), into: handle(c.c1x, c.c1y) });
@@ -66,9 +66,8 @@ function follow(vertices: Vertex[], lines: Line[]): Stroke[] {
       used.add(line);
       const [a, b] = [vertices[line.from], vertices[line.to]];
       if (!a || !b) throw damaged();
-      const curve: [Point, Point] | undefined = line.curved ? [a.out ?? a.at, b.into ?? b.at] : undefined;
-      if (curve?.flat().some(Number.isNaN)) throw unsure("a curve");
-      segments.push({ to: b.at, curve });
+      if (line.curved && !(a.out && b.into)) throw unsure("a curve");
+      segments.push({ to: b.at, curve: line.curved ? [a.out!, b.into!] : undefined });
       last = line.to;
       if (last === start.from) break;
       const next: Line[] = leaving.get(last) ?? [];
