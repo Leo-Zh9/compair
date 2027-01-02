@@ -69,7 +69,7 @@ The [frozen benchmark](print-shortlist-benchmark.md) records the source cases an
 
 ## Extraction cache
 
-The STEP tools keep extracted geometry in `COMPAIR_CACHE`, or in the user cache directory of the system. Keep it on a trusted local disk, outside the repository under review and away from untrusted jobs. It holds geometry derived from your CAD files, so do not publish it or upload it as a workflow cache. Remove it only when no comparison is running.
+The STEP tools keep extracted geometry in `COMPAIR_CACHE`, or in the user cache directory of the system. Keep it on a trusted local disk, outside the repository under review and away from untrusted jobs. It holds geometry derived from your files, so do not publish it or upload it as a workflow cache. Remove it only when no comparison is running.
 
 - Comparisons of the same source and worker version share one extraction, under a file lock. The result is published only when it is complete, so a failed or stopped worker cannot replace a valid entry. Lock files stay.
 - The byte length and SHA-256 of the manifest and of every B-rep and mesh are recorded and checked on each read. A corrupt or missing entry is rebuilt. A read error or an expired deadline does not invalidate an entry.

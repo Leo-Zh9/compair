@@ -138,7 +138,7 @@ class CommentTest(unittest.TestCase):
                 result_file.check(item["report"])
                 for mode in ("brief", "standard", "full"):
                     body = render(report(item), mode, "url")
-                    self.assertIn("CAD differences with unverified threshold in 1 file", body)
+                    self.assertIn("differences with unverified threshold in 1 file", body)
                     self.assertNotIn("differences below the threshold", body)
                     if mode != "brief":
                         self.assertIn(text, body)

@@ -1,4 +1,4 @@
-# Public evidence for CAD review workflows
+# Public evidence for design review workflows
 
 Checked December 17, 2026. These sources show that CAD and engineering changes can move through GitHub pull requests, and that larger hardware teams formalize design release and engineering-change work. They do **not** establish that automated CAD diffing in pull requests is common or that this project has already measured time savings.
 
