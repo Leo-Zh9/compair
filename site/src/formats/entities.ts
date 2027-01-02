@@ -36,6 +36,7 @@ export type Entity = RecordItem & {
   cuts?: Cut[]; // the numbers of it that were rounded
   named?: boolean; // the handle is the name of a pin, which stays with it
   pieces?: Piece[]; // what a Gerber or drill file draws it with
+  plating?: "plated" | "not plated"; // of a hole. It stays out of the fields, as a hole that changed it is still the same one.
   drawn?: Stroke; // the lines and curves of a cut file that it was read from
   course: () => Point[]; // points of it that show how far the rounding took it, as many in both readings of a file
 };

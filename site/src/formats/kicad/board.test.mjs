@@ -111,6 +111,39 @@ test("a whole board elsewhere on the sheet is said once, and edits are apart fro
   assert.deepEqual([(await found(board(at(0, "10k")), board(more))).rows, (await found(board(more), board(at(0, "10k")))).rows], [["20 tracks on F.Cu, GND | Added"], ["20 tracks on F.Cu, GND | Removed"]]);
 });
 
+test("changed rules of a net class and nets in another class are listed", async () => {
+  const rules = (name, { width = 0.25, drill = 0.4, more = "", of = [] } = {}) => `(net_class ${name} "" (clearance 0.2) (trace_width ${width}) (via_dia 0.8) (via_drill ${drill}) ${more} ${of.map((one) => `(add_net ${JSON.stringify(one)})`).join(" ")})`;
+  const old = (...head) => board([resistor("R1", 5, 5, { own: r1 })], { version: 20171130, head: head.join("\n") });
+  const before = [rules("Default", { of: ["GND", "VCC", "Net-(R1-Pad2)"] }), rules("Power", { width: 0.5 })];
+  const said = ({ remarks }) => remarks.map(({ text }) => text).join(" ");
+  const same = await found(old(...before), old(...before));
+  assert.deepEqual([same.rows, said(same.report)], [[], "Left out: 1 hidden text. The same in both files."]);
+  const { report, rows } = await found(old(...before), old(rules("Default", { drill: 0.3, more: "(diff_pair_gap 0.15)", of: ["GND", "new"] }), rules("Power", { width: 0.5, of: ["VCC"] }), rules("Fine", { width: 0.1 })));
+  assert.deepEqual(rows, [
+    "Board · net class Default, via drill (mm) | Property changed | 0.40 → 0.30",
+    "Board · net class Default, differential pair gap (mm) | Property changed | — → 0.15",
+    "Board · net class Fine | Property changed | — → clearance 0.2, track width 0.1, via size 0.8, via drill 0.4",
+    "Net VCC · net class | Property changed | Default → Power",
+  ]);
+  assert.doesNotMatch(said(report), /class/);
+  // A net with another name is the one with the same copper.
+  const named = (names, power) => board([track(1, 1, 9, 1, names[1], { numbers: names }), track(1, 5, 9, 5, names[2], { numbers: names })],
+    { version: 20171130, numbers: names, head: rules("Default", { of: names.slice(1).filter((name) => name !== power) }) + rules("Power", { width: 0.5, of: [power] }) });
+  const classRows = async (...sides) => (await found(...sides)).rows.filter((row) => /class/.test(row));
+  assert.deepEqual(await classRows(named(["", "GND", "VCC"], "VCC"), named(["", "GND", "+5V"], "GND")), ["Net +5V · net class | Property changed | Power → Default", "Net GND · net class | Property changed | Default → Power"]);
+  assert.deepEqual(await classRows(named(["", "Net-(R1-Pad1)", "Net-(R2-Pad1)"], "Net-(R1-Pad1)"), named(["", "Net-(R2-Pad1)", "Net-(R1-Pad1)"], "Net-(R2-Pad1)")), []);
+  // A new net in a class and a net that is joined to another one are listed in both directions.
+  const nets = (names, power) => board([track(1, 1, 9, 1, "GND", { numbers: names }), track(1, 5, 9, 5, names.includes("VCC") ? "VCC" : "GND", { numbers: names }), ...(names.includes("+5V") ? [track(1, 9, 9, 9, "+5V", { numbers: names })] : [])],
+    { version: 20171130, numbers: names, head: rules("Default", { of: names.slice(1).filter((name) => !power.includes(name)) }) + rules("Power", { width: 0.5, of: power }) });
+  const [two, three, one] = [nets(["", "GND", "VCC"], ["VCC"]), nets(["", "GND", "VCC", "+5V"], ["VCC", "+5V"]), nets(["", "GND"], [])];
+  assert.deepEqual([await classRows(two, three), await classRows(three, two)], [["Net +5V · net class | Property changed | — → Power"], ["Net +5V · net class | Property changed | Power → —"]]);
+  assert.deepEqual([await classRows(one, two), await classRows(two, one)], [["Net VCC · net class | Property changed | Default → Power"], ["Net VCC · net class | Property changed | Power → Default"]]);
+  // KiCad 6 and later have them in another file.
+  const { report: crossed, rows: none } = await found(old(...before), board([resistor("R1", 5, 5, { own: r1 })]));
+  assert.ok(!none.some((row) => /class/.test(row)));
+  assert.match(said(crossed), /2 net classes/);
+});
+
 test("between two KiCad versions, what only one of them says is counted and not listed", async () => {
   const old = [resistor("R1", 5, 5, { own: r1, extra: "(attr smd)" })], now = [resistor("R1", 5, 5, { own: r1, value: "1k", extra: "(attr smd) (locked yes)" })];
   const { report, rows } = await found(board(old), board(now, { version: 20241229 }));
@@ -118,6 +151,34 @@ test("between two KiCad versions, what only one of them says is counted and not 
   const remark = report.remarks.find(({ kind }) => kind === "not_compared");
   assert.deepEqual([remark.text, remark.differs], ["The files are from different KiCad versions. 1 setting that only one of them has was not compared.", true]);
   assert.deepEqual((await found(board(old), board(now))).rows.sort(), ["R1 · locked | Property changed | — → yes", "R1 · value | Property changed | 10k → 1k"]);
+});
+
+test("a board of KiCad 4 is compared, also with one of KiCad 5", async () => {
+  // Names have no quotes, and fills can be made of segments.
+  const old = (version, { x = 5, fill = 1 } = {}) => file(`(kicad_pcb (version ${version}) (host pcbnew 4.0.7)
+    (general (links 1) (no_connects 0) (area 0 0 30 20) (thickness 1.6) (drawings 1) (tracks 1) (zones 0) (modules 1) (nets 2)) (page A4)
+    (layers (0 F.Cu signal) (31 B.Cu signal) (37 F.SilkS user) (44 Edge.Cuts user) (49 F.Fab user)) (setup (trace_min 0.2)) (net 0 "") (net 1 GND)
+    (module Resistors_SMD:R_0402 (layer F.Cu) (tedit 58307A8E) (tstamp 5A10B2C3) (at ${x} 5 90) (path /5A10AAAA) (attr smd)
+      (fp_text reference R1 (at 0 -1 90) (layer F.SilkS) (effects (font (size 1 1) (thickness 0.15)))) (fp_text value 10k (at 0 1 90) (layer F.Fab) (effects (font (size 1 1) (thickness 0.15))))
+      (pad 1 smd rect (at -0.5 0 90) (size 0.5 0.6) (layers F.Cu F.Paste F.Mask) (net 1 GND)))
+    (gr_line (start 0 0) (end 30 0) (angle 90) (layer Edge.Cuts) (width 0.1)) (segment (start 5 5) (end 9 5) (width 0.25) (layer F.Cu) (net 1))
+    (zone (net 1) (net_name GND) (layer B.Cu) (tstamp 5A10B2C4) (hatch edge 0.508) (connect_pads (clearance 0.2)) (min_thickness 0.254) (fill yes (mode segment) (arc_segments 16) (thermal_gap 0.5) (thermal_bridge_width 0.5))
+      (polygon (pts (xy 0 0) (xy 9 0) (xy 9 9))) (fill_segments (pts (xy ${fill} 1) (xy 2 1)))))`);
+  assert.deepEqual((await found(old(4), old(20171130))).rows, []);
+  assert.deepEqual((await found(old(4), old(4, { x: 7 }))).rows, ["R1 | Moved 2 mm"]);
+  const { report, rows } = await found(old(4), old(4, { fill: 1.5 }));
+  assert.deepEqual([rows, report.remarks.map((r) => r.differs)], [[], [true]]);
+});
+
+test("KiCad 4 places 3D models in inches and leaves out the usual text size", async () => {
+  const old = (version, { model = "at", x = 0, size = "" } = {}) => file(`(kicad_pcb (version ${version}) (host pcbnew x) (layers (0 F.Cu signal) (37 F.SilkS user))
+    (module L:R (layer F.Cu) (at 5 5) (fp_text reference R1 (at 0 -1) (layer F.SilkS) (effects (font ${size} (thickness 0.3)))) (model a.wrl (${model} (xyz ${x} 0 0)) (scale (xyz 1 1 1)) (rotate (xyz 0 0 0)))))`);
+  const later = { model: "offset", size: "(size 1.524 1.524)" }, rows = async (a, b) => (await found(a, b)).rows;
+  assert.deepEqual(await rows(old(4, { x: 0.1 }), old(20171130, { ...later, x: 2.54 })), []);
+  assert.deepEqual(await rows(old(4, { x: 0.1 }), old(20171114, { x: 2.54 })), []);
+  assert.deepEqual(await rows(old(4), old(20171130, { ...later, model: "at" })), []);
+  assert.deepEqual(await rows(old(4, { x: 0.1 }), old(20171130, { ...later, x: 9 })), ["R1 · 3D model offset xyz | Property changed | 2.54, 0, 0 → 9, 0, 0"]);
+  assert.deepEqual(await rows(old(4), old(20171130, { ...later, size: "(size 3 3)" })), ["R1 · reference text size (mm) | Property changed | 1.524, 1.524 → 3.000, 3.000"]);
 });
 
 test("what is left out never reads as no changes", async () => {
@@ -131,7 +192,7 @@ test("what is left out never reads as no changes", async () => {
 test("a board that cannot be read safely is refused", async () => {
   const good = board([edge()]), text = new TextDecoder().decode(good.bytes);
   await assert.rejects(compare(good, file(text.slice(0, -30))), /cut off/);
-  await assert.rejects(compare(good, file("(kicad_pcb (version 4) (host pcbnew 4.0.7))")), /KiCad 4 or older/);
+  await assert.rejects(compare(good, file("(kicad_pcb (version 3) (host pcbnew \"(2013-07-07 BZR 4022)-stable\"))")), /from before KiCad 4/);
   await assert.rejects(compare(good, file("(kicad_sch (version 20230121))")), /KiCad board/);
   await assert.rejects(compare(good, file(text.replace("(start 0 0)", "(start 0 x)"))), /number/);
 });
