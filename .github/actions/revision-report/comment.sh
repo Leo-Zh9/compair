@@ -7,7 +7,7 @@ case "$COMMENT_DETAIL" in
   *) echo "::warning::Unknown comment-detail. Using standard."; export COMMENT_DETAIL=standard ;;
 esac
 if ! body=$(python3 -I "$(dirname "$0")/render_comment.py"); then
-  echo "::warning::Could not format the CAD review. See the job summary."
+  echo "::warning::Could not format the review. See the job summary."
   exit 0
 fi
 # Which run wrote the comment. Runs of one pull request can overlap.
@@ -15,7 +15,7 @@ ours=${GITHUB_RUN_ATTEMPT:-1}
 body="$mark"$'\n'"<!-- compair-run $GITHUB_RUN_ID.$ours -->"$'\n'"${body#"$mark"$'\n'}"
 comments="repos/$REPO/issues/$PR/comments"
 fallback() {
-  echo "::warning::Could not post the CAD review. See the job summary."
+  echo "::warning::Could not post the review. See the job summary."
 }
 slug=${APP_SLUG:-github-actions}
 if [[ ! "$slug" =~ ^[a-zA-Z0-9-]+$ ]]; then

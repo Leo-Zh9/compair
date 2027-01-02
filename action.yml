@@ -1,12 +1,12 @@
 name: Compair Review
-description: Review CAD assemblies, meshes, robot descriptions and drawings in pull requests.
+description: Show what changed in 3D models, robots, drawings and circuit boards on pull requests.
 author: Leo Zhang
 branding:
   icon: box
   color: black
 inputs:
   paths:
-    description: Space-separated git pathspecs of the CAD files to report on.
+    description: Space-separated git pathspecs of the files to review.
     default: ":(icase)*.step :(icase)*.stp :(icase)*.iges :(icase)*.igs :(icase)*.brep :(icase)*.fcstd :(icase)*.stl :(icase)*.obj :(icase)*.ply :(icase)*.3mf :(icase)*.gltf :(icase)*.glb :(icase)*.dae :(icase)*.3dm :(icase)*.ifc :(icase)*.urdf :(icase)*.xacro :(icase)*.sdf :(icase)*.xml :(icase)*.dxf :(icase)*.lbrn2 :(icase)*.lbrn :(icase)*.kicad_pcb :(icase)*.kicad_sch :(icase)*.brd :(icase)*.sch :(icase)*.dwg :(icase)*.gds :(icase)*.gdsii :(icase)*.gds2"
   unit:
     description: Units for STL, OBJ, PLY, BREP and unitless DXF or DWG (mm, cm, m or in).
@@ -43,7 +43,7 @@ inputs:
     default: ${{ github.token }}
 outputs:
   changed-files:
-    description: Number of changed CAD files, including additions, deletions and renames.
+    description: Number of changed files that the review covers, including additions, deletions and renames.
     value: ${{ steps.report.outputs.changed-files }}
   failed:
     description: Whether a selected change or comparison error failed the check.
@@ -89,7 +89,7 @@ runs:
         "$RUNNER_TEMP/compair-venv/bin/pip" install -q --no-deps "${{ github.action_path }}/workers/geometry"
         cd "${{ github.action_path }}/services/api" && go build -o "$RUNNER_TEMP/compair" ./cmd/compair
     - id: report
-      name: Compare CAD files
+      name: Compare files
       shell: bash
       env:
         COMPAIR_UNIT: ${{ inputs.unit }}
@@ -166,5 +166,5 @@ runs:
       if: steps.report.outputs.failed == 'true'
       shell: bash
       run: |
-        echo "::error::CAD review failed. See the job summary for details."
+        echo "::error::The review failed. See the job summary for details."
         exit 1
