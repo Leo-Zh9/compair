@@ -56,7 +56,7 @@ const house = [wall, { name: "South", x: 6000, hole: 500 }, { type: "IFCCOLUMN",
 const but = (i, change) => house.map((object, k) => (k === i ? { ...object, ...change } : { id: k, ...object })).map((object, k) => ({ id: k, ...object }));
 
 test("objects are read with their place, size, path, opening and color", async () => {
-  for (const schema of ["IFC2X3", "IFC4", "IFC4X3_ADD2"]) {
+  for (const schema of ["IFC2X3", "IFC4", "IFC4X1", "IFC4X3_RC2", "IFC4X3_ADD2"]) {
     const { parts } = await read(file(house, { schema, unit: "$" }));
     const [north, , post] = house.map(({ name }) => parts.find((p) => p.name === name));
     assert.deepEqual(parts.map(({ name, kind }) => `${kind} ${name}`).sort(), ["IfcBeam Beam", "IfcColumn Post", "IfcWall North", "IfcWall South"]);
@@ -66,6 +66,26 @@ test("objects are read with their place, size, path, opening and color", async (
     assert.equal(north.painted[0].color, "#ff0000");
     assert.equal(post.index.length / 3, 4 * 31 - 4);
   }
+});
+
+test("a terrain is drawn, also as a draft of IFC4.3 writes it, and what only a draft has is left out with a word", async () => {
+  const ground = (type, height, schema, rest, flags = "0,0") => file([{ type, name: "Ground", rest, body: (add) =>
+    add(`IFCTRIANGULATEDIRREGULARNETWORK(${add(`IFCCARTESIANPOINTLIST3D(((0.,0.,0.),(9000.,0.,0.),(9000.,9000.,${height}.),(0.,9000.,0.)))`)},$,.F.,((1,2,3),(1,3,4)),$,(${flags}))`) }], { schema });
+  const draft = ground("IFCSOLIDSTRATUM", 0, "IFC4X3_RC1", ""), now = ground("IFCGEOTECHNICALSTRATUM", 0, "IFC4X3_ADD2", ",.SOLID.");
+  assert.equal((await read(draft)).parts[0].index.length, 6);
+  assert.ok(kinds(await diff(draft, ground("IFCSOLIDSTRATUM", 500, "IFC4X3_RC1", ""))).includes("geometry_modified Ground"));
+  assert.deepEqual(kinds(await diff(draft, now)), []);
+  assert.deepEqual(kinds(await diff(draft, ground("IFCVOIDSTRATUM", 0, "IFC4X3_RC1", ""))), ["property_changed Ground"]);
+  // One of the triangles becomes a hole.
+  assert.ok(kinds(await diff(now, ground("IFCGEOTECHNICALSTRATUM", 0, "IFC4X3_ADD2", ",.SOLID.", "0,-1"))).includes("geometry_modified Ground"));
+  const line = (length) => edited(draft, "ENDSEC;\nEND", `#9001=IFCLINESEGMENT2D(#1,0.,${length}.);\nENDSEC;\nEND`);
+  assert.match(said(await diff(line(10), line(20))), /1 unreadable piece\. .*differ/);
+});
+
+test("an object that a draft places along a line, and that is moved there, is left out with a word", async () => {
+  const along = (distance) => edited(edited(file(house, { schema: "IFC4X3_RC2" }), /IFCLOCALPLACEMENT\(\$,/, "IFCLINEARPLACEMENT($,$,$,#9001,"),
+    "ENDSEC;\nEND", `#9001=IFCPOINTBYDISTANCEEXPRESSION(IFCLENGTHMEASURE(${distance}.),$,$,$,$);\nENDSEC;\nEND`);
+  assert.match(said(await diff(along(5), along(55))), /unreadable piece.*differ/);
 });
 
 test("another export of the same building is no change", async () => {
@@ -121,7 +141,7 @@ test("files that cannot be compared are refused", async () => {
   const good = file(house), text = new TextDecoder().decode(good);
   await assert.rejects(read(edited(good, "ISO-10303-21;", "PK")), /Unzip the IFC file first/);
   await assert.rejects(read(new TextEncoder().encode('<?xml version="1.0"?><ifcXML/>')), /XML form cannot be read/);
-  await assert.rejects(read(file(house, { schema: "IFC4X1" })), /Export the IFC file as IFC2x3, IFC4 or IFC4\.3/);
+  await assert.rejects(read(file(house, { schema: "IFC2X2_FINAL" })), /Export the IFC file as IFC2x3, IFC4 or IFC4\.3/);
   await assert.rejects(read(edited(good, "'IFC4'", "'AP214'")), /not an IFC file/);
   await assert.rejects(read(new TextEncoder().encode(text.slice(0, text.length * 0.7))), /damaged|cut off|incomplete/i);
   await assert.rejects(read(edited(good, /#\d+=IFCEXTRUDEDAREASOLID.*\n/, "")), /damaged/);
