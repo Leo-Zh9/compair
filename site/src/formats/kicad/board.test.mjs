@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { boards } from "../boards.ts";
 import { compare } from "../compare.ts";
+import { board as read } from "./board.ts";
 import { changeRows } from "../../lib/rows.ts";
 import { delta, modelShift, partName } from "../../lib/review.ts";
 
@@ -71,6 +73,20 @@ test("each edit is one change, whatever it has in it", async () => {
 test("a footprint on the other side is not a change of each pad", async () => {
   assert.deepEqual(await rows([resistor("R1", 5, 5, { own: r1 })], [resistor("R1", 5, 5, { own: r1, back: true })]),
     ["R1 · side | Property changed | front, at 0° → back, at 0°"]);
+});
+
+test("items with the same settings share one table, and comparing changes none of them", () => {
+  const extra = `(fp_line (start 0 0) (end 1 1) (width 0.12) (layers "F.Cu" "F.Mask"))`;
+  const [old, now] = [false, true].map((back) => read(new TextDecoder().decode(board([resistor("R1", 5, 5, { own: r1, back, extra }), resistor("R2", 9, 5, { own: r2, extra }),
+    track(1, 1, 5, 1), track(5, 1, 9, 1), track(1, 3, 5, 3, "GND", { width: 0.5 }), via(5, 1), via(9, 1)]).bytes)));
+  const [one, two, wide, hole, other] = old.tracks.map(({ fields }) => fields), all = ({ tracks, footprints }) => [...tracks, ...footprints.flatMap(({ shapes }) => shapes)].map(({ fields }) => fields);
+  assert.equal(one, two);
+  assert.equal(hole, other);
+  assert.notEqual(one, wide);
+  assert.equal(old.footprints[0].shapes[0].fields, old.footprints[1].shapes[0].fields);
+  const before = structuredClone([all(old), all(now)]);
+  boards(old, now);
+  assert.deepEqual([all(old), all(now)], before);
 });
 
 test("the same edit of many footprints is one row", async () => {
