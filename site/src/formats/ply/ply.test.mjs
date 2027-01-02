@@ -48,5 +48,6 @@ test("a PLY that cannot be read in full is refused", async () => {
     await assert.rejects(run(good, bad), /cut off or damaged/);
   const points = new TextEncoder().encode("ply\nformat ascii 1.0\nelement vertex 1\nproperty float x\nproperty float y\nproperty float z\nend_header\n1 2 3\n");
   await assert.rejects(run(good, points), /only points/);
-  await assert.rejects(run(good, new TextEncoder().encode("<html>")), /not a PLY/);
+  await assert.rejects(run(good, new TextEncoder().encode("<html>")), /web page, not the PLY file/);
+  await assert.rejects(run(good, new TextEncoder().encode("a shopping list")), /not a PLY/);
 });
