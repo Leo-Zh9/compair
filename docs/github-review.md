@@ -2,7 +2,7 @@
 
 [See a review](https://github.com/Leo-Zh9/compair/pull/440#issuecomment-8148359895) · [Copy the workflow](../README.md#on-pull-requests) · [Supported formats](formats.md)
 
-This guide describes `main`. The workflow in the README uses the older commit `b3982fe`, which does not read FreeCAD, PLY, 3DM, IFC, SDF, MuJoCo, LightBurn, KiCad, Eagle, DWG, SVG, Gerber, drill or GDSII files.
+This guide describes `main`. The workflow in the README uses the older commit `b3982fe`, which does not read FreeCAD, PLY, 3DM, IFC, SDF, MuJoCo, LightBurn, KiCad, Eagle, DWG, binary DXF, SVG, Gerber, drill or GDSII files.
 
 To update a workflow, replace the commit after `Leo-Zh9/compair@` with the one in the [README](../README.md#on-pull-requests) and compare the rest of your workflow with it.
 

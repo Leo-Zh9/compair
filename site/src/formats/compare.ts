@@ -10,7 +10,8 @@ import { belowThreshold, byName, compareCounts, comparePieces, count, notCompare
 import { drawingReaders, pairReaders, robotReaders } from "./entries.ts";
 import { matchJoints, matchShapes, robot } from "./robot.ts";
 import { drawing } from "./drawing.ts";
-import { dwgVersion, inDwg, sourceText } from "./dwg/dwg.ts";
+import { dwgVersion, inDwg, sourceText, withoutLine } from "./dwg/dwg.ts";
+import { isBinary } from "./dxf/binary.ts";
 import { filledBlocks, lentUnit } from "./dwg/older.ts";
 import { matchDrawings } from "./placements.ts";
 import { tolerance, type Drawing } from "./entities.ts";
@@ -162,6 +163,7 @@ async function readable<T>(file: Input, read: () => T) {
       place = /^(\d+):(\d+): /.exec(message); // from the XML reader
     if ((error instanceof Unsupported || error instanceof Damaged || constructor === Error) && !place && !message.startsWith("THREE.")) {
       if (ext(file.name) === "dwg") (error as Error).message = inDwg(message);
+      else if (isBinary(file.bytes)) (error as Error).message = withoutLine(message);
       throw error;
     }
     const where = place ? ` The fault is at line ${place[1]}, character ${place[2]}.` : "";
@@ -589,6 +591,11 @@ async function compareOnce(
     const which = heaps.length === 2 ? "Both files hold" : `The ${heaps[0] === a ? "old" : "new"} file holds`;
     const text = `${which} loose surfaces that do not meet, so ${heap ? "all parts read as one" : "some surfaces read as parts of their own"}.`;
     remark(result.report, { kind: "loose_surfaces", text, differs: false });
+  }
+  const moved = Math.max(...[a, b].map((file) => file.places?.filter(Boolean).length ?? 0));
+  if (moved) {
+    const text = `${count(moved, "solid")} in an IGES file ${moved === 1 ? "has" : "have"} a place of ${moved === 1 ? "its" : "their"} own that was not read, so ${moved === 1 ? "it" : "they"} can be drawn in the wrong place and moves can be missed.`;
+    remark(result.report, { kind: "not_compared", text, differs: a.places?.join() !== b.places?.join() });
   }
   const undrawn = notDrawn(result.scene);
   if (undrawn.length) {

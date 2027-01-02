@@ -49,6 +49,7 @@ const nameable = new Set([...compared, ...known, ...annotations.keys(), ...unsee
 const reference = (code: number) =>
   [5, 102, 105, 480, 481, 999, 1005].includes(code) || (code >= 320 && code < 370) || (code >= 390 && code < 400);
 const numeric = (code: number) => (code >= 10 && code < 100) || (code >= 110 && code < 180) || (code >= 210 && code < 240);
+const extra = (code: number) => (code >= 460 && code < 470) || (code >= 1010 && code < 1060); // numbers of color gradients, and those that programs add
 // Whether an annotation or a dimension style holds a length under this code, which is then compared in mm. Every
 // other number is an angle, a factor, a count or a direction, and is compared as written.
 const lengthsUpTo: Record<string, number> = { MTEXT: 1, HATCH: 2, TOLERANCE: 1, XLINE: 1, RAY: 1, IMAGE: 3, WIPEOUT: 3 }; // of the points 10 to 19
@@ -62,13 +63,6 @@ function length(type: string, code: number, data: Map<number, string[]>) {
   if (type === "LEADER") return code === 41;
   if (type === "MULTILEADER") return [41, 43, 44, 140, 145].includes(code);
   return type === "DIMENSION" && code === 42 && ![2, 5].includes(Number(data.get(70)?.[0]) & 7); // not an angle
-}
-
-export function refuseBinary(bytes: Uint8Array) {
-  const text = (part: Uint8Array) => String.fromCharCode(...part);
-  if (!text(bytes.subarray(0, 18)).startsWith("AutoCAD Binary DXF")) return;
-  if (text(bytes.subarray(18, 22)) !== "\r\n\x1a\0" || text(bytes.subarray(-5)) !== "\0EOF\0") throw new Error("Incomplete binary DXF. Export the drawing again as an ASCII DXF.");
-  throw new Unsupported("Save the drawing as an ASCII DXF.");
 }
 
 // The units of $INSUNITS in mm. Smaller ones than a micrometer would hide their edits behind the tolerance.
@@ -439,7 +433,7 @@ export function drawing(text: string, unit: Unit | number, sheet?: Sheet, placel
   for (let i = 0; i < lines.length; i += 2) {
     const code = Number(lines[i]);
     let value = lines[i + 1]?.trim();
-    if (!Number.isInteger(code) || value === undefined) throw new Error("This is not an ASCII DXF file, or it is damaged. Export the drawing again as ASCII DXF.");
+    if (!Number.isInteger(code) || value === undefined) throw new Error("This is not a DXF file, or it is damaged. Export the drawing again.");
     if (code === 0) {
       let raw: Raw = { type, data, written, line: start };
       if (chain && type === "SEQEND") {
@@ -507,7 +501,7 @@ export function drawing(text: string, unit: Unit | number, sheet?: Sheet, placel
       // Another export can differ in the last digits.
       const long = !Number.isNaN(number) && length(type, code, data), far = /^(IMAGE|WIPEOUT|XLINE|RAY)$/.test(type) && code % 10 > 0; // a direction, or the size of one pixel
       written.push(code + " " + (long ? +round(number * scale, far ? 1e-7 : 1e-4) : !Number.isNaN(number) ? +round(number, far ? 1e-7 : code < 40 ? 1e-4 : 1e-6)
-        : code === 8 ? value.toUpperCase() : code < 10 ? lines[i + 1] : value));
+        : code === 8 ? value.toUpperCase() : code < 10 ? lines[i + 1] : extra(code) && Number.isFinite(+value) ? +(+value).toPrecision(12) : value));
     }
   }
   // Read to the end first, so that a damaged file is reported as damaged.
