@@ -39,7 +39,17 @@ export const drawn: typeof solids = {
 };
 
 const unplaced = () => new Unsupported("The file has a pose that cannot be worked out. Correct the file or export it again.");
-const closed = () => new Unsupported("A part depends on an included file. Expand this file with gz sdf -p before comparing.");
+const standsInside = "A part depends on an included file. Expand this file with gz sdf -p before comparing.";
+const closed = () => new Unsupported(standsInside);
+// A place, or nothing when only an included file could tell it.
+function told<T>(place: () => T) {
+  try {
+    return place();
+  } catch (error) {
+    if (error instanceof Unsupported && error.message === standsInside) return undefined;
+    throw error;
+  }
+}
 const template = () => new Unsupported("Expand the template to plain SDF before comparing.");
 // What a plugin holds is its own matter, and only compared as text.
 export const templated = ({ name, a, text = "", children }: Tag): boolean => name !== "plugin" &&
@@ -70,8 +80,11 @@ function lazy<T>(make: () => T) {
     if (busy) throw unplaced();
     if (value === undefined) {
       busy = true;
-      value = make();
-      busy = false;
+      try {
+        value = make();
+      } finally {
+        busy = false;
+      }
     }
     return value;
   };
@@ -90,7 +103,8 @@ function find(scope: Scope, name: string): Matrix4 {
     const model = scope.names.get(name.slice(0, i));
     if (model?.scope) return model.at().clone().multiply(find(model.scope, name.slice(i + 2)));
   }
-  throw [...scope.names.values()].some((node) => node.included) ? closed() : unplaced();
+  // Who stands in an include without a name, or in a merged one, cannot be told.
+  throw [...scope.names].some(([own, node]) => node.included && (own.startsWith("include ") || name === own || name.startsWith(own + "::"))) ? closed() : unplaced();
 }
 
 export function sdf(text: string): Document {
@@ -107,7 +121,7 @@ export function sdf(text: string): Document {
   const items: Document["items"] = new Map(),
     unmeasured: Unmeasured = new Map();
   let references = false,
-    included = false, unplacedInclude = false,
+    included = false, unplacedInclude = false, loose = false,
     count = 0;
   // What is read is taken out of its element. So what is still there at the end was not compared.
   const read = new Map<Tag, string>([[file, "sdf"]]);
@@ -157,11 +171,11 @@ export function sdf(text: string): Document {
     const matrix = new Matrix4().makeRotationFromQuaternion(new Quaternion(...turn).normalize()).setPosition(...(xyz as [number, number, number]));
     return { xyz, turn: angles(matrix), frame, matrix };
   }
-  function write(item: Pick<Shape, "fields" | "places">, name: string, { xyz, turn, frame, matrix }: ReturnType<typeof pose>, place: Pick<Placed, "frame" | "implied">, model: Matrix4) {
+  function write(item: Pick<Shape, "fields" | "places">, name: string, { xyz, turn, frame, matrix }: ReturnType<typeof pose>, place: Pick<Placed, "frame" | "implied">, model?: Matrix4) {
     item.fields.set(name + " xyz (m)", xyz.map(tidy).join(" "));
     item.fields.set(name + " rpy (rad)", turn.map(tidy).join(" "));
     if (frame) item.fields.set(name + " relative_to", frame);
-    (item.places ??= new Map()).set(name, { ...place, own: flat(matrix), model: flat(model) });
+    (item.places ??= new Map()).set(name, { ...place, own: flat(matrix), model: model && flat(model) });
   }
   // The values of an element, each in an element of its own.
   function list(fields: Item["fields"], tag: Tag | undefined, label: string, names: Record<string, string>, unit = (name: string) => "", text = (name: string, value: string) => numeric(value, 1)) {
@@ -308,8 +322,10 @@ export function sdf(text: string): Document {
     const full = (link: string) => (link === "world" && !scope.names.has(link) ? link : scope.path + link);
     fields.set("parent link", full(parent)).set("child link", full(target));
     later.push(() => {
-      write(item, "pose", p, { frame: p.frame ?? target, implied: !p.frame }, at());
-      drawJoint(item, scope.world().clone().multiply(find(scope, parent)), scope.world().clone().multiply(at()));
+      const [start, end] = [() => find(scope, parent), at].map(told);
+      write(item, "pose", p, { frame: p.frame ?? target, implied: !p.frame }, end);
+      if (start && end) drawJoint(item, scope.world().clone().multiply(start), scope.world().clone().multiply(end));
+      else loose = true;
     });
     const unit = type === "prismatic" ? "m" : type === "screw" ? "" : "rad";
     const units = (name: string) => !unit ? "" : ["lower", "upper"].includes(name) ? ` (${unit})`
@@ -324,9 +340,9 @@ export function sdf(text: string): Document {
       fields.set(key + " xyz", numeric(xyz, 3));
       if (frame) fields.set(key + " expressed_in", frame);
       later.push(() => {
-        const direction = new Vector3(...numbers(xyz, 3));
-        item.places!.set(key, { frame: frame ?? own, implied: !frame, own: direction.toArray(),
-          model: direction.clone().applyMatrix4((frame ? find(scope, frame) : at()).clone().setPosition(0, 0, 0)).toArray() });
+        const direction = new Vector3(...numbers(xyz, 3)), turned = told(() => (frame ? find(scope, frame) : at()));
+        (item.places ??= new Map()).set(key, { frame: frame ?? own, implied: !frame, own: direction.toArray(),
+          model: turned && direction.clone().applyMatrix4(turned.clone().setPosition(0, 0, 0)).toArray() });
       });
       list(fields, take(axis, "limit"), prefix + "limit", limits, units, limit);
       list(fields, take(axis, "dynamics"), prefix + "dynamics", dynamics);
@@ -374,6 +390,7 @@ export function sdf(text: string): Document {
     "SDF at zero joint angles. Review covers poses, links, joints, axes, limits, mass, inertia and shapes. Materials, sensors, plugins, lights, physics and world settings are not compared.",
   ];
   if (references) notes.unshift("Schematic view. External mesh paths and scales are compared. Their files stay unopened.");
+  if (loose) notes.unshift("Joints to parts that are not in this file are compared, but not drawn.");
   if (unplacedInclude) notes.unshift("An include without a pose in this file is drawn at the origin.");
   return { items, notes, unmeasured, unopened: included ? "Included files were not opened, so changes inside them are not shown." : undefined };
 }

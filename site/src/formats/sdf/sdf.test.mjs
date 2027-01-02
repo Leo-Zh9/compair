@@ -141,6 +141,32 @@ test("an include in an SDF is one item, and its file stays closed", async () => 
   assert.deepEqual(await run(on(1), on(3)), [["hand", "pose xyz (m)", "1 0 0", "3 0 0"]]);
 });
 
+test("a joint that leads to an included model is compared, but not drawn", async () => {
+  const hand = ["<link", "<include><name>hand</name><uri>model://hand</uri></include><link"], said = "Joints to parts that are not in this file are compared, but not drawn.";
+  const held = edit(arm, hand, ["<parent>base<", "<parent>hand::palm<"]);
+  const { report: same, scene } = await compare(file(held), file(held), noCad);
+  assert.deepEqual([same.changes, same.notes.includes(said), scene.head.map((o) => o.name).sort()], [[], true, ["arm", "base", "hand", "tip"]]);
+  assert.ok(!(await report(edit(arm, hand), edit(arm, hand))).notes.includes(said));
+  // The included part is the child, so the place of the joint is not known either. Then its numbers are compared as they are written.
+  const held2 = edit(arm, hand, ["</model>", '<joint name="grip" type="revolute"><pose>1 0 0 0 0 0</pose><parent>tip</parent><child>hand::palm</child><axis><xyz>0 0 1</xyz></axis></joint></model>']);
+  const grip = held2.slice(held2.indexOf('<joint name="grip"')), other = (from, to) => held2.replace(grip, edit(grip, [from, to]));
+  for (const [from, to, field, before, after] of [
+    ["<pose>1 0 0", "<pose>2 0 0", "pose xyz (m)", "1 0 0", "2 0 0"], ["<xyz>0 0 1", "<xyz>0 1 0", "axis xyz", "0 0 1", "0 1 0"],
+    ["hand::palm", "hand::wrist", "child link", "hand::palm", "hand::wrist"], ['type="revolute"', 'type="continuous"', "type", "revolute", "continuous"],
+  ]) assert.deepEqual(await run(held2, other(from, to)), [["grip", field, before, after]]);
+  assert.deepEqual(await run(edit(arm, hand), held2), [["grip", "added", undefined, undefined]]);
+  // The same place in other words is no change, also when nobody knows the place.
+  for (const [from, to] of [["<pose>1 0 0", '<pose relative_to="hand::palm">1 0 0'], ["<xyz>0 0 1", '<xyz expressed_in="grip">0 0 1']]) assert.deepEqual(await run(held2, other(from, to)), [], to);
+  assert.deepEqual(await run(other("<pose>1 0 0 0 0 0", "<pose>1 0 0 0 0 3.14159265359"), other("<pose>1 0 0 0 0 0", "<pose>1 0 0 0 0 -3.14159265359")), []);
+  assert.deepEqual(await run(held2, other("<pose>1 0 0", '<pose relative_to="hand::thumb">1 0 0')), [["grip", "pose relative_to", undefined, "hand::thumb"]]);
+  // A name that is nowhere is a fault, not a part of the include.
+  for (const wrong of [["hand::palm", "hnad::palm"], ["<parent>tip", "<parent>tpi"], ["<pose>", '<pose relative_to="wrist">'], ["<xyz>", '<xyz expressed_in="wrist">']])
+    await assert.rejects(run(held2, other(...wrong)), { message: "The file has a pose that cannot be worked out. Correct the file or export it again." }, wrong[1]);
+  // In a merged model the part has no name before it.
+  const merged = edit(arm, ["<link", '<include merge="true"><uri>model://hand</uri></include><link'], ["<parent>base<", "<parent>palm<"]);
+  assert.deepEqual(await run(merged, edit(merged, ["<upper>1<", "<upper>2<"])), [["elbow", "limit upper (rad)", "1", "2"]]);
+});
+
 test("what an SDF comparison leaves out is said", async () => {
   for (const [from, to, said] of [
     ["<gain>1<", "<gain>2<", "The plugins differ."],
@@ -173,10 +199,9 @@ test("an SDF that cannot be compared in full is refused", async () => {
   const unplaced = "The file has a pose that cannot be worked out. Correct the file or export it again.";
   // What stands on a part of an included model has no known place.
   const closed = "A part depends on an included file. Expand this file with gz sdf -p before comparing.", hand = ["<link", "<include><uri>model://hand</uri></include><link"];
-  for (const more of [["<parent>base<", "<parent>hand::palm<"], ['relative_to="elbow"', 'relative_to="hand::palm"'], ["</uri></include>", "</uri><placement_frame>palm</placement_frame></include>"],
+  for (const more of [['relative_to="elbow"', 'relative_to="hand::palm"'], ["</uri></include>", "</uri><placement_frame>palm</placement_frame></include>"],
     ['relative_to="elbow"', 'relative_to="hand"'], // its pose and its name are in the other file
     [["</uri></include>", "</uri><name>hand</name></include>"], ['relative_to="elbow"', 'relative_to="hand"']],
-    [["<include>", '<include merge="true">'], ["<parent>base<", "<parent>palm<"]],
     [["</uri></include>", "</uri><name>hand</name><pose>1 0 0 0 0 0</pose></include>"], ["<include>", '<include merge="true">'], ['relative_to="elbow"', 'relative_to="hand"']]]) await refuses(edit(arm, hand, ...(Array.isArray(more[0]) ? more : [more])), closed);
   for (const template of [["<mass>2", "<mass>${m}"], ["<mass>2", "<mass><%= m %>"], ["<link", "{% if a < b %}<link"], ["base.stl", "$(find arm)/base.stl"]])
     await refuses(edit(arm, template), "Expand the template to plain SDF before comparing.");

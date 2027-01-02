@@ -40,6 +40,8 @@ For STEP, IGES, BREP and FreeCAD you can set how finely the browser draws curved
 
 A file that is visibly cut off or damaged is refused, because its missing parts would look removed. When a STEP file only lacks other data, such as a color, the files are compared and the report says that one is damaged. Not every cut can be seen, for example one between two faces of an OBJ.
 
+A file of another type than its ending says, such as a STEP file named `.iges`, is read as what it holds when its first bytes show it, and the report says so. STL, OBJ, 3MF, DAE and some other types do not show it. A STEP, IGES, BREP or OBJ file that holds something else, such as noise, is refused as such, and the error page of a website is called a web page.
+
 ## Read the result
 
 Orange marks where sampled surfaces differ by more than the threshold, 0.15 mm by default. Select a row to see the largest distance. Volume, area and moments are compared as well, so a part can be listed as reshaped without an orange place.
@@ -104,10 +106,10 @@ Choose two robot descriptions, such as [arm-v1.urdf](../site/public/examples/arm
 - **No change:** default values, another order of visual and collision elements, and rounding, such as 0.0000005 m or rad.
 - **Counted only:** materials, sensors, plugins, transmissions, lights, contact, physics and world settings. The report says when they differ. Materials in URDF and Xacro are not compared or counted.
 - **URDF and Xacro.** A joint with a new name between the same two links is listed as renamed.
-- **SDF.** SDFormat 1.3 to 1.12, with one model or one world. Poses, frames, nested models and the second axis of a joint are compared too. The same pose in another frame, in degrees or as a quaternion is no change.
+- **SDF.** SDFormat 1.3 to 1.12, with one model or one world. Poses, frames, nested models and the second axis of a joint are compared too. The same pose in another frame, in degrees or as a quaternion is no change. A model that the file includes is one item with its address, name and pose. The included file is not opened, and the report says so. A joint that leads to a part inside an include is compared, but not drawn. When anything else stands on such a part, or on an include without a pose, the file is refused.
 - **MuJoCo.** Values from default classes are worked out first. Geoms, sites, and the paths and scales of meshes are compared too. Planes, meshes and height fields are compared, but not drawn. Actuators, tendons, cameras, flexible, composite and replicated bodies are only counted. Global coordinates and scaled frames are refused.
 
-Macros and includes are not expanded, and a file with them is refused. Expand them first, in a workspace that you trust. The `compile` tool comes with MuJoCo.
+Macros, and includes in Xacro and MuJoCo, are not expanded. A file with them is refused. Expand them first, in a workspace that you trust. Expand an SDF in the same way to compare what its includes hold. The `compile` tool comes with MuJoCo.
 
 ```sh
 xacro robot.urdf.xacro > robot.urdf
@@ -132,13 +134,13 @@ Display colors are compared. Materials, textures, user text, views and the histo
 
 ## IFC files
 
-Revit, ArchiCAD, Tekla and most other building programs export it. Export both versions with the same settings. IFC2x3, IFC4 and IFC4.3 are read, with openings cut out of walls and slabs.
+Revit, ArchiCAD, Tekla and most other building programs export it. Export both versions with the same settings. IFC2x3, IFC4 and IFC4.3 with its drafts are read, with openings cut out of walls and slabs.
 
 - **Objects.** They are matched by GlobalId. Without a shared id, name, place and shape decide. The building, the storey and the object that holds it make the path of an object.
 - **Curves.** Full circles are drawn with about 30 sides in both files, so an unchanged curve is no change. When one export writes a curve and the other one writes flat faces for it, the shape can be listed as changed.
 - **Properties.** Names, IFC types, property sets, quantities and material names are compared. Up to 100 changed values are listed. When there are more, the report gives their number. Numbers that agree to about six digits are equal. When the files use other units, the numbers are not compared, and the report says so.
 - **Counted only.** Spaces, grids, annotations, alignments, ports, virtual elements, map references and objects without a shape are counted, and the report says when they differ. So are objects, faces and placements that cannot be read, such as some free-form surfaces and places along an alignment. The coverage is then marked as partial.
-- **Refused.** Compressed files and the XML form, drafts of the IFC standard, files that are cut off or lack data of a shape, files where nothing can be drawn, and files with more than 5,000 drawn objects. Export one storey or one discipline then.
+- **Refused.** The XML form, files that are cut off or lack data of a shape, files where nothing can be drawn, and files with more than 5,000 drawn objects. Export one storey or one discipline then.
 
 Textures, layers, schedules, costs and classifications are not compared. On `main`, the GitHub Action reads IFC files in the same way. Add their extension to the `paths` of the workflow.
 

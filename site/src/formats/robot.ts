@@ -179,7 +179,7 @@ const known: Record<string, string[]> = {
 
 // A pose or an axis, in the frame that it is written in and in that of its model. The frame is implied when it is the
 // one of the child link of a joint, which has a row of its own.
-export type Placed = { frame: string; implied?: boolean; own: number[]; model: number[] };
+export type Placed = { frame: string; implied?: boolean; own: number[]; model?: number[] };
 type Places = { fields: Map<string, string>; places?: Map<string, Placed> };
 // The label is what a shape is listed as, if that is not its kind.
 export type Shape = Places & { kind: string; name?: string; label?: string };
@@ -202,7 +202,7 @@ function samePlaces(a: Places, b: Places) {
     };
     if (same) keep("relative_to", "expressed_in");
     if (same && near(was.own.slice(3), now.own.slice(3), 5e-7)) keep("rpy (rad)");
-    if (!same && near(was.model, now.model, 1e-6)) keep("xyz", "xyz (m)", "rpy (rad)", "relative_to", "expressed_in");
+    if (!same && was.model && now.model && near(was.model, now.model, 1e-6)) keep("xyz", "xyz (m)", "rpy (rad)", "relative_to", "expressed_in");
   }
 }
 
