@@ -10,7 +10,8 @@ import { belowThreshold, byName, compareCounts, comparePieces, count, notCompare
 import { drawingReaders, pairReaders, robotReaders } from "./entries.ts";
 import { matchJoints, matchShapes, robot } from "./robot.ts";
 import { drawing } from "./drawing.ts";
-import { dwgVersion, inDwg, sourceText } from "./dwg/dwg.ts";
+import { dwgVersion, inDwg, sourceText, withoutLine } from "./dwg/dwg.ts";
+import { isBinary } from "./dxf/binary.ts";
 import { filledBlocks, lentUnit } from "./dwg/older.ts";
 import { matchDrawings } from "./placements.ts";
 import { tolerance, type Drawing } from "./entities.ts";
@@ -162,6 +163,7 @@ async function readable<T>(file: Input, read: () => T) {
       place = /^(\d+):(\d+): /.exec(message); // from the XML reader
     if ((error instanceof Unsupported || error instanceof Damaged || constructor === Error) && !place && !message.startsWith("THREE.")) {
       if (ext(file.name) === "dwg") (error as Error).message = inDwg(message);
+      else if (isBinary(file.bytes)) (error as Error).message = withoutLine(message);
       throw error;
     }
     const where = place ? ` The fault is at line ${place[1]}, character ${place[2]}.` : "";

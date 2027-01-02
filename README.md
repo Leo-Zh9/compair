@@ -16,7 +16,7 @@ A file can have up to 100 MB, 5,000 parts and four million triangles. [More on l
 
 ## On pull requests
 
-The check reviews STEP, IGES, BREP, STL, OBJ, 3MF, GLB, glTF, DAE, URDF, expanded Xacro and ASCII DXF files.
+The check reviews STEP, IGES, BREP, STL, OBJ, 3MF, GLB, glTF, DAE, URDF, expanded Xacro and text (ASCII) DXF files.
 
 Add this workflow as `.github/workflows/cad-review.yml` in a pull request that is not a draft. The first comment says how many of your files can be reviewed. After that, each pull request that changes one of them gets a comment that lists what changed. Do not make it a required check.
 
@@ -106,7 +106,7 @@ Studio reads all of these. The last column marks the ones that the workflow abov
 | IFC (Beta) | Shape, placement, storey and properties of building objects | |
 | URDF, expanded Xacro | Link and joint properties, not the meshes they refer to | Yes |
 | Gazebo SDF, MuJoCo MJCF | Link and joint properties, not the meshes they refer to | |
-| ASCII DXF | Lines, circles, arcs, ellipses, splines, polylines and blocks | Yes |
+| DXF | Lines, circles, arcs, ellipses, splines, polylines and blocks | Only as text (ASCII) |
 | AutoCAD DWG (Beta) | The same as DXF, in the formats of AutoCAD R13 to 2018 | |
 | SVG, LightBurn (Beta) | Outlines for laser cutting by layer and color, not cut settings | |
 | Gerber, Excellon drill | Pads, tracks, areas, holes and slots of one layer of a circuit board | |

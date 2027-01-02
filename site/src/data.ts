@@ -2,7 +2,7 @@
 
 import type { Parsed } from "./approx/diff.ts";
 import { resolveOcctParams, type PrecisionTier, type TessellationParams } from "./approx/flatten.ts";
-import { adaptivePrecision, budget, counted, MB, reserveCadBudget } from "./formats/budget.ts";
+import { adaptivePrecision, budget, counted, deviceBudget, MB, reserveCadBudget } from "./formats/budget.ts";
 import { buffersOf, createWatchdog, together } from "./formats/limits.ts";
 import { sizeError } from "./formats/registry.ts";
 import { damagedStep } from "./formats/step/damagedStep.ts";
@@ -147,8 +147,8 @@ export async function compareFiles(
     let settled = false;
     const activeWorkers = new Set<Worker>();
     const internalAbort = new AbortController();
-    // The kernel never ends on some damaged BREP files.
-    let reading = [base, head].every(({ name }) => /\.brep$/i.test(name));
+    const brep = [base, head].every(({ name }) => /\.brep$/i.test(name));
+    let reading = brep; // the kernel never ends on some damaged BREP files
 
     const spawnWorker = () => {
       const w = new Worker(VENDOR + "parse-worker.js");
@@ -195,7 +195,7 @@ export async function compareFiles(
 
     const runUnsplit = (compiledKernel?: WebAssembly.Module) => {
       if (settled) return;
-      const both = bothCad && together(totalBytes, cores, !!plan?.both);
+      const both = bothCad && together(totalBytes, cores, !!plan?.both, brep || deviceBudget(device).small);
       const worker = spawnWorker();
       // The helper reads the new file while the worker reads the old one. It starts here and not in the worker,
       // because a worker that is busy cannot start another.
@@ -212,7 +212,10 @@ export async function compareFiles(
           return;
         }
         if (data.over) return done(data.over); // the kernel would go on without the memory, so it ends here
-        if (data.alone) return killWorker(helper);
+        if (data.alone) {
+          watchdog.touch(); // it begins to read the new file now
+          return killWorker(helper);
+        }
         if (!data.result) return done(data.error || "Could not read the model.");
         done();
         resolve(data.result);
@@ -223,6 +226,7 @@ export async function compareFiles(
       };
       const pass = (second: { parsed?: Parsed; error?: string }) => {
         if (settled) return;
+        watchdog.touch(); // if the helper could not read the file, the worker begins to read it now
         killWorker(helper); // gives its memory back
         worker.postMessage({ second }, second.parsed ? buffersOf(second.parsed) : []);
       };
