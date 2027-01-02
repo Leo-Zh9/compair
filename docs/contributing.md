@@ -1,10 +1,10 @@
 # Contributing to Compair
 
-The purpose of Compair is to show what changed between two revisions. Reports of changes that are missed, changes that are wrongly reported, files that cannot be opened and comparisons that fail to finish are useful contributions. You do not need to know how the geometry engine works to report one.
+Compair shows what changed between two versions of a file. Please report changes that it missed or got wrong, files that it cannot open and comparisons that do not finish. You do not need to know how the geometry engine works.
 
 ## Report a comparison problem
 
-Search the [open issues](https://github.com/Leo-Zh9/compair/issues) first. Check the [format guide](formats.md) for what is compared and what is left out. A known limitation can still be worth improving. If the same problem occurs with a different exporter or type of geometry, add that evidence to the existing issue.
+Search the [open issues](https://github.com/Leo-Zh9/compair/issues) first. Check the [format guide](formats.md) for what is compared and what is left out. If the same problem occurs with a different exporter or type of geometry, add that evidence to the existing issue.
 
 Copy the following into a new issue. Fill in what you know; an incomplete report is better than none.
 
@@ -23,7 +23,7 @@ Evidence: measurements from the source CAD tool, JSON report or screenshot
 Data license: license and source of the files, or permission to redistribute
 ```
 
-Keep both revisions in the order used for the comparison. For an apparent false positive, say what should be unchanged and whether the files were exported or tessellated differently. For an apparent false negative, name the feature and its measured change. For a timeout or crash, include approximate file sizes, elapsed time, and the last state you saw. Include relevant warnings even if the comparison says there are no changes.
+Keep both revisions in the order used for the comparison. For a change that is not there, say what should be unchanged and whether the files were exported or tessellated differently. For a change that was missed, name the feature and its measured change. For a timeout or crash, include approximate file sizes, elapsed time, and the last state you saw. Include relevant warnings even if the comparison says there are no changes.
 
 Some details that help with particular formats:
 
@@ -59,7 +59,7 @@ For larger changes, describe the problem in an issue before starting a pull requ
 
 ## Run the project
 
-Fork the repository, clone your fork and create a branch from the current `main`. The [development guide](development.md) has the setup and the checks for the [site](development.md#site) and for the [exact STEP tools](development.md#exact-step-tools). Try the affected workflow with both revisions.
+Fork the repository, clone your fork and create a branch from the current `main`. The [table in AGENTS.md](../AGENTS.md#changing-this-repository) says what each folder holds. The [development guide](development.md) has the setup and the checks for the [site](development.md#site) and for the [exact STEP tools](development.md#exact-step-tools). Try the affected workflow with both revisions.
 
 To reproduce a comparison through the same engine as the browser, from `site/`:
 
@@ -75,12 +75,16 @@ COMPAIR_BASE_UNIT=mm COMPAIR_HEAD_UNIT=mm COMPAIR_THRESHOLD=0.15 node scripts/re
 
 This command does not exercise browser rendering or UI state. For exact STEP changes, use `compair diff` and `make test`.
 
+### Add a file type
+
+Open an issue first and attach two small files that you may share. `site/src/formats/registry.ts` lists every type, and `site/src/formats/compare.ts` sends a pair to its reader. Add tests with a pair that changed, the same file saved again, and a damaged file. Describe the limits in the [format guide](formats.md).
+
 ## Pull requests
 
 - Open a pull request against `main`. Link the related issue; say what was wrong, what changed and which formats or paths are affected.
 - Include a test that would fail without the fix where practical. Keep the expected result independent of the code being changed. A no-change pair or an unrelated changed pair can help catch regressions.
 - Match the conventions of nearby code. Keep unrelated formatting, dependencies and generated output out of the change. Do not change the evaluation answers, suppress failures or weaken the checks to get a passing result.
 - List the commands run, their results and checks that could not be run. For visual or interaction changes, show the workflow before and after using shareable sample data.
-- Wait for review and the repository's Checks and Pull request guard. If a change needs to touch a protected file, describe the need to the maintainer first. Do not work around those checks.
+- Wait for the Checks and the Pull request guard. The guard runs on every pull request from a fork. It refuses changes to [protected files](../AGENTS.md#protected-files), such as `fixtures/`, `results/` and lock files, more than 600 added lines of code outside tests, more than 300 files, and tests that are deleted, renamed or skipped. If your change needs one of these, open an issue first.
 
-Discuss observations and evidence rather than people. Be respectful when results differ between export tools, operating systems or CAD workflows.
+Be respectful. Results can differ between export tools, operating systems and CAD workflows.

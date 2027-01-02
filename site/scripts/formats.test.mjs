@@ -121,6 +121,10 @@ test("3MF expands nested build transforms and units", async () => {
   assert.deepEqual(parts[0].path, ["frame", "bracket"]);
   assert.ok(Math.abs(parts[0].positions[0] - 25.4) < 1e-5);
   await assert.rejects(model(make(xml.replace('objectid="1"', 'objectid="2"')), "mm", noCad), /nested/);
+  // An empty list of needed extensions needs none.
+  const listed = (list) => model(make(xml.replace("<model ", `<model requiredextensions="${list}" `)), "mm", noCad);
+  for (const list of ["", " "]) assert.deepEqual((await listed(list)).parts.map((p) => p.positions), parts.map((p) => p.positions));
+  await assert.rejects(listed("b"), /needs an extension/);
   const damaged = { message: "This 3MF file is damaged, and parts may be missing from it. Download or export it again." };
   await assert.rejects(model(file("assembly.3mf", "not a zip"), "mm", noCad), damaged);
   await assert.rejects(model(file("assembly.3mf", make(xml).bytes.slice(0, 200)), "mm", noCad), damaged);
@@ -579,7 +583,7 @@ test("a DXF spline can have fit points only", async () => {
   assert.deepEqual((await drawn([fit(wave)], [fit(wave).with(10, 0).with(12, 1)])).map((r) => r[3]), ["same fit points, other end directions"]);
   assert.match((await drawn([fit(wave)], [fit(wave.with(2, [30, 28]))]))[0][3], /, up to about 2.8 mm from the old curve$/);
   assert.match((await drawn([fit(wave)], [fit(wave, 1)]))[0][3], /from the old curve$/);
-  for (const flag of ["1x", ""]) await assert.rejects(drawn([fit(wave)], [fit(wave, flag)]), /invalid numeric value/);
+  for (const flag of ["1x", ""]) await assert.rejects(drawn([fit(wave)], [fit(wave, flag)]), /cannot be read \(SPLINE, line 6\)|lacks a value \(SPLINE, line 6\)/);
   // The report says that these are not exact, also when only one file has them.
   const notes = async (...pair) => (await compare(...pair.map((e) => dxf([e])), noCad)).report.notes.filter((n) => /approximately/.test(n)).length;
   assert.deepEqual([await notes(fit(wave), spline(wave)), await notes(spline(wave), fit(wave)), await notes(spline(wave), spline(wave))], [1, 1, 0]);
@@ -593,7 +597,7 @@ test("DXF limits and refusals name their reason", async () => {
   await assert.rejects(drawn([["REGION"]], plate), /Unsupported DXF entity REGION/);
   await assert.rejects(drawn([...plate, [...circle(1, 1), 30, 5]], plate), /The file has a CIRCLE outside it/);
   await assert.rejects(drawn([[...spline(wave), 30, 5]], plate), /The file has a SPLINE outside it/);
-  await assert.rejects(drawn([spline(wave, { knots: [0, 0, 0, 0, 1, 1, 1] })], plate), /Invalid DXF spline/);
+  await assert.rejects(drawn([spline(wave, { knots: [0, 0, 0, 0, 1, 1, 1] })], plate), /^Error: A spline in the DXF lacks knots \(SPLINE, line \d+\)\. Export it again\.$/);
 });
 
 test("the DXF preview passes through every corner and along every arc", async () => {
@@ -633,7 +637,7 @@ test("DXF entities are never paired on a guess, and equal ones are counted", asy
 
 test("a damaged closed flag of a DXF outline is refused", async () => {
   const [open, ...rest] = [outline(0, ...corners), ...plate.slice(1)];
-  for (const flag of ["1x", ""]) await assert.rejects(drawn([open, ...rest], [outline(flag, ...corners), ...rest]), /invalid numeric value/);
+  for (const flag of ["1x", ""]) await assert.rejects(drawn([open, ...rest], [outline(flag, ...corners), ...rest]), /cannot be read \(LWPOLYLINE, line 6\)|lacks a value \(LWPOLYLINE, line 6\)/);
   // Without the flag an outline is open. Its other bits do not close it.
   const without = open.toSpliced(open.indexOf(70), 2);
   assert.deepEqual(await drawn([without, ...rest], [outline(128, ...corners), ...rest]), []);
@@ -940,7 +944,7 @@ test("DXF texts, dimensions, leaders and filled areas are left out, counted and 
   assert.deepEqual(await run(plate, two), [0, "Left out: 2 texts. 2 texts differ.", true]);
   // A drawing without any shape, a damaged number and any other type are still refused.
   await assert.rejects(run([text("A")], plate), /^Error: The drawing has only texts\.$/);
-  await assert.rejects(run([...plate, text("A", 50, "1x")], plate), /invalid numeric value/);
+  await assert.rejects(run([...plate, text("A", 50, "1x")], plate), /number in the DXF cannot be read \(TEXT, line/);
   for (const type of ["REGION", "PLANESURFACE"]) await assert.rejects(run([...plate, [type]], plate), new RegExp("Unsupported DXF entity " + type));
   await assert.rejects(run([...plate, ["NEWTEXT"]], plate), /Unknown DXF entity/);
 });
@@ -997,7 +1001,7 @@ test("a drawing with a layout, points or block attributes is read, and the repor
   const { registration, remarks } = (await compare(dxf(lots(0)), dxf(lots(500)), noCad)).report;
   assert.deepEqual([registration.translation_mm, remarks.map((r) => r.text)], [[500, 0, 0], ["Left out: 1 text. The same in both files."]]);
   // Shapes in space are still refused, and so are a drawing with nothing else and a damaged number.
-  for (const [more, why] of [[["3DFACE"], /Unsupported DXF entity 3DFACE/], [["REGION"], /Unsupported DXF entity REGION/], [["VIEWPORT", 10, "1x"], /invalid numeric value/], [["NEWSHAPE"], /Unknown DXF entity/]])
+  for (const [more, why] of [[["3DFACE"], /Unsupported DXF entity 3DFACE/], [["REGION"], /Unsupported DXF entity REGION/], [["VIEWPORT", 10, "1x"], /number in the DXF cannot be read \(VIEWPORT, line/], [["NEWSHAPE"], /Unknown DXF entity/]])
     await assert.rejects(run([...plate, more], plate), why);
   assert.deepEqual(await run(withBlocks([], [...plate, put("GONE", 0, 0, 67, 1)]), plate), [0, ["Not compared in the old file: 1 layout shape. In the new one: nothing.", true]]);
   await assert.rejects(run([point(1), view(2)], plate), /^Error: The drawing has only points, viewports\.$/);
@@ -1085,6 +1089,7 @@ test("a drawing moved as a whole only when enough of it says so, and in the simp
   // A pattern looks the same when it is turned or mirrored. That is only said when it explains all, or clearly more.
   const pattern = [10, 30, 50, 70, 90].flatMap((x) => [10, 20, 30, 40, 50].map((y) => [x, y, 2]));
   assert.deepEqual(await run(lay(same, pattern), lay(far, pattern)), ["moved", 0]);
+  assert.deepEqual(await run(lay(same, pattern), lay(([x, y]) => [x + 4e5, y - 7e5], pattern)), ["moved", 0]);
   const [left, right, extra] = [[15, 25, 1], [85, 25, 1], [44, 26, 3]];
   assert.equal((await run(lay(same, [...pattern, left]), lay(far, [...pattern, right, extra])))[0], "moved");
   assert.equal((await run(lay(same, [...pattern, left]), lay(far, [...pattern, right])))[0].split(" and ")[0], "left to right");
@@ -1486,7 +1491,7 @@ test("a DXF block that cannot be placed is refused before it is expanded", async
   await refuses([["A", [0, 0], [["REGION"]]]], [frame, put("A", 0, 0)], /Unsupported DXF entity REGION/);
   await refuses([["A", [0, 0], []]], [put("A", 0, 0)], /has no shapes/);
   await refuses([[...hole, 30, 5]], [frame, put("HOLE", 0, 0)], /has a block outside it/);
-  for (const n of [1.5, -2, "x"]) await refuses([hole], [frame, put("HOLE", 0, 0, 70, n)], /Invalid DXF block|invalid numeric/);
+  for (const n of [1.5, -2, "x"]) await refuses([hole], [frame, put("HOLE", 0, 0, 70, n)], /Invalid DXF block|number in the DXF cannot be read \(INSERT, line/);
   // 123 by 123 holes are too many, and 70 by 71 are not. The first is not even read.
   await refuses([["HOLE", [0, 0], [circle(0, 0, "x")]]], [put("HOLE", 0, 0, 70, 123, 71, 123, 44, 9, 45, 9)], /at most 15,000 entities/);
   assert.deepEqual(await drawn(...[0, 0].map(() => withBlocks([hole], [put("HOLE", 0, 0, 70, 70, 71, 71, 44, 9, 45, 9)]))), []);
@@ -1601,7 +1606,7 @@ test("an old-style DXF polyline is the outline that it draws", async () => {
   // Damaged: without an end, without a coordinate, or with one corner
   for (const end of [[], [circle(1, 1)]]) await refused(oldStyle(1, corners, { end }), /Incomplete DXF polyline/);
   await refused([...oldStyle(1, corners), ["VERTEX", 10, 0, 20, 0]], /Unsupported DXF entity VERTEX/);
-  await refused(oldStyle(1, corners).with(2, ["VERTEX", 8, "0", 10, 5]), /invalid numeric value/);
+  await refused(oldStyle(1, corners).with(2, ["VERTEX", 8, "0", 10, 5]), /lacks a coordinate \(POLYLINE, line 6\)/);
   await refused(oldStyle(1, []), /wrong number of corners/);
   await refused(oldStyle(0, Array(20_000).fill([1, 1])), /too many corners/);
   // The corners of a block that is too large to keep are not kept either.
@@ -2597,6 +2602,9 @@ test("a DAE part keeps its name next to loose lines", async () => {
   const copy = (name) => file("box.dae", new TextDecoder().decode(dae("wheel", loose).bytes)
     .replace(/<library_visual_scenes>.*?(<node id="n".*?<\/node>).*?<\/visual_scene>/s, `<library_nodes>$1</library_nodes><library_visual_scenes><visual_scene id="s"><node name="${name}"><instance_node url="#n"/></node></visual_scene>`));
   assert.deepEqual((await compare(copy("left"), copy("front"), noCad)).report.changes.map((c) => [c.field, c.before, c.after]), [["name", "left", "front"]]);
+  // The signs that XML writes as codes, and a name that has such a code itself
+  for (const lines of [loose, ""])
+    assert.deepEqual((await model(dae("A &amp; B &lt;&#39;ö&#39;&gt; &amp;lt; 5&#160;mm", lines, "R&amp;D"), "mm", noCad)).parts.map(({ name, path }) => [name, path]), [["A & B <'ö'> &lt; 5\u00a0mm", ["R&D", "A & B <'ö'> &lt; 5\u00a0mm"]]]);
 });
 
 test("a sheet with one corner lifted is an edit, also when a slight turn nearly explains it", async () => {

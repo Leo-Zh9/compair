@@ -1,10 +1,9 @@
 export const docs = {
   readme: [
-    "| Gerber, Excellon drill | Pads, tracks, areas, holes and slots of one layer of a circuit board |",
+    "| Gerber, Excellon drill | Pads, tracks, areas, holes and slots of one layer of a circuit board | |",
   ],
   guide: [
-    "| Gerber RS-274X, X2 and X3 | Place, shape and size of pads, tracks and areas in one layer of a circuit board | Apertures, macros, arcs, areas, step and repeat, block apertures and polarity are read. Names of nets and parts are not compared. |",
-    "| Excellon DRL or XLN | Place and diameter of holes, and the ends and width of slots | The file has to say its unit, and where the decimal point is. Tool numbers, speeds and plating are not compared. |",
+    "| Gerber (`.gbr`, `.ger`, `.gtl`, `.gbl`, `.gts`, `.gbs`, `.gto`, `.gbo`, `.gtp`, `.gbp`, `.gko`, `.gm1`, `.g1` to `.g4`), drill (`.drl`, `.xln`) | Pads, tracks, areas, holes and slots of one layer | See [Gerber and drill files](boards.md#gerber-and-drill-files) |",
   ],
   llms: ["Gerber", "Excellon drill files"],
   llmsPlace: 265,

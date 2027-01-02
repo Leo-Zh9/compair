@@ -6,12 +6,13 @@ import type { Input, Reader } from "../model.ts";
 import { ext } from "../settings.ts";
 import { drawingText } from "../text.ts";
 import { Damaged, unreadable, Unsupported } from "../unsupported.ts";
+import { corrected } from "./splines.ts";
 
 type Converted = { dxf: Uint8Array; skippedRecords: number; diagnostics: { code: string }[] };
 export type Convert = (bytes: Uint8Array) => Converted | Promise<Converted>;
 
-// The file begins with its version: AutoCAD 2000, 2004, 2007, 2010, 2013 and 2018. Later releases write the last one.
-const versions = ["AC1015", "AC1018", "AC1021", "AC1024", "AC1027", "AC1032"];
+// The file begins with its version: AutoCAD R13, R14, 2000, 2004, 2007, 2010, 2013 and 2018. Later releases write the last one.
+const versions = ["AC1012", "AC1014", "AC1015", "AC1018", "AC1021", "AC1024", "AC1027", "AC1032"];
 export const dwgVersion = (bytes: Uint8Array) => String.fromCharCode(...bytes.subarray(0, 6));
 
 const locked = "This DWG has a password. Save it without one.";
@@ -30,23 +31,37 @@ function* records(text: string, type: string) {
   }
 }
 
-// A DWG can hold a spline as the points on it, or as a ring. The library then works out the control points of a DXF.
-// They are those of AutoCAD, except in these cases.
-function inexact(tags: (code: number) => string[]) {
-  const flags = Number(tags(70)[0]);
-  if (tags(11).length) {
-    const ends = [12, 13].map((code) => Math.hypot(...[code, code + 10, code + 20].map((k) => Number(tags(k)[0] ?? 0))));
-    return !tags(10).length || Number(tags(44)[0]) > 1e-6 || ends.some((long) => long && Math.abs(long - 1) > 1e-6) || (!!(flags & 1) && !(ends[0] && ends[1]));
+// The text with the control points that AutoCAD would write.
+function withSplines(text: string) {
+  const mark = "\r\n  0\r\nSPLINE\r\n", parts = text.split(mark);
+  let i = 0, block = "", placed: Set<string> | undefined;
+  // Shapes on a paper layout are not compared, unless its block is placed in the drawing.
+  const onSheet = (tags: (code: number) => string[]) => {
+    if (!block.startsWith("*PAPER_SPACE")) return !block && Number(tags(67)[0]) === 1;
+    placed ??= new Set([...records(text, "INSERT")].map((insert) => insert(2)[0]?.toUpperCase()));
+    return !placed.has(block);
+  };
+  for (const tags of records(text, "SPLINE")) {
+    const points = corrected(tags), opened = parts[i].split("\r\n  0\r\nBLOCK\r\n");
+    if (opened.length > 1) block = /(?:^|\n)  2\r\n(.*)\r\n/.exec(opened.at(-1)!)?.[1].toUpperCase() ?? "";
+    if (opened.at(-1)!.includes("\r\n  0\r\nENDBLK\r\n")) block = "";
+    i++;
+    if (points === "unknown" && !onSheet(tags)) throw new Unsupported("A spline of this DWG cannot be read exactly. Save the drawing as DXF in AutoCAD and compare that.");
+    if (!points || points === "unknown") continue;
+    const lines = parts[i].split("\r\n"), at = [0, 0, 0];
+    for (let k = 0; k + 1 < lines.length && +lines[k]; k += 2) {
+      const axis = [10, 20, 30].indexOf(+lines[k]);
+      if (axis >= 0) lines[k + 1] = String(points[at[axis]++][axis]);
+    }
+    parts[i] = lines.join("\r\n");
   }
-  if (!(flags & 2)) return false;
-  const knots = tags(40).map(Number), steps = knots.slice(1).map((knot, i) => knot - knots[i]).filter((step) => step > 0);
-  return Math.max(...steps) - Math.min(...steps) > 1e-6 * Math.max(...steps);
+  return parts.join(mark);
 }
 
 async function dwgText(bytes: Uint8Array, load: Reader["dwg"]) {
   const version = dwgVersion(bytes);
   if (!version.startsWith("AC")) throw new Damaged("This is not a DWG file, or it is damaged. Download or export it again.");
-  if (!versions.includes(version)) throw new Unsupported("Only DWG files in the formats of AutoCAD 2000 to 2018 are read. Save this one in the 2018 format.");
+  if (!versions.includes(version)) throw new Unsupported("Only DWG files in the formats of AutoCAD R13 to 2018 are read. Save this one in the 2018 format.");
   if (version > "AC1015" && bytes[24] & 1) throw new Unsupported(locked);
   const convert = await load!().catch((cause) => {
     throw new Error("The DWG reader could not be loaded. Try again.", { cause });
@@ -61,12 +76,12 @@ async function dwgText(bytes: Uint8Array, load: Reader["dwg"]) {
   // The library leaves out walls and the like without a word when the file has no picture of them.
   for (const tags of records(text, "CLASS"))
     if (+tags(281)[0] && /^(A?AEC|ABST_)/.test(tags(1)[0])) throw new Unsupported("This DWG can hold objects of AutoCAD Architecture or Civil 3D, which are not read. Run EXPORTTOAUTOCAD there and compare the files that it writes.");
-  for (const tags of records(text, "SPLINE")) if (inexact(tags)) throw new Unsupported("A spline of this DWG cannot be read exactly. Save the drawing as DXF in AutoCAD and compare that.");
-  return text;
+  return withSplines(text);
 }
 
 // What the reader of drawings says, in the words of this format.
 export function inDwg(message: string) {
+  message = message.replace(/, line \d+(?=\))| \(line \d+\)/, ""); // of the DXF made here
   if (message.includes("3DSOLID")) return "This DWG holds 3D solids, which are not compared. Export them as STEP.";
   if (message.startsWith("Incomplete or empty DXF")) return "This DWG has no shapes in model space.";
   return message.includes("DWG") ? message : message.replaceAll("DXF", "DWG"); // one from here can advise a DXF

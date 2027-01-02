@@ -1,5 +1,5 @@
 import { Curve, Matrix4, TubeGeometry, Vector3 } from "three";
-import { fromGeometry, numbers } from "./parts.ts";
+import { fromGeometry } from "./parts.ts";
 import { describe, marks, type Drawing, type Entity, type Point, type Shape } from "./entities.ts";
 import { behind, blockName, counter, placed, places, polyline, tooMany, turned, type Block, through, type Insert, type Place, type Raw } from "./blocks.ts";
 import { maxParts, maxShapes } from "./limits.ts";
@@ -12,6 +12,8 @@ import { sheetPlace, type Sheet } from "./sheet.ts";
 import { decimals, shorter, valueOf, type Cut, type Digits, type Fewer } from "./fewer.ts";
 import { Unsupported } from "./unsupported.ts";
 
+// The entities whose shape is compared.
+const compared = new Set(["LINE", "CIRCLE", "ARC", "ELLIPSE", "LWPOLYLINE", "SPLINE", "INSERT"]);
 // The other entities of the DXF reference. Any other name is damage, or an entity of an application.
 const known = new Set(
   ("3DFACE 3DSOLID ACAD_PROXY_ENTITY BODY DGNUNDERLAY DWFUNDERLAY EXTRUDEDSURFACE HELIX LIGHT LOFTEDSURFACE " +
@@ -41,6 +43,8 @@ const annotations = new Map([
 ]);
 // Not compared at all, because a part of what they show is elsewhere in the file. SEQEND ends the attributes of a block.
 const unseen = new Map([["VIEWPORT", "viewport"], ["ACAD_TABLE", "table"], ["SEQEND", ""]]);
+// Names that a message may repeat. Any other one is text of the file.
+const nameable = new Set([...compared, ...known, ...annotations.keys(), ...unseen.keys(), "BLOCK", "DIMSTYLE"]);
 // Handles and references to them differ between two exports of the same drawing.
 const reference = (code: number) =>
   [5, 102, 105, 480, 481, 999, 1005].includes(code) || (code >= 320 && code < 370) || (code >= 390 && code < 400);
@@ -68,7 +72,8 @@ export function refuseBinary(bytes: Uint8Array) {
 }
 
 // The units of $INSUNITS in mm. Smaller ones than a micrometer would hide their edits behind the tolerance.
-const lengths = new Map([[1, 25.4], [2, 304.8], [4, 1], [5, 10], [6, 1000], [9, 0.0254], [10, 914.4], [13, 0.001], [14, 100]]);
+const lengths = new Map<number, [mm: number, name: string]>([[1, [25.4, "inches"]], [2, [304.8, "feet"]], [4, [1, "millimeters"]], [5, [10, "centimeters"]], [6, [1000, "meters"]],
+  [9, [0.0254, "mils"]], [10, [914.4, "yards"]], [13, [0.001, "micrometers"]], [14, [100, "decimeters"]]]);
 const tooFar = new Map([[3, "miles"], [7, "kilometers"], [8, "microinches"], [11, "angstroms"], [12, "nanometers"]]);
 const round = (n: number, step: number) => (Math.abs(n) < 1e9 ? Math.round(n / step + 0.13) * step : n).toPrecision(12);
 const maxCorners = 10_000; // of one polyline
@@ -76,11 +81,6 @@ const tooManyEntities = "Choose a drawing with at most 15,000 entities.";
 export const maxPoints = 325_000; // as many as 5,000 circles take
 const longest = 500; // characters of a number or a name. The format allows 255.
 const decimalComma = /^[+-]?(?:\d+(?:\.\d{3})*,\d+|,\d+)(?:[eE][+-]?\d+)?$/;
-function readNumber(value: string | undefined) {
-  if (value && decimalComma.test(value.trim()))
-    throw new Error("A number in the DXF uses a decimal comma, as in 4,2. Export the drawing with decimal points (4.2).");
-  return numbers(value, 1)[0];
-}
 
 // Visit the points themselves. A curve in three.js spaces its samples evenly, which cuts corners.
 class Path extends Curve<Vector3> {
@@ -110,12 +110,15 @@ export function strokePart(points: Point[], radius: number, name: string) {
 // silently treating changes to unsupported objects as a clean comparison.
 // With a sheet, the drawing is read as it lies on that one, and with fewer decimals, as if the file had no more.
 // `layers` holds the first spelling of each layer name. As in AutoCAD, another use of capitals is the same layer.
-export function drawing(text: string, unit: Unit, sheet?: Sheet, placeless = false, fewer?: Fewer, layers = new Map<string, string>()): Drawing {
+export function drawing(text: string, unit: Unit | number, sheet?: Sheet, placeless = false, fewer?: Fewer, layers = new Map<string, string>()): Drawing {
   const whole = sheet && sheetPlace(sheet);
-  const lines = text.trim().split(/\r?\n/);
+  const lines = text.trim().split(/\r?\n/), above = /^\s*/.exec(text)![0].split("\n").length;
   let section = "",
-    scale = units[unit],
+    scale = typeof unit === "number" ? unit : units[unit],
+    stated: string | undefined,
     type = "",
+    start = 0, // its line in the file
+    now: Pick<Raw, "type" | "label" | "line"> = { type }, // what is being read
     data = new Map<number, string[]>(),
     seenEnd = false,
     drawn = false,
@@ -142,11 +145,20 @@ export function drawing(text: string, unit: Unit, sheet?: Sheet, placeless = fal
     pictures = new Map<string, Long>(), // the file name of each picture, by its handle
     sounds = new Set<Raw["data"]>();
   let written: string[] = []; // the entity as the file has it
+  // The words of the file are not repeated, as a program can put anything there.
+  const fault = (what: string) => new Error(`${what} (${nameable.has(now.type) ? (now.label ?? now.type) + ", " : ""}line ${now.line}). Export it again.`);
+  function readNumber(value: string | undefined, code: number) {
+    if (!value?.trim()) throw fault(`A shape in the DXF lacks ${code === 90 && now.type === "LWPOLYLINE" ? "the number of its corners" : code >= 10 && code < 38 ? "a coordinate" : "a value"}`);
+    if (decimalComma.test(value.trim())) throw new Error("A number in the DXF uses a decimal comma, as in 4,2. Export the drawing with decimal points (4.2).");
+    const n = Number(value);
+    if (/[^-+.\deE\s]/.test(value) || !Number.isFinite(n)) throw fault("A number in the DXF cannot be read");
+    return n;
+  }
   // Every number of a refused entity must be sound. The others are checked where they are used.
   function sound() {
     if (sounds.has(data)) return;
     sounds.add(data);
-    for (const [code, values] of data) if (numeric(code)) values.forEach((value) => readNumber(value));
+    for (const [code, values] of data) if (numeric(code)) values.forEach((value) => readNumber(value, code));
   }
   function refuse(reason: string) {
     sound();
@@ -162,12 +174,13 @@ export function drawing(text: string, unit: Unit, sheet?: Sheet, placeless = fal
   const styleName = (code: number) => (data.get(code)?.[0] ?? "").toUpperCase();
   const pictureOf = (handle = "") => pictures.get(handle) ?? (pictures.set(handle, { text: "" }), pictures.get(handle)!);
   const grid = (code: number) => {
-    const n = data.has(code) ? readNumber(data.get(code)![0]) : 1;
+    const n = data.has(code) ? readNumber(data.get(code)![0], code) : 1;
     if (!Number.isInteger(n) || n < 0) throw new Error("Invalid DXF block. A block grid has an invalid row or column count. Export the drawing again.");
     return n || 1;
   };
   const count = counter(blocks, (raw) => {
     data = raw.data;
+    now = raw;
     return grid(70) * grid(71);
   });
   function skip(noun: string) {
@@ -199,6 +212,7 @@ export function drawing(text: string, unit: Unit, sheet?: Sheet, placeless = fal
   // Read one entity. Inside a block, at says where the block puts it and index is its place there.
   function entity(raw: Raw, at?: Place, index = items.size) {
     ({ type, data, written } = raw);
+    now = raw;
     const noun = annotations.get(type);
     if (noun) {
       sound();
@@ -210,7 +224,7 @@ export function drawing(text: string, unit: Unit, sheet?: Sheet, placeless = fal
     const other = unseen.get(type);
     if (other !== undefined && (type !== "VIEWPORT" || (!at && onPaper())))
       return skip(type === "VIEWPORT" && Number(data.get(69)?.[0]) === 1 && !sheets++ ? "" : other);
-    const shown = ["LINE", "CIRCLE", "ARC", "ELLIPSE", "LWPOLYLINE", "SPLINE", "INSERT"].includes(type);
+    const shown = compared.has(type);
     if (!at && onPaper()) return skip("layout shape");
     if (Number(data.get(60)?.[0]) === 1) return skip("hidden shape"); // such as those of the other states of a dynamic block
     if (!shown && !known.has(type)) throw new Error("Unknown DXF entity. Export the file again.");
@@ -219,7 +233,7 @@ export function drawing(text: string, unit: Unit, sheet?: Sheet, placeless = fal
       return refuse("Unsupported " + what + ". Export lines, arcs, circles, ellipses, splines or lightweight polylines.");
     }
     const get = (k: number, i = 0) => data.get(k)?.[i];
-    const val = (k: number, i = 0) => readNumber(get(k, i));
+    const val = (k: number, i = 0) => readNumber(get(k, i), k);
     const mm = (k: number, i = 0) => {
       const v = +(val(k, i) * scale).toPrecision(12);
       return Math.abs(v) < 1e-9 ? 0 : v; // exporters write 0 as 1e-15
@@ -294,9 +308,19 @@ export function drawing(text: string, unit: Unit, sheet?: Sheet, placeless = fal
       const control = all(10, place);
       if (Math.max(control.length, data.get(11)?.length ?? 0) > 10000) throw new Error("Invalid DXF spline. It has too many points (at most 10,000). Simplify the curve or export it again.");
       const flags = get(70) === undefined ? 0 : val(70);
-      shape = control.length
-        ? spline(control, val(71), all(40, val), data.has(41) ? all(41, val) : control.map(() => 1))
-        : fitted(all(11, place), !!(flags & 1), [12, 13].map((k) => (data.has(k) ? direction(k, 0) : [0, 0])));
+      if (control.length) {
+        const degree = val(71), knots = all(40, val), weights = data.has(41) ? all(41, val) : control.map(() => 1);
+        if (knots.length < control.length + degree + 1) throw fault("A spline in the DXF lacks knots");
+        try {
+          shape = spline(control, degree, knots, weights);
+        } catch {
+          throw fault("A spline in the DXF cannot be read");
+        }
+      } else {
+        const fit = all(11, place);
+        if (fit.length < 2) throw fault("A spline in the DXF lacks points");
+        shape = fitted(fit, !!(flags & 1), [12, 13].map((k) => (data.has(k) ? direction(k, 0) : [0, 0])));
+      }
       points = shape.curve!.path;
       course = () => Array.from({ length: 33 }, (_, i) => shape.curve!.at(i / 32));
     } else if (type === "ELLIPSE" || stretched) {
@@ -349,7 +373,7 @@ export function drawing(text: string, unit: Unit, sheet?: Sheet, placeless = fal
     else if (!reading) members.push(item);
   }
   function insert(own: string, layer: string, back: boolean, outer?: Place) {
-    const raw = { type, data, written },
+    const raw = { type, data, written, line: now.line },
       definition = blocks.get(blockName(data));
     if (!blocks.size && lines.some((line, i) => line.trim() === "BLOCK" && lines[i - 1]?.trim() === "0"))
       throw new Error("The drawing has its blocks after the entities that use them. Save it again in the CAD program.");
@@ -357,12 +381,16 @@ export function drawing(text: string, unit: Unit, sheet?: Sheet, placeless = fal
     const { shapes, steps } = count(raw, (type) => annotations.has(type) || unseen.has(type));
     if (!outer) work += steps;
     if (items.size + shapes > maxShapes || work > 10 * maxParts) throw new Error(tooManyEntities);
-    const read = (from: Raw["data"], code: number, otherwise = 0) =>
-      from.has(code) ? readNumber(from.get(code)![0]) : otherwise;
     const base = definition!.data;
+    const read = (from: Raw["data"], code: number, otherwise = 0) => {
+      now = from === base ? { type: "BLOCK", line: definition!.line } : raw;
+      const n = from.has(code) ? readNumber(from.get(code)![0], code) : otherwise;
+      now = raw;
+      return n;
+    };
+    data = raw.data;
     if (read(base, 70) & 60) return refuse("A block of the drawing is in another file.");
     if (Math.abs(read(base, 30) * scale) > 1e-9) return refuse("Use flat DXF model space. The file has a block outside it.");
-    data = raw.data;
     const across = [read(data, 41, 1), read(data, 42, 1)] as Point;
     if (!across[0] || !across[1]) throw new Error("Invalid DXF block. A block has a scale of zero. Export the drawing again.");
     // On the back, x runs the other way: for the place, the turn, the scale and the grid.
@@ -413,7 +441,7 @@ export function drawing(text: string, unit: Unit, sheet?: Sheet, placeless = fal
     let value = lines[i + 1]?.trim();
     if (!Number.isInteger(code) || value === undefined) throw new Error("This is not an ASCII DXF file, or it is damaged. Export the drawing again as ASCII DXF.");
     if (code === 0) {
-      let raw: Raw = { type, data, written };
+      let raw: Raw = { type, data, written, line: start };
       if (chain && type === "SEQEND") {
         raw = polyline(chain.raw, chain.corners);
         if (cuts.size) cuts.set(raw.data, [chain.raw.data, ...chain.corners].flatMap((from) => cuts.get(from) ?? []));
@@ -428,7 +456,7 @@ export function drawing(text: string, unit: Unit, sheet?: Sheet, placeless = fal
       }
       else if (type === "BLOCK") {
         if (blocks.has(blockName(data))) throw new Error("The drawing defines a DXF block twice.");
-        blocks.set(blockName(data), (block = { data, entities: [] }));
+        blocks.set(blockName(data), (block = { data, entities: [], line: start }));
       }
       else if (type === "ENDBLK") block = undefined;
       else if (type && section === "BLOCKS") block?.entities.push(raw);
@@ -437,6 +465,7 @@ export function drawing(text: string, unit: Unit, sheet?: Sheet, placeless = fal
       data = new Map();
       written = [];
       type = "";
+      start = above + i + 1;
       if (value === "SECTION") section = lines[i + 3]?.trim();
       else if (value === "ENDSEC") section = "";
       else if (value === "EOF") seenEnd = true;
@@ -450,7 +479,7 @@ export function drawing(text: string, unit: Unit, sheet?: Sheet, placeless = fal
       const other = tooFar.get(id);
       if (id !== 0 && !lengths.has(id) && !other) throw new Error("Unsupported DXF units. The file uses a unit code that cannot be read. Export it in millimeters, inches or micrometers.");
       if (other) refused ??= new Unsupported(`The drawing is in ${other}. Export it in millimeters or micrometers.`);
-      scale = lengths.get(id) ?? scale;
+      [scale, stated] = lengths.get(id) ?? [scale];
     } else if (type) {
       if (value.length > longest && numeric(code)) throw new Error("Missing or invalid numeric value. A number in the DXF is too long to read. Export the file again.");
       if (code >= 10 && code < 60 && type !== "DIMSTYLE") {
@@ -495,6 +524,7 @@ export function drawing(text: string, unit: Unit, sheet?: Sheet, placeless = fal
     definitions,
     digits,
     scale,
+    stated,
     height,
     notes: [
       "DXF centerlines in millimeters. Entities match by geometry, then by handle, then by position. The preview uses a fixed stroke width. Styles, dimensions and tolerances are excluded.",
