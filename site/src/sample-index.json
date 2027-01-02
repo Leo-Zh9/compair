@@ -188,7 +188,7 @@
   "host": "https://gitlab.com/",
   "repo": "librespacefoundation/upsat/upsat-structural",
   "license": "CERN-OHL-1.2",
-  "license_url": "https://ohwr.org/cern_ohl_v_1_2.txt",
+  "license_url": "https://spdx.org/licenses/CERN-OHL-1.2.html",
   "upstream_label": "+GPS Antenna",
   "base": {
    "commit": "246b89ca575c1d5194c82d724f56cebbcefd8ed6",

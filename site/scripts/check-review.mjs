@@ -67,8 +67,8 @@ async function homeFormats() {
     assert.match(await p.getByRole("link", { name: "Compare files", exact: true }).getAttribute("href"), /studio\/\?files=1$/);
     assert.equal(await p.locator(".assembly-title").textContent(), "Jubilee extruder");
     const credit = p.locator(".assembly figcaption small");
-    assert.equal(await credit.textContent(), "Machine Agency · CC BY 4.0 · Adapted");
-    assert.equal(await credit.getByRole("link", { name: "Machine Agency", exact: true }).count(), 1);
+    assert.equal(await credit.textContent(), "Joshua Vasquez · CC BY 4.0 · Adapted");
+    assert.equal(await credit.getByRole("link", { name: "Joshua Vasquez", exact: true }).count(), 1);
     assert.match(await credit.getByRole("link", { name: "CC BY 4.0", exact: true }).getAttribute("href"), /^https:/);
     const section = p.locator('section[aria-label="Supported formats"]');
     await section.waitFor();
