@@ -4,7 +4,7 @@ import type { RecordItem } from "./records.ts";
 import type { Piece } from "./apertures.ts";
 import type { Placement } from "./placements.ts";
 import type { Cut, Digits } from "./fewer.ts";
-import type { Pieces } from "./remarks.ts";
+import type { Piece as Left, Pieces } from "./remarks.ts";
 import type { Stroke } from "./strokes.ts";
 import { describeEllipse, ellipseLike, type Axes } from "./ellipse.ts";
 import { alikeSplineKey, buildSplineIndex, curveLike, curveStackKey, describeCurve, sameCurve, type Curve } from "./spline.ts";
@@ -24,12 +24,15 @@ export type Shape = {
   start?: number; // degrees, from 0 to 360
   span?: number;
   thickness?: number; // DXF group code 39, in mm
+  height?: number; // of a flat shape in mm, when the heights of two drawings are compared
+  hidden?: boolean[]; // whether a program hides the edge after each corner of a 3DFACE
   tool?: { field: string; text: string; size: number }; // what a Gerber or drill file draws it with, and how far it can move
 };
 export type Entity = RecordItem & {
   handle: string;
   layer: string;
   shape: Shape;
+  z?: number; // the height that a DXF has it at, in mm
   cell?: string; // for an entity of a block: its place in the grid of the block
   local?: string; // and its handle in the definition
   within?: { key: string; spot: string }[]; // the blocks around it inside that block
@@ -51,6 +54,8 @@ export type Drawing = {
   scale: number; // mm for each unit of the file
   stated?: string; // that unit, when a DXF says it
   height?: number; // where a DXF has its flat drawing, in mm
+  several?: boolean; // its shapes lie at more than one height
+  lifted?: Map<Left, number>; // the heights of what was left out of raised blocks, in thousandths of a mm
   page?: number; // the height of an SVG page in mm, from which its places are counted
   perInch?: number; // how many units of an SVG were taken for an inch, when it does not say
   settings?: string; // the cut settings of a LightBurn project, as written
@@ -92,12 +97,16 @@ const within = (gap: number) => gap <= tolerance + 1e-8; // 0.3 - 0.2999 is a bi
 const equal = (a: number, b: number) => within(Math.abs(a - b));
 export const samePoint = (a: Point, b: Point) => equal(a[0], b[0]) && equal(a[1], b[1]);
 const tidy = (v: number) => String(+v.toPrecision(12));
+// Programs leave less than a thousandth of a millimeter in a flat drawing.
+export const sameHeight = (a = 0, b = 0) => Math.abs(a - b) <= 1e-3 + 1e-8;
+export const heightText = (height = 0) => String(sameHeight(height) ? 0 : height);
 
 export function describe(layer: string, shape: Shape) {
-  const { kind, points, rounds, bends, loop, closed, radius, start = 0, span, thickness, tool } = shape;
+  const { kind, points, rounds, bends, loop, closed, radius, start = 0, span, thickness, tool, hidden, height } = shape;
   const fields = new Map([["layer", layer]]);
   const withThickness = (map: Map<string, string>) => {
     if (tool) map.set(tool.field, tool.text);
+    if (height !== undefined) map.set("height (mm)", heightText(height));
     return thickness !== undefined ? map.set("thickness (mm)", String(thickness)) : map;
   };
   if (kind === "PAD") return withThickness(fields.set("center (mm)", points[0].join(", ")));
@@ -116,6 +125,7 @@ export function describe(layer: string, shape: Shape) {
       }
     });
     if (kind === "LWPOLYLINE") fields.set("closed", String(!!closed));
+    if (hidden?.some((edge) => edge)) fields.set("hidden edges", hidden.flatMap((edge, i) => (edge ? [`${i + 1}–${((i + 1) % points.length) + 1}`] : [])).join(", "));
   } else {
     fields.set("center (mm)", points[0].join(", "));
     fields.set("radius (mm)", String(radius));
@@ -169,6 +179,7 @@ function readFrom(b: Shape, s: number): Shape {
       const { radius, sweep } = b.bends!.at(s < 0 ? i - 1 : i)!;
       return { radius, sweep: s < 0 && sweep ? -sweep : sweep };
     }),
+    hidden: b.hidden && at.map((i) => b.hidden!.at(s < 0 ? i - 1 : i)!),
   };
 }
 
@@ -228,6 +239,8 @@ export function fieldsLike(a: Entity, b: Entity) {
     const fields = new Map([["layer", b.layer], ["curve", curveLike(a.shape, b.shape)]]);
     const thickness = equal(a.shape.thickness ?? 0, b.shape.thickness ?? 0) ? a.shape.thickness : b.shape.thickness;
     if (thickness !== undefined) fields.set("thickness (mm)", String(thickness));
+    const height = sameHeight(a.shape.height, b.shape.height) ? a.shape.height : (b.shape.height ?? 0);
+    if (height !== undefined) fields.set("height (mm)", heightText(height));
     return fields;
   }
   const old = a.shape,
@@ -254,7 +267,29 @@ export function fieldsLike(a: Entity, b: Entity) {
     }
   }
   if (equal(old.thickness ?? 0, shape.thickness ?? 0)) shape.thickness = old.thickness;
+  if (sameHeight(old.height, shape.height)) shape.height = old.height;
   return describe(b.layer, shape);
+}
+
+// What is left out counts with the height of its block.
+export function raiseLeft(drawings: Drawing[]) {
+  for (const { lifted } of new Set(drawings)) for (const [piece, level] of lifted ?? []) piece.push("height " + level);
+}
+
+// Give the shapes of these drawings their heights, so that they count as one of their values.
+export function raise(drawings: Drawing[]) {
+  const seen = new Set<Entity | Placement>();
+  const lift = (one: Entity | Placement | undefined) => {
+    if (!one || seen.has(one)) return;
+    seen.add(one);
+    lift(one.exact);
+    const height = one.z ?? 0;
+    if ("members" in one) return void (one.height = height);
+    one.shape = { ...one.shape, height };
+    one.fields = describe(one.layer, one.shape);
+  };
+  for (const { items, order, definitions } of new Set(drawings))
+    for (const list of [items.values(), order, ...definitions.values()]) for (const one of list) lift(one);
 }
 
 // The old and the new values as their files have them. Where only the rounding differs, both get the old value.
@@ -330,6 +365,9 @@ function nearest(to: Placed, groups: Map<string, Placed[]>, reach = to.size) {
     found: Placed | undefined,
     best = Infinity,
     second = Infinity;
+  let level: Placed | undefined, // the one at the nearest height, of those that are equal seen from above
+    climb = Infinity,
+    further = Infinity;
   for (;;) {
     const before = left >= 0 ? to.x - list[left].x : Infinity,
       after = right < list.length ? list[right].x - to.x : Infinity;
@@ -339,7 +377,12 @@ function nearest(to: Placed, groups: Map<string, Placed[]>, reach = to.size) {
       d = distance(to, next);
     if (d < best) [found, best, second] = [next, d, best];
     else second = Math.min(second, d);
+    if (!within(d)) continue;
+    const by = Math.abs((to.entity.shape.height ?? 0) - (next.entity.shape.height ?? 0));
+    if (by < climb) [level, climb, further] = [next, by, climb];
+    else further = Math.min(further, by);
   }
+  if (further < Infinity && !sameHeight(climb, further)) return { found: level, best, clear: best <= reach };
   return { found, best, clear: best <= reach && second > 2 * best };
 }
 
@@ -355,8 +398,10 @@ export function pairEqual(old: Entity[], now: Entity[], pairs: Pairs) {
     Map<string, { stacks: Map<string, Set<Entity>>; index?: ((shape: Shape) => Set<Entity>[]) | null }>
   >();
   const written = ({ shape }: Entity) => JSON.stringify(shape.kind === "LINE" ? { ...shape, points: [...shape.points].sort() } : shape); // a line has no direction
+  // Equal heights can be further apart than equal places, so a quarter of them counts.
   const signature = ({ shape }: Entity) =>
-    [...(shape.kind === "LINE" ? bounds(shape.points) : marks(shape)).flat(), shape.radius ?? 0];
+    [...(shape.kind === "LINE" ? bounds(shape.points) : marks(shape)).flat(), shape.radius ?? 0, (shape.height ?? 0) / 4];
+  const curveKey = (shape: Shape) => curveStackKey(shape) + "|" + (shape.height ?? "");
   for (const b of now) {
     const key = b.shape.kind + cellOf(signature(b));
     if (b.shape.curve) {
@@ -371,7 +416,7 @@ export function pairEqual(old: Entity[], now: Entity[], pairs: Pairs) {
         group = { stacks: new Map() };
         groups.set(alike, group);
       }
-      const shape = curveStackKey(b.shape);
+      const shape = curveKey(b.shape);
       if (!group.stacks.has(shape)) group.stacks.set(shape, new Set());
       group.stacks.get(shape)!.add(b);
       continue;
@@ -383,7 +428,7 @@ export function pairEqual(old: Entity[], now: Entity[], pairs: Pairs) {
     stacks.get(shape)!.add(b);
   }
   const equals = new Map<string, Set<Entity>[]>();
-  const shapes = old.map((a) => (a.shape.curve ? "SPLINE|" + curveStackKey(a.shape) : written(a)));
+  const shapes = old.map((a) => (a.shape.curve ? "SPLINE|" + curveKey(a.shape) : written(a)));
   const places = old.map((a, i) => {
     const shape = shapes[i];
     if (!equals.has(shape)) {
@@ -403,7 +448,7 @@ export function pairEqual(old: Entity[], now: Entity[], pairs: Pairs) {
           const candidates = group.index ? group.index(a.shape) : [...group.stacks.values()];
           for (const set of candidates) {
             const [b] = set;
-            if (b && sameCurve(a.shape, b.shape)) matches.push(set);
+            if (b && sameHeight(a.shape.height, b.shape.height) && sameCurve(a.shape, b.shape)) matches.push(set);
           }
         }
         equals.set(shape, matches);
@@ -480,6 +525,29 @@ export function pairRest(old: Entity[], now: Entity[], pairs: Pairs, apart = new
     edits.push([a, b]);
   });
   for (const [a, b] of edits) pairs.add(a, b);
+
+  // What lies at other heights and is equal seen from above goes together from the bottom up, as in a plate that got
+  // thicker. Drawings can have two shapes at one place, and then none of them is nearer than the other.
+  const stacks = new Map<string, { from: Entity[]; to: Entity[] }>();
+  const stack = (e: Entity) => {
+    const { points, radius = 0, start = 0, span = 0 } = e.shape, at = points.map((p) => p.map((v) => v.toFixed(3)).join());
+    const key = [group(e), ...(e.shape.kind === "LINE" ? at.sort() : at), ...[radius, start, span].map((v) => v.toFixed(3))].join("|");
+    if (!stacks.has(key)) stacks.set(key, { from: [], to: [] });
+    return stacks.get(key)!;
+  };
+  const loose = (e: Entity) => e.shape.height !== undefined && !apart.has(e);
+  for (const a of old) if (!pairs.get(a) && loose(a)) stack(a).from.push(a);
+  for (const b of now) if (!pairs.old(b) && loose(b)) stack(b).to.push(b);
+  for (const { from, to } of stacks.values()) {
+    const height = (e: Entity) => e.shape.height!, [few, many] = [from, to].sort((a, b) => a.length - b.length), even = few.length === many.length;
+    for (const list of [few, many]) list.sort((a, b) => height(a) - height(b));
+    for (const one of few) {
+      const gap = (e: Entity) => Math.abs(height(e) - height(one));
+      const [other] = many.splice(even ? 0 : many.reduce((best, e, i) => (gap(e) < gap(many[best]) ? i : best), 0), 1);
+      if (few === from) pairs.add(one, other);
+      else pairs.add(other, one);
+    }
+  }
 
   // Pair the rest only when each is clearly the nearest to the other and moved by no more than its size.
   const removed = left(),

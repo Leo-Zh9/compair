@@ -165,8 +165,9 @@ test("flat entities with DXF thickness (39) are compared as flat and thickness c
   await assert.rejects(run([circle(10, 20, 5, 39, 2, 39, 5)], plate), /conflicting thickness values/);
   await assert.rejects(run([circle(10, 20, 5, 39, 2, 39, "4,2")], plate), /decimal comma, as in 4,2/);
 
-  // A shape at another height than the others is still refused.
-  await assert.rejects(run([...plate, circle(10, 20, 5, 30, 5, 39, 2)], plate), /has a CIRCLE outside it/);
+  // A shape can have a thickness and another height than the others.
+  const raised = await changes([...plate, circle(10, 20, 5, 30, 5, 39, 2)], [...plate, circle(10, 20, 5, 30, 7, 39, 3)]);
+  assert.deepEqual(raised.map(([, ...row]) => row), [["height (mm)", "5", "7"], ["thickness (mm)", "2", "3"]]);
 });
 
 test("DXF refusal messages explain the reason in plain words", async () => {

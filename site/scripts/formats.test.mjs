@@ -595,7 +595,7 @@ test("DXF limits and refusals name their reason", async () => {
   const lines = (n) => dxf(Array.from({ length: n }, (_, i) => line(i % 100, Math.floor(i / 100), i % 100 + 0.5, 0)));
   await assert.rejects(drawn(lines(15_001), many(1)), /at most 15,000 entities/);
   await assert.rejects(drawn([["REGION"]], plate), /Unsupported DXF entity REGION/);
-  await assert.rejects(drawn([...plate, [...circle(1, 1), 30, 5]], plate), /The file has a CIRCLE outside it/);
+  await assert.rejects(drawn([...plate, [...circle(1, 1), 210, 1, 230, 0]], plate), /The file has a CIRCLE outside it/);
   await assert.rejects(drawn([[...spline(wave), 30, 5]], plate), /The file has a SPLINE outside it/);
   await assert.rejects(drawn([spline(wave, { knots: [0, 0, 0, 0, 1, 1, 1] })], plate), /^Error: A spline in the DXF lacks knots \(SPLINE, line \d+\)\. Export it again\.$/);
 });
@@ -1001,7 +1001,7 @@ test("a drawing with a layout, points or block attributes is read, and the repor
   const { registration, remarks } = (await compare(dxf(lots(0)), dxf(lots(500)), noCad)).report;
   assert.deepEqual([registration.translation_mm, remarks.map((r) => r.text)], [[500, 0, 0], ["Left out: 1 text. The same in both files."]]);
   // Shapes in space are still refused, and so are a drawing with nothing else and a damaged number.
-  for (const [more, why] of [[["3DFACE"], /Unsupported DXF entity 3DFACE/], [["REGION"], /Unsupported DXF entity REGION/], [["VIEWPORT", 10, "1x"], /number in the DXF cannot be read \(VIEWPORT, line/], [["NEWSHAPE"], /Unknown DXF entity/]])
+  for (const [more, why] of [[["REGION"], /Unsupported DXF entity REGION/], [["VIEWPORT", 10, "1x"], /number in the DXF cannot be read \(VIEWPORT, line/], [["NEWSHAPE"], /Unknown DXF entity/]])
     await assert.rejects(run([...plate, more], plate), why);
   assert.deepEqual(await run(withBlocks([], [...plate, put("GONE", 0, 0, 67, 1)]), plate), [0, ["Not compared in the old file: 1 layout shape. In the new one: nothing.", true]]);
   await assert.rejects(run([point(1), view(2)], plate), /^Error: The drawing has only points, viewports\.$/);
@@ -1433,6 +1433,72 @@ test("a DXF that lies at one height is flat, and another height is said", async 
   await assert.rejects(drawn(at(5).with(0, [...line(0, 0, 9, 0), 30, 5, 31, 0]), plate), /has a LINE outside it/);
 });
 
+test("flat shapes of a DXF at several heights are compared with their heights", async () => {
+  const up = (z, [type, ...rest]) => [type, ...rest, ...(type === "LWPOLYLINE" ? [38, z] : type === "LINE" ? [30, z, 31, z] : [30, z])];
+  const again = (list) => dxf(list, 900), high = (name, before, after) => [name, "height (mm)", before, after];
+  const hole = (z, x = 50, r) => up(z, circle(x, 50, r)), curve = (z) => ["SPLINE", 8, "0", 70, 8, 71, 3, 72, 8, 73, 4, ...[0, 0, 0, 0, 1, 1, 1, 1].flatMap((k) => [40, k]),
+    ...[[0, 0], [10, 20], [20, -20], [30, 0]].flatMap(([x, y]) => [10, x, 20, y, 30, z])];
+  const say = async (...pair) => (await drawn(...pair)).map(([, ...rest]) => rest);
+  for (const entity of [hole(0), up(0, line(1, 2, 3, 4)), up(0, outline(1, [0, 0], [9, 0], [9, 9])), up(0, arc(0, 90)), curve(0)]) {
+    const at = (z) => [...plate, entity[0] === "SPLINE" ? curve(z) : up(z, entity.slice(0, entity[0] === "LINE" || entity[0] === "LWPOLYLINE" ? -4 + 2 * +(entity[0] === "LWPOLYLINE") : -2))];
+    assert.deepEqual(await drawn(at(5), at(5)), []);
+    assert.deepEqual(await drawn(at(5), at(5.0009)), []);
+    assert.deepEqual(await drawn(at(5), at(5.002)), [high(entity[0] + " 34", "5", "5.002")]);
+    assert.deepEqual(await drawn(at(0), at(0.8)), [high(entity[0] + " 34", "0", "0.8")]);
+    assert.deepEqual(await drawn(at(0.8), at(-0.8)), [high(entity[0] + " 34", "0.8", "-0.8")]);
+    assert.deepEqual(await say(at(0.8), again(at(0))), [["height (mm)", "0.8", "0"]]);
+  }
+  // At one place the nearest height decides, and one that is the same goes first.
+  assert.deepEqual(await say([...plate, hole(1), hole(5), hole(10)], again([...plate, hole(1), hole(6), hole(12)])), [["height (mm)", "5", "6"], ["height (mm)", "10", "12"]]);
+  assert.deepEqual(await drawn([...plate, hole(1), hole(5)], again([...plate, hole(5), hole(1)])), []);
+  assert.deepEqual(await drawn([...plate, curve(1), curve(5)], again([...plate, curve(5), curve(1)])), []);
+  assert.deepEqual(await say([...plate, hole(5)], [...plate, hole(5), hole(9)]), [["added"]]);
+  assert.deepEqual(await drawn([...plate, hole(5)], [...plate, hole(8, 51)]), [["CIRCLE 34", "center (mm)", "50, 50", "51, 50"], high("CIRCLE 34", "5", "8")]);
+  // The drawing moved, and was raised as well.
+  const many = (dx, z, more = []) => [...Array.from({ length: 12 }, (_, i) => up(z + (i % 2), circle(dx + i * i * 3, i * 7, 2 + i / 9))), ...more];
+  const { report } = await compare(dxf(many(0, 0)), dxf(many(100, 0)), noCad);
+  assert.deepEqual([report.changes, report.registration.translation_mm], [[], [100, 0, 0]]);
+  assert.deepEqual(new Set((await say(many(0, 0), many(100, 20))).map(([field]) => field)), new Set(["height (mm)"]));
+  // A flat drawing lies at any height, until one shape of the other lies elsewhere.
+  assert.deepEqual(await drawn(many(0, 0).filter((_, i) => i % 2), many(0, 20).filter((_, i) => i % 2)), []);
+
+  // Blocks: heights add up, a third scale only counts for what is inside, and on the back the sign changes.
+  const blocks = (z, more = [], inside = 2) => withBlocks([["T", [0, 0], [up(inside, circle(0, 0))]], ["N", [0, 0], [put("T", 1, 1).with(10, 3)]]], [frame, [...put("N", 50, 50).with(10, z), ...more]]);
+  assert.deepEqual(await drawn(blocks(5), [frame, hole(10, 51).with(6, 51)]), []);
+  assert.deepEqual(await drawn(blocks(5, [43, 2]), [frame, hole(15, 51).with(6, 51)]), []);
+  assert.deepEqual(await drawn(blocks(5, [43, 0]), [frame, hole(5, 51).with(6, 51)]), []);
+  assert.deepEqual(await drawn(blocks(5, [230, -1]), [frame, hole(-10, -51).with(6, 51)]), []);
+  assert.deepEqual(await say(blocks(5), blocks(8)), [["place (mm)", "50, 50, height 5 mm", "50, 50, height 8 mm"]]);
+  assert.equal((await drawn(blocks(5), blocks(5, [], 4))).length, 1);
+  // What is left out is raised with its block.
+  const label = (z) => withBlocks([["L", [0, 0], [circle(0, 0), ["TEXT", 8, "0", 10, 0, 20, 0, 40, 3, 1, "A"]]]], [frame, hole(3), put("L", 50, 30).with(10, z)]);
+  assert.deepEqual((await Promise.all([4, 9].map((z) => compare(label(4), label(z), noCad)))).map(({ report }) => report.remarks[0].text),
+    ["Left out: 1 text. The same in both files.", "Left out: 1 text. 1 text differs."]);
+  const remarks = async (...pair) => (await compare(...pair, noCad)).report.remarks?.map(({ text }) => text);
+  assert.deepEqual(await remarks(label(4.7625), label(4.76249981)), ["Left out: 1 text. The same in both files."]);
+  // The height of a block is no shape: here everything lies at 5 mm, and there at 0.
+  const inside = (z, own) => withBlocks([["T", [0, 0], [up(z - own, circle(0, 0))]]], [up(z, frame), up(z, circle(15, 30)), put("T", 50, 20).with(10, own)]);
+  for (const own of [0, 5]) {
+    const pair = [inside(5, own), inside(0, 0)];
+    assert.deepEqual([await drawn(...pair), await remarks(...pair)], [[], ["The old drawing lies at a height of 5 mm and the new one at 0 mm. They are compared as flat."]]);
+  }
+  // An edit of a block is said once, and a block that holds it and raises it has a row of its own.
+  const holding = (r, z) => withBlocks([["IN", [0, 0], [circle(0, 0, r)]], ["OUT", [0, 0], [circle(0, 9), put("IN", 5, 5).with(10, z)]]], [frame, put("IN", 20, 50), put("OUT", 50, 30)]);
+  const rows = async (...pair) => (await drawn(...pair)).map(([name, ...change]) => [name.replace(/^(\w+) .*?(, CIRCLE \w+)?$/, "$1$2"), ...change.slice(0, 1)]);
+  assert.deepEqual(await rows(holding(1, 0), holding(2, 0)), [["IN, CIRCLE 1000", "radius (mm)"]]);
+  assert.deepEqual(await rows(holding(1, 0), holding(2, 4)), [["IN, CIRCLE 1000", "radius (mm)"], ["OUT", "definition"]]);
+  // So a text in a block that was raised by itself still counts.
+  const alone = (z) => withBlocks([["L", [0, 0], [["TEXT", 8, "0", 10, 0, 20, 0, 40, 3, 1, "A"]]]], [frame, put("L", 50, 30).with(10, z)]);
+  assert.deepEqual([await remarks(alone(0), alone(0)), await remarks(alone(0), alone(20))], [["Left out: 1 text. The same in both files."], ["Left out: 1 text. 1 text differs."]]);
+  // Two shapes at one place, and new handles: a plate that got thicker is one change for each, and one that lost a copy loses one.
+  const twice = (...heights) => dxf([...plate, ...heights.flatMap((z) => [hole(z), hole(z)])], 0x10 * heights.at(-1));
+  assert.deepEqual((await drawn(twice(1, 3), twice(1, 4))).map(([, ...change]) => change), Array(2).fill(["height (mm)", "3", "4"]));
+  assert.deepEqual((await drawn(twice(0, 2), twice(1, 4))).map(([, ...change]) => change.slice(1)), [["0", "1"], ["0", "1"], ["2", "4"], ["2", "4"]]);
+  assert.deepEqual((await drawn(dxf([...plate, hole(1), hole(1), hole(9)], 0x100), dxf([...plate, hole(2), hole(8)]))).map(([, ...change]) => change), [["height (mm)", "1", "2"], ["removed"], ["height (mm)", "9", "8"]]);
+  // Noise around the smallest height that counts
+  assert.deepEqual(await drawn([...plate, hole(0.0009), hole(0.0012, 60)], [...plate, hole(0.0009), hole(0.0009, 60)]), []);
+});
+
 test("DXF images, masked areas and construction lines are left out, and an edit of one is said", async () => {
   const image = (x, file = "1F") => ["IMAGE", 8, "0", 10, x, 20, 0, 30, 0, 11, 0.01, 21, 0, 12, 0, 22, 0.01, 13, 640, 23, 480, 340, file];
   const axis = (turn) => ["XLINE", 8, "0", 10, 0, 20, 0, 11, 1, 21, turn], mask = ["WIPEOUT", 8, "0", 10, 0, 20, 0, 11, 9, 21, 0, 12, 0, 22, 9];
@@ -1608,6 +1674,37 @@ test("a DXF polyline with one corner is left out", async () => {
   for (const n of [1, 3, 5]) await assert.rejects(drawn([outline(1, ...corners).with(4, n)], plate), /wrong number of corners/);
 });
 
+test("a flat 3DFACE is the outline around it", async () => {
+  const face = (list, ...more) => ["3DFACE", 8, "0", ...list.flatMap(([x, y, z = 0], i) => [10 + i, x, 20 + i, y, 30 + i, z]), ...more];
+  const same = async (a, b) => assert.deepEqual(await drawn(a, b), []);
+  const three = corners.slice(0, 3);
+  await same([face(corners), circle(15, 30)], [outline(1, ...corners), circle(15, 30)]);
+  for (const list of [three, [...three, three[2]]]) await same([face(list)], [outline(1, ...three)]);
+  await same([face(corners)], [face(corners.toReversed())]);
+  await same(withBlocks([["P", [0, 0], [face(corners)]]], [put("P", 5, 7)]), [face(corners.map(([x, y]) => [x + 5, y + 7]))]);
+  assert.deepEqual(await drawn([face(corners)], [face(corners.with(1, [110, 0]))]), [["3DFACE 2f", "point 2 (mm)", "100, 0", "110, 0"]]);
+
+  // An edge that is hidden is drawn as well. It goes with the points, whichever one a file begins with.
+  const hides = (flags, list = corners) => face(list, 70, flags), row = (before, after) => [["3DFACE 2f", "hidden edges", before, after]];
+  assert.deepEqual(await drawn([hides(5)], [hides(6)]), row("1–2, 3–4", "2–3, 3–4"));
+  assert.deepEqual(await drawn([hides(0)], [hides(8)]), row(undefined, "4–1"));
+  await same([hides(1)], [hides(4, corners.toReversed())]);
+  await same([hides(1)], [hides(2, [corners[3], ...corners.slice(0, 3)])]);
+  await same([hides(2, three)], [hides(2, [...three, three[2]])]);
+  await same([hides(1, [[10.12546, 0], ...corners.slice(1)])], [hides(1, [[10.1255, 0], ...corners.slice(1)])]);
+  assert.deepEqual(await drawn([hides(1)], [hides(1, corners.with(1, [110, 0]))]), [["3DFACE 2f", "point 2 (mm)", "100, 0", "110, 0"]]);
+  const inBlock = (flags, x = 0) => withBlocks([["P", [0, 0], [hides(flags)]]], [...plate, put("P", x, 90)]);
+  await same(inBlock(1), inBlock(1));
+  assert.equal((await drawn(inBlock(1), inBlock(4))).length, 1);
+  for (const bad of [[face(corners, 70, "5x")], [["3DFACE", 8, "0", 10, 0, 20, 0, 11, 9, 21, 0, 12, 9, 22, 9, 23, 9]]]) await assert.rejects(drawn(bad, plate), /^Error: (A number in the DXF cannot be read|A shape in the DXF lacks a coordinate) \(3DFACE, line \d+\)/);
+
+  // At one height as a whole it is flat. Tilted it is not.
+  await same([face(corners.map((p) => [...p, 5]))], [face(corners)]);
+  await assert.rejects(drawn([face(corners.with(2, [100, 60, 5]))], plate), /^Error: Use flat DXF model space\. The file has a 3DFACE outside it/);
+  await assert.rejects(drawn([face(corners.slice(0, 2))], plate), /lacks a coordinate \(3DFACE, line/);
+  await drawn([face(Array(4).fill([1, 1])), ...plate], plate); // a point, as some programs write it
+});
+
 // The form before LWPOLYLINE: each corner is an entity. The handles do not matter, and the first point is a dummy.
 const oldStyle = (closed, list, { flags = 0, more = [], corner = [], end = [["SEQEND"]] } = {}) =>
   [["POLYLINE", 8, "0", 66, 1, 70, closed + flags, 10, 0, 20, 0, 30, 0, ...more],
@@ -1625,13 +1722,23 @@ test("an old-style DXF polyline is the outline that it draws", async () => {
   await same(withBlocks([["P", [0, 0], oldStyle(1, corners)]], [put("P", 5, 7)]), [outline(1, ...corners.map(([x, y]) => [x + 5, y + 7]))]);
 
   const refused = (list, reason) => assert.rejects(drawn(list, plate), reason);
-  // 3D, meshes and fitted curves, for the whole or for one corner, and widths
-  for (const flags of [2, 4, 8, 16, 64]) await refused(oldStyle(1, corners, { flags }), /^Error: Unsupported DXF entity POLYLINE in 3D, with a width/);
+  // Meshes, splines without their points, a corner that is not of such a polyline, and widths
+  for (const flags of [4, 16, 64]) await refused(oldStyle(1, corners, { flags }), /^Error: Unsupported DXF entity POLYLINE that is a mesh or has a width/);
   for (const flag of [1, 8, 16, 32, 128]) await refused(oldStyle(1, corners, { corner: [70, flag] }), /Unsupported DXF entity POLYLINE/);
   await refused(oldStyle(1, corners, { more: [40, 2] }), /Unsupported DXF entity POLYLINE/);
   await refused(oldStyle(1, corners, { corner: [41, 2] }), /Unsupported DXF entity POLYLINE/);
   await refused(oldStyle(1, corners).with(2, ["VERTEX", 8, "0", 10, 100, 20, 0, 30, 5]), /has a POLYLINE outside it/);
   assert.deepEqual(await drawn(oldStyle(1, corners, { more: [39, 5] }), oldStyle(1, corners, { more: [39, 8] })), [["POLYLINE 2f", "thickness (mm)", "5", "8"]]);
+  // A curve that was fitted to the corners has them and more, and a spline has its frame between its points.
+  const marked = (flags, list, closed = 1) => oldStyle(closed, list.map(([p]) => p), { flags }).map((e, i) => (i && list[i - 1] ? [...e, 70, list[i - 1][1]] : e));
+  await same(marked(2, arcs.map((p, i) => [p, i % 3])), [bent(1, ...arcs)]);
+  await same(marked(4, [[[-9, -9], 16], ...corners.map((p) => [p, 8]), [[999, 9], 16]]), [outline(1, ...corners)]);
+  await refused(marked(4, [...corners.map((p) => [p, 8]), [[1, 1], 0]]), /Unsupported DXF entity POLYLINE/);
+  await refused(marked(4, corners.map((p) => [p, 16])), /wrong number of corners/);
+  await refused(marked(4, [[[9, 9], 16], ...Array.from({ length: 10_001 }, (_, i) => [[i, 1], 8])]), /too many corners/);
+  // One that can have heights and has none
+  await same(marked(8, corners.map((p) => [p, 32])), [outline(1, ...corners)]);
+  await refused(marked(8, corners.map((p) => [p, 32])).with(2, ["VERTEX", 8, "0", 10, 100, 20, 0, 30, 5, 70, 32]), /has a POLYLINE outside it/);
   // Real drawings hold such heights and directions. They are flat.
   await same([...oldStyle(1, corners, { corner: [30, -0.0003915553], more: [210, 0, 220, 5.8e-7, 230, 0.9999999999998319] })], [outline(1, ...corners)]);
   await refused(oldStyle(1, corners, { corner: [30, 0.002] }), /has a POLYLINE outside it/);

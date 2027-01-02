@@ -1,7 +1,7 @@
 import { Curve, Matrix4, TubeGeometry, Vector3 } from "three";
-import { fromGeometry } from "./parts.ts";
-import { describe, marks, type Drawing, type Entity, type Point, type Shape } from "./entities.ts";
-import { behind, blockName, counter, placed, places, polyline, tooMany, turned, type Block, through, type Insert, type Place, type Raw } from "./blocks.ts";
+import { fromGeometry, numbers } from "./parts.ts";
+import { describe, marks, sameHeight, type Drawing, type Entity, type Point, type Shape } from "./entities.ts";
+import { behind, blockName, counter, face, isDrawn, placed, places, polyline, tooMany, turned, type Block, through, type Insert, type Place, type Raw } from "./blocks.ts";
 import { maxParts, maxShapes } from "./limits.ts";
 import { ellipse } from "./ellipse.ts";
 import { fitted, spline } from "./spline.ts";
@@ -16,7 +16,7 @@ import { Unsupported } from "./unsupported.ts";
 const compared = new Set(["LINE", "CIRCLE", "ARC", "ELLIPSE", "LWPOLYLINE", "SPLINE", "INSERT"]);
 // The other entities of the DXF reference. Any other name is damage, or an entity of an application.
 const known = new Set(
-  ("3DFACE 3DSOLID ACAD_PROXY_ENTITY BODY DGNUNDERLAY DWFUNDERLAY EXTRUDEDSURFACE HELIX LIGHT LOFTEDSURFACE " +
+  ("3DSOLID ACAD_PROXY_ENTITY BODY DGNUNDERLAY DWFUNDERLAY EXTRUDEDSURFACE HELIX LIGHT LOFTEDSURFACE " +
     "MESH MLINE NURBSURFACE OLE2FRAME OLEFRAME PDFUNDERLAY PLANESURFACE POLYLINE REGION REVOLVEDSURFACE " +
     "SHAPE SUN SURFACE SWEPTSURFACE VERTEX VIEWPORT").split(" "),
 );
@@ -124,13 +124,15 @@ export function drawing(text: string, unit: Unit | number, sheet?: Sheet, placel
     held = 0, // entities in blocks
     corners = 0, // and of old-style polylines there
     refused: Unsupported | undefined,
-    height: number | undefined; // of the plane that the whole drawing lies in
+    height: number | undefined, // of the first shape. Mostly the whole drawing lies there
+    several = false;
   let items: Drawing["items"] = new Map(),
     reading = false, // true for a block by itself, not where it is placed
     members: Entity[] = []; // the entities of the block that is being placed
   const order: Drawing["order"] = [],
     definitions: Drawing["definitions"] = new Map(),
     left: Drawing["left"] = new Map(),
+    lifted: NonNullable<Drawing["lifted"]> = new Map(),
     skipped: Drawing["skipped"] = new Map(),
     digits: Digits = new Map(),
     cuts = new Map<Raw["data"], Cut[]>(),
@@ -202,13 +204,16 @@ export function drawing(text: string, unit: Unit | number, sheet?: Sheet, placel
     if (!left.has(noun)) left.set(noun, []);
     // A thousandth of a millimeter is no move. The offset keeps round numbers off the edges.
     const place = at?.matrix.map((v, i) => Math.floor(v * (i < 4 ? 1e6 : 1e3) + 0.37)).join();
-    left.get(noun)!.push(at ? [...piece, at.layer, place!, ...(at.loose ? ["rounded"] : [])] : piece);
+    const all = at ? [...piece, at.layer, place!, ...(at.loose ? ["rounded"] : [])] : piece;
+    left.get(noun)!.push(all);
+    const level = Math.floor((at?.z ?? 0) * 1e3 + 0.37);
+    if (level) lifted.set(all, level);
   }
   // A block from another file, which is not opened: the name of that file, and how it is placed.
   function linked(raw: Raw, at?: Place) {
     const base = blocks.get(blockName(data));
     if (!base || base.entities.length || !(Number(base.data.get(70)?.[0]) & 12)) return;
-    const all = (from: Raw["data"], codes: number[], otherwise = 0) => codes.map((code) => (from.has(code) ? readNumber(from.get(code)![0]) : otherwise));
+    const all = (from: Raw["data"], codes: number[], otherwise = 0) => codes.map((code) => (from.has(code) ? readNumber(from.get(code)![0], code) : otherwise));
     const sizes = all(data, [41, 42], 1), times = [grid(70), grid(71)], lengths = [...all(data, [44, 45]).map((gap, i) => (times[i] > 1 ? gap : 0)), ...sizes];
     const place = all(data, [10, 20]).map((v, i) => v * scale + (sheet && !at && !onPaper() ? sheet.move[i] : 0));
     raw.text ??= { text: [
@@ -243,7 +248,7 @@ export function drawing(text: string, unit: Unit | number, sheet?: Sheet, placel
     if (Number(data.get(60)?.[0]) === 1) return skip("hidden shape"); // such as those of the other states of a dynamic block
     if (!shown && !known.has(type)) throw new Error("Unknown DXF entity. Export the file again.");
     if (!shown) {
-      const what = "DXF entity " + type + (type === "POLYLINE" ? " in 3D, with a width or with a fitted curve" : type === "VIEWPORT" ? " in model space or a block" : "");
+      const what = "DXF entity " + type + (type === "POLYLINE" ? " that is a mesh or has a width" : type === "VIEWPORT" ? " in model space or a block" : "");
       return refuse("Unsupported " + what + ". Export lines, arcs, circles, ellipses, splines or lightweight polylines.");
     }
     const get = (k: number, i = 0) => data.get(k)?.[i];
@@ -275,7 +280,8 @@ export function drawing(text: string, unit: Unit | number, sheet?: Sheet, placel
       );
     }
     // Some programs draw a flat part at the height where it is cut. Then everything has that height.
-    if (!raw.flat || Math.abs(raw.height! - (at ? 0 : (height ??= raw.height!))) > 1e-3) refuse("Use flat DXF model space. The file has a " + (raw.label ?? type) + " outside it.");
+    const z = +((at?.z ?? 0) + (at?.up ?? 1) * raw.height!).toPrecision(12);
+    if (!raw.flat) refuse("Use flat DXF model space. The file has a " + (raw.label ?? type) + " outside it.");
     const here = at ?? whole,
       to = back ? behind(here) : here;
     const own = get(5) ?? "#" + (index + 1),
@@ -284,7 +290,7 @@ export function drawing(text: string, unit: Unit | number, sheet?: Sheet, placel
     // Each entity of a block repeats these.
     if ([own, layer, type === "INSERT" ? get(2) : ""].some((name) => name && name.length > longest)) throw new Error("A DXF name is too long. A layer, handle or block name cannot be read.");
     if (at && layer === "0") layer = at.layer; // such an entity is on the layer of its block
-    if (type === "INSERT") return insert(own, layer, back, at);
+    if (type === "INSERT") return insert(own, layer, back, z, at);
     if (type === "LWPOLYLINE" && val(90) !== data.get(10)?.length) throw new Error("A polyline in the DXF lists the wrong number of corners. Export the drawing again."); // corners would be lost
     // A polyline with one corner draws nothing.
     if (type === "LWPOLYLINE" && val(90) === 1) return leave("single-point polyline", [[layerOf(get(8)), mm(10), mm(20)].join("\n")], at);
@@ -311,6 +317,11 @@ export function drawing(text: string, unit: Unit | number, sheet?: Sheet, placel
       if (bulges.some((b) => b)) round();
       const flags = get(70) === undefined ? 0 : val(70);
       ({ shape, path: points } = outline(corners, bulges, !!(flags & 1), scale));
+      const hides = raw.label === "3DFACE" ? val(71) : 0, near = ([x, y]: Point, [u, v]: Point) => Math.hypot(x - u, y - v) < 1e-5;
+      if (hides) {
+        const list = shape.points;
+        shape.hidden = list.map((p, i) => corners.some((q, k) => hides & (1 << k) && near(p, q) && near(list[(i + 1) % list.length], corners[(k + 1) % n])));
+      }
       course = () => corners.flatMap((p, i) => [p, middle(p, corners[(i + 1) % n], bulges[i])]);
     } else if (type === "SPLINE") {
       const all = <T>(k: number, read: (k: number, i: number) => T) => (data.get(k) ?? []).map((_, i) => read(k, i));
@@ -376,7 +387,7 @@ export function drawing(text: string, unit: Unit | number, sheet?: Sheet, placel
       stroke: reading ? undefined : { points, radius },
       handle,
       layer,
-      shape,
+      shape, z,
       cuts: cuts.get(raw.data),
       course,
       cell: at?.cell,
@@ -384,10 +395,11 @@ export function drawing(text: string, unit: Unit | number, sheet?: Sheet, placel
       within: at?.within,
     };
     items.set(handle, item);
+    if (!reading && !sameHeight(z, (height ??= z))) several = true;
     if (!at) order.push(item);
     else if (!reading) members.push(item);
   }
-  function insert(own: string, layer: string, back: boolean, outer?: Place) {
+  function insert(own: string, layer: string, back: boolean, z: number, outer?: Place) {
     const raw = { type, data, written, line: now.line },
       definition = blocks.get(blockName(data));
     if (!blocks.size && lines.some((line, i) => line.trim() === "BLOCK" && lines[i - 1]?.trim() === "0"))
@@ -424,7 +436,10 @@ export function drawing(text: string, unit: Unit | number, sheet?: Sheet, placel
     };
     const key = blockName(data);
     if (!outer) members = [];
-    const laid = (place: Place) => ({ ...(whole && !outer ? through(whole, place) : place), loose: outer?.loose || loose.has(raw.data) });
+    const up = (outer?.up ?? 1) * side * read(data, 43, 1);
+    const level = +(z - (outer?.z ?? 0)).toFixed(3) + 0; // in the block around it
+    const laid = (place: Place) => ({ ...(whole && !outer ? through(whole, place) : place), z, up,
+      within: place.within?.map((one, i, { length }) => (i === length - 1 ? { ...one, spot: one.spot + "," + level } : one)), loose: outer?.loose || loose.has(raw.data) });
     for (const at of places(placed, outer).map(laid)) definition!.entities.forEach((raw, i) => entity(raw, at, i));
     if (outer || !members.length) return;
     const { columns, rows, name } = placed,
@@ -436,7 +451,7 @@ export function drawing(text: string, unit: Unit | number, sheet?: Sheet, placel
       key, name, handle: own, layer, matrix, at, scale: [placed.scale[0], flip * placed.scale[1]],
       angle: +turn(angle).toPrecision(12),
       grid: columns * rows > 1 ? `${columns} × ${rows} every ${gap.join(", ")}` : "",
-      members,
+      members, z,
     });
     if (!definitions.has(key)) definitions.set(key, define(definition!, placed.base));
   }
@@ -462,8 +477,12 @@ export function drawing(text: string, unit: Unit | number, sheet?: Sheet, placel
         if (cuts.size) cuts.set(raw.data, [chain.raw.data, ...chain.corners].flatMap((from) => cuts.get(from) ?? []));
         chain = undefined;
       } else if (chain && type !== "VERTEX") throw new Error("Incomplete DXF polyline. Its end marker (SEQEND) is missing. Export the drawing again.");
+      if (type === "3DFACE") {
+        raw = face(raw);
+        if (cuts.has(data)) cuts.set(raw.data, cuts.get(data)!);
+      }
       if (chain) {
-        if (chain.corners.length <= maxCorners) chain.corners.push(data); // one too many is enough to refuse it
+        if (chain.corners.length <= maxCorners && isDrawn(data, chain.raw)) chain.corners.push(data); // one too many is enough to refuse it
       } else if (type === "POLYLINE") chain = { raw, corners: [] };
       else if (type && section === "ENTITIES") {
         entity(raw);
@@ -541,7 +560,7 @@ export function drawing(text: string, unit: Unit | number, sheet?: Sheet, placel
     digits,
     scale,
     stated,
-    height,
+    height, several, lifted,
     notes: [
       "DXF centerlines in millimeters. Entities match by geometry, then by handle, then by position. The preview uses a fixed stroke width. Styles, dimensions and tolerances are excluded.",
       ...([...items.values()].some(({ shape }) => shape.curve?.ends)

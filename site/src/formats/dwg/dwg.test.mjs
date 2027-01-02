@@ -60,7 +60,7 @@ test("what the library would leave out or what is not drawn is said", async () =
   await assert.rejects(read(wall(1)), refused(/AutoCAD Architecture/));
   await read(wall(0));
   await assert.rejects(read(drawn(entity("3DSOLID", 5, "30", 8, "0"))), refused(/^This DWG holds 3D solids, .* as STEP\.$/));
-  await assert.rejects(read(drawn(entity("3DFACE", 5, "30", 8, "0"))), refused(/^Unsupported DWG entity 3DFACE/));
+  await assert.rejects(read(drawn(entity("REGION", 5, "30", 8, "0"))), refused(/^Unsupported DWG entity REGION/));
   await assert.rejects(read(dxf(...section("ENTITIES"))), refused(/^The drawing is empty\.$/));
   await assert.rejects(read(drawn(entity("CIRCLE", 5, "30", 8, "0", 10, 0, 20, 0))), /^Error: A shape in the DWG lacks a value \(CIRCLE\)\. Export it again\.$/);
   await assert.rejects(read(drawn(entity("NEWSHAPE", 5, "30", 8, "0", 60, 1, 40, "nan"))), /^Error: A number in the DWG cannot be read\. Export it again\.$/);

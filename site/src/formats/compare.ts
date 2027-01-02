@@ -14,7 +14,7 @@ import { dwgVersion, inDwg, sourceText, withoutLine } from "./dwg/dwg.ts";
 import { isBinary } from "./dxf/binary.ts";
 import { filledBlocks, lentUnit } from "./dwg/older.ts";
 import { matchDrawings } from "./placements.ts";
-import { tolerance, type Drawing } from "./entities.ts";
+import { raise, raiseLeft, tolerance, type Drawing } from "./entities.ts";
 import { resolveOcctParams, type PrecisionTier } from "../approx/flatten.ts";
 import { toolbox } from "./apertures.ts";
 import { boardRemarks, closer } from "./gerber/boardLayers.ts";
@@ -306,6 +306,10 @@ async function compareOnce(
         }
         const rounded = sameDecimals(old, now), laid = rounded ? { ...rounded, found: undefined } : laidOut(old, now), { found } = laid;
         const [a, b] = cut ? sameJoins(laid.a, laid.b) : [laid.a, laid.b];
+        // With one height in each, both are flat. Otherwise the heights count, unless the other type has none.
+        const several = [old, now].some(({ drawing }) => drawing.several), heights = [old, now].map(({ drawing }) => +(drawing.height ?? 0).toFixed(3));
+        if (several && !cut) raise([a, b, old.drawing, now.drawing]);
+        if (!cut && (several || heights[0] === heights[1])) raiseLeft([a, b]);
         const result = records(rounded ? old.drawing : a, matchDrawings(a, b)),
           left = mixed ? undefined : comparePieces(a.left, b.left, !found?.turn && !found?.mirrored);
         result.report.threshold_mm = tolerance;
@@ -327,8 +331,10 @@ async function compareOnce(
           (mixed ? new Map([...skipped, ...[...left].map(([noun, list]) => [noun, list.length] as const)]) : skipped));
         const skipped = notCompared(was, is);
         if (skipped) remark(result.report, skipped);
-        const heights = [old, now].map(({ drawing }) => +(drawing.height ?? 0).toFixed(3));
-        if (heights[0] !== heights[1]) remark(result.report, {
+        if (several && cut) remark(result.report, {
+          kind: "not_compared", text: "There are shapes at several heights. They are compared as flat.", differs: false,
+        });
+        if (!several && heights[0] !== heights[1]) remark(result.report, {
           kind: "not_compared", text: `The old drawing lies at a height of ${heights[0]} mm and the new one at ${heights[1]} mm. They are compared as flat.`, differs: true,
         });
         for (const said of cutFileRemarks(old.drawing, now.drawing, cut)) remark(result.report, said);

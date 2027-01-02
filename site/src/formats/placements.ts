@@ -3,7 +3,7 @@ import type { Joined, Document, RecordItem } from "./records.ts";
 import type { EntityChange } from "../types.ts";
 import { outlineChange } from "./corners.ts";
 import { count } from "./remarks.ts";
-import { bounds, marks, pairEqual, pairRest, Pairs, valuesOf, type Drawing, type Entity, type Point } from "./entities.ts";
+import { bounds, marks, pairEqual, pairRest, Pairs, heightText, sameHeight, valuesOf, type Drawing, type Entity, type Point } from "./entities.ts";
 
 // A block that is placed in the drawing itself, not in another block.
 export type Placement = {
@@ -17,6 +17,8 @@ export type Placement = {
   scale: Point;
   grid: string; // rows and columns, or empty
   members: Entity[];
+  z?: number; // the height that it has in the file, in mm
+  height?: number; // and when the heights of two drawings are compared
   exact?: Placement; // as its file has it, when this one was rounded for the comparison
 };
 
@@ -65,10 +67,11 @@ function twins(base: Drawing["definitions"], head: Drawing["definitions"]) {
 }
 
 // A placement as an entity: its origin and both axes, as long as the block is wide.
-function asEntity({ handle, layer, matrix: [a, b, c, d, e, f] }: Placement, key: string, reach: number): Entity {
+function asEntity({ handle, layer, height, matrix: [a, b, c, d, e, f] }: Placement, key: string, reach: number): Entity {
   const points: Point[] = [[e, f], [e + a * reach, f + b * reach], [e + c * reach, f + d * reach]];
   const fields = new Map(points.map((p, i) => ["point " + (i + 1) + " (mm)", p.join(", ")]));
-  return { name: "", level: "block", fields: fields.set("layer", layer), parts: [], handle, layer, shape: { kind: "INSERT " + key, points }, course: () => points };
+  if (height !== undefined) fields.set("height (mm)", heightText(height));
+  return { name: "", level: "block", fields: fields.set("layer", layer), parts: [], handle, layer, shape: { kind: "INSERT " + key, points, height }, course: () => points };
 }
 function reach(list: Entity[]) {
   const [low, high] = bounds(list.flatMap(({ shape }) => marks(shape)));
@@ -79,10 +82,12 @@ function reach(list: Entity[]) {
 function placeWords(p: Placement, q: Placement) {
   const angle = p.angle !== q.angle,
     scale = p.scale.join() !== q.scale.join(),
-    grid = p.grid !== q.grid;
+    grid = p.grid !== q.grid,
+    height = !sameHeight(p.height, q.height);
   return [p, q].map((one) =>
     [
       one.at.join(", "),
+      height && `height ${heightText(one.height)} mm`,
       angle && "turned " + one.angle + "°",
       scale && "scaled " + (one.scale[0] === one.scale[1] ? one.scale[0] : one.scale.join(" × ")),
       grid && (one.grid || "once"),
@@ -242,17 +247,17 @@ export function matchDrawings(base: Drawing, head: Drawing): Document {
   }
   for (const [list, category] of [[gone, "removed"], [come, "added"]] as const)
     for (const p of list) joined.push({ name: title(p), category, ids: p.members.map(id) });
-  // An outline is one row, unless one value says it all or its block does.
+  // An outline is one row, unless one value says it all or its block does. These do not belong to its corners.
+  const apart = ["thickness (mm)", "height (mm)", "hidden edges"];
   const spoken = new Set(joined.flatMap(({ ids }) => ids));
   for (const [key, a] of base.items) {
     const b = pairs.get(a);
     if (!b || spoken.has(key)) continue;
-    const values = changesOf(a, b), row = outlineChange(a, b, values.filter(({ field }) => field !== "layer" && field !== "thickness (mm)"));
+    const values = changesOf(a, b), row = outlineChange(a, b, values.filter(({ field }) => !["layer", ...apart].includes(field!)));
     if (!row) continue;
     joined.push({ ...row, ids: [key] });
     if (a.layer !== b.layer) joined.push({ name: b.name, category: "property_changed", field: "layer", before: a.layer, after: b.layer, ids: [key], entities: [] });
-    const thickness = values.find(({ field }) => field === "thickness (mm)");
-    if (thickness) joined.push({ ...thickness, ids: [key], entities: [] });
+    for (const value of values) if (apart.includes(value.field!)) joined.push({ ...value, ids: [key], entities: [] });
   }
   return { items, notes: head.notes, joined };
 }
