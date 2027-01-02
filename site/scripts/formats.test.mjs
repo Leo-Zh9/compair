@@ -1491,12 +1491,33 @@ test("a DXF number that differs by 0.0001 mm is the same, whatever the computer 
   for (const x of [0.3, 113.5]) assert.equal((await drawn([...plate, line(x, 5, 50, 5)], [...plate, line(+(x - 0.00011).toFixed(5), 5, 50, 5)])).length, 1);
 });
 
+test("a block from another file is left out, and compared by its file, layer and place", async () => {
+  const linked = (path, x, more = [], layer = "0") => withBlocks([["SITE", [0, 0], [], 70, 4, 1, path]], [frame, ["INSERT", 8, layer, 2, "SITE", 10, x, 20, 0, ...more]]);
+  const both = (...pair) => compare(...pair.map((p) => (Array.isArray(p) ? dxf(p) : p)), noCad);
+  const said = async (a, b) => { const { report } = await both(a, b); assert.deepEqual(report.changes, []); return report.remarks[0].text; };
+  const old = linked("C:\\plans\\site.dwg", 5);
+  assert.equal(await said(old, linked("../site.dwg", 5)), "Left out: 1 external reference. The same in both files.");
+  for (const other of [linked("site-2.dwg", 5), linked("site.dwg", 6), linked("site.dwg", 5, [50, 90]), linked("site.dwg", 5, [41, 2]), linked("site.dwg", 5, [], "B")])
+    assert.equal(await said(old, other), "Left out: 1 external reference. 1 external reference differs.");
+  const inside = (x) => withBlocks([["SITE", [0, 0], [], 70, 4, 1, "site.dwg"], ["ROOM", [0, 0], [circle(0, 0), put("SITE", x, 0)]]], [frame, put("ROOM", 0, 0)]);
+  assert.match(await said(inside(1), inside(2)), /1 external reference differs/);
+  // The same drawing in inches, on a layout, and on a sheet that was turned
+  const inches = (scale, size) => { const { name, bytes } = withBlocks([["SITE", [0, 0], [], 70, 4, 1, "site.dwg"]], [outline(1, ...corners.map((p) => p.map((v) => v / scale))), put("SITE", 50.8 / scale, 0, 41, size, 42, size)]);
+    return file(name, `0\nSECTION\n2\nHEADER\n9\n$INSUNITS\n70\n${scale === 1 ? 4 : 1}\n0\nENDSEC\n` + new TextDecoder().decode(bytes)); };
+  assert.equal(await said(inches(1, 1), inches(25.4, 1 / 25.4)), "Left out: 1 external reference. The same in both files.");
+  assert.equal(await said(inches(1, 1), inches(25.4, 1)), "Left out: 1 external reference. 1 external reference differs.");
+  const title = (path) => withBlocks([["SITE", [0, 0], [], 70, 4, 1, path]], [frame, put("SITE", 0, 0, 67, 1)]);
+  assert.match(await said(title("a.dwg"), title("b.dwg")), /1 external reference differs/);
+  // Shapes that the drawing holds itself are never left out.
+  for (const flags of [16, 32, 36]) await assert.rejects(both(withBlocks([["SITE", [0, 0], [circle(0, 0)], 70, flags]], [frame, put("SITE", 0, 0)]), plate), /in another file/);
+  await assert.rejects(both(withBlocks([["SITE", [0, 0], [], 70, 4]], [put("SITE", 0, 0)]), plate), /^Error: The drawing has only external references\.$/);
+});
+
 test("a DXF block that cannot be placed is refused before it is expanded", async () => {
   const hole = ["HOLE", [0, 0], [circle(0, 0)]];
   const refuses = (blocks, entities, reason) => assert.rejects(drawn(withBlocks(blocks, entities), plate), reason);
   await refuses([], [frame, put("GONE", 0, 0)], /does not define/);
   await refuses([["A", [0, 0], [put("B", 0, 0)]], ["B", [0, 0], [put("A", 0, 0)]]], [frame, put("A", 0, 0)], /contains itself/);
-  await refuses([[...hole, 70, 4]], [frame, put("HOLE", 0, 0)], /in another file/);
   await refuses([hole], [frame, put("HOLE", 0, 0, 41, 0)], /Invalid DXF block/);
   await refuses([["A", [0, 0], [[...circle(0, 0), 67, 1]]]], [frame, put("A", 0, 0)], /has a CIRCLE outside it/);
   await refuses([hole], [frame, put("HOLE", 0, 0, 230, 0.5)], /has a INSERT outside it/);

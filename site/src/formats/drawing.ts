@@ -48,6 +48,7 @@ const nameable = new Set([...compared, ...known, ...annotations.keys(), ...unsee
 // Handles and references to them differ between two exports of the same drawing.
 const reference = (code: number) =>
   [5, 102, 105, 480, 481, 999, 1005].includes(code) || (code >= 320 && code < 370) || (code >= 390 && code < 400);
+const fileName = (path: string) => path.replace(/^.*[\\/]/, "");
 const numeric = (code: number) => (code >= 10 && code < 100) || (code >= 110 && code < 180) || (code >= 210 && code < 240);
 const extra = (code: number) => (code >= 460 && code < 470) || (code >= 1010 && code < 1060); // numbers of color gradients, and those that programs add
 // Whether an annotation or a dimension style holds a length under this code, which is then compared in mm. Every
@@ -203,6 +204,20 @@ export function drawing(text: string, unit: Unit | number, sheet?: Sheet, placel
     const place = at?.matrix.map((v, i) => Math.floor(v * (i < 4 ? 1e6 : 1e3) + 0.37)).join();
     left.get(noun)!.push(at ? [...piece, at.layer, place!, ...(at.loose ? ["rounded"] : [])] : piece);
   }
+  // A block from another file, which is not opened: the name of that file, and how it is placed.
+  function linked(raw: Raw, at?: Place) {
+    const base = blocks.get(blockName(data));
+    if (!base || base.entities.length || !(Number(base.data.get(70)?.[0]) & 12)) return;
+    const all = (from: Raw["data"], codes: number[], otherwise = 0) => codes.map((code) => (from.has(code) ? readNumber(from.get(code)![0]) : otherwise));
+    const sizes = all(data, [41, 42], 1), times = [grid(70), grid(71)], lengths = [...all(data, [44, 45]).map((gap, i) => (times[i] > 1 ? gap : 0)), ...sizes];
+    const place = all(data, [10, 20]).map((v, i) => v * scale + (sheet && !at && !onPaper() ? sheet.move[i] : 0));
+    raw.text ??= { text: [
+      fileName(base.data.get(1)?.[0] || data.get(2)![0]).toUpperCase(), (data.get(8)?.[0] ?? "0").toUpperCase(), ...times,
+      ...[...lengths.map((v) => (placeless ? Math.abs(v) : v) * scale), ...all(base.data, [10, 20]).map((v) => v * scale),
+        ...(placeless ? [] : [...place, ...all(data, [50, 30]), ...all(data, [230], 1)])].map((v) => +round(v, 1e-4)),
+    ].join("\n") };
+    return raw.text;
+  }
   // Read one entity. Inside a block, at says where the block puts it and index is its place there.
   function entity(raw: Raw, at?: Place, index = items.size) {
     ({ type, data, written } = raw);
@@ -214,6 +229,11 @@ export function drawing(text: string, unit: Unit | number, sheet?: Sheet, placel
       const style = type === "IMAGE" ? pictureOf(data.get(340)?.[0])
         : [/DIMENSION$/, /^LEADER$/, /^TOLERANCE$/].some((kind) => kind.test(type)) && styles.get(styleName(3) || "STANDARD"); // the default of the format
       return leave(noun, style ? [raw.text, style] : [raw.text], at);
+    }
+    const file = type === "INSERT" && linked(raw, at);
+    if (file) {
+      sound();
+      return leave("external reference", [file], at);
     }
     const other = unseen.get(type);
     if (other !== undefined && (type !== "VIEWPORT" || (!at && onPaper())))
@@ -455,7 +475,7 @@ export function drawing(text: string, unit: Unit | number, sheet?: Sheet, placel
       }
       else if (type === "ENDBLK") block = undefined;
       else if (type && section === "BLOCKS") block?.entities.push(raw);
-      else if (type === "IMAGEDEF") pictureOf(data.get(5)?.[0]).text = (data.get(1)?.[0] ?? "").replace(/^.*[\\/]/, "");
+      else if (type === "IMAGEDEF") pictureOf(data.get(5)?.[0]).text = fileName(data.get(1)?.[0] ?? "");
       else if (type === "DIMSTYLE") styles.set(styleName(2), { text: written.join("\n") });
       data = new Map();
       written = [];
