@@ -3,7 +3,7 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
-const kinds = { "own-files": "own files", sample: "samples", "pull-request": "pull requests", action: "Action", "command-line": "command line" };
+const kinds = { "own-files": "own files", "pull-request": "pull requests", action: "Action", "command-line": "command line" };
 
 /** The table from the hash as Redis sends it: field, value, field, value. */
 export function table(hash) {

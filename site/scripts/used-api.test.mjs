@@ -10,7 +10,7 @@ const chrome = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KH
 let visitors = 0;
 
 // A header set to null is left out. Every request has an address of its own, unless it is given.
-function request(body = "sample", changed = {}) {
+function request(body = "own-files", changed = {}) {
   const headers = {
     origin: site,
     "user-agent": chrome,
@@ -55,7 +55,7 @@ function empty(response) {
 }
 
 test("each kind is written with its day", async () => {
-  for (const kind of ["own-files", "sample", "pull-request"])
+  for (const kind of ["own-files", "pull-request"])
     assert.deepEqual(await written(request(kind)), [`2026-10-05 ${kind}`]);
 });
 
@@ -74,33 +74,33 @@ test("the Action and the command line count without a browser, and only they do"
 
 test("the day changes at midnight UTC", async () => {
   const midnight = Date.UTC(2027, 0, 1);
-  assert.deepEqual(await written(request(), midnight - 1), ["2026-12-31 sample"]);
-  assert.deepEqual(await written(request(), midnight), ["2027-01-01 sample"]);
+  assert.deepEqual(await written(request(), midnight - 1), ["2026-12-31 own-files"]);
+  assert.deepEqual(await written(request(), midnight), ["2027-01-01 own-files"]);
 });
 
 test("only the exact name of a kind counts", async () => {
-  for (const body of ["", "x", "Sample", "sample ", "sample\n", '"sample"', "own-file", "sample,sample", "pull-requests", "constructor"])
+  for (const body of ["", "x", "sample", "Own-files", "own-files ", "own-files\n", '"own-files"', "own-file", "pull-requests", "constructor"])
     assert.deepEqual(await written(request(body)), [], JSON.stringify(body));
 });
 
 test("a large body is not read, and a missing length is no reason to lose a count", async () => {
-  assert.deepEqual(await written(request("sample", { "content-length": null })), ["2026-10-05 sample"]);
+  assert.deepEqual(await written(request("own-files", { "content-length": null })), ["2026-10-05 own-files"]);
   for (const length of ["13", "1000000", "Infinity"]) {
-    const sent = request("sample", { "content-length": length });
+    const sent = request("own-files", { "content-length": length });
     assert.deepEqual(await written(sent), [], String(length));
     assert.equal(sent.bodyUsed, false, String(length));
   }
 });
 
 test("only the site itself counts, at its present address and the one before", async () => {
-  for (const origin of [site, "https://compair-cad.vercel.app"]) assert.equal((await written(request("sample", { origin }))).length, 1);
+  for (const origin of [site, "https://compair-cad.vercel.app"]) assert.equal((await written(request("own-files", { origin }))).length, 1);
   for (const origin of [null, "null", "", SITE_URL, site.replace("https", "http"), "https://compair-git-main-leo.vercel.app",
     "https://leo-zh9.github.io", site + ".evil.com", site + ":8443", "http://localhost:3000"])
-    assert.deepEqual(await written(request("sample", { origin })), [], String(origin));
+    assert.deepEqual(await written(request("own-files", { origin })), [], String(origin));
 });
 
 test("a request without an address does not count", async () => {
-  for (const address of [null, ""]) assert.deepEqual(await written(request("sample", { "x-real-ip": address })), []);
+  for (const address of [null, ""]) assert.deepEqual(await written(request("own-files", { "x-real-ip": address })), []);
 });
 
 test("browsers count", async () => {
@@ -117,7 +117,7 @@ test("browsers count", async () => {
     "Mozilla/5.0 (Linux; Android 11; CUBOT NOTE 20) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Mobile Safari/537.36",
     "Mozilla/5.0 (Linux; Android 9; CUBOT_X19 Build/PPR1) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/99.0.0.0 Mobile Safari/537.36",
     "Mozilla/5.0 (Linux; Android 12; Cubot) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Mobile Safari/537.36",
-  ]) assert.equal((await written(request("sample", { "user-agent": agent }))).length, 1, agent);
+  ]) assert.equal((await written(request("own-files", { "user-agent": agent }))).length, 1, agent);
 });
 
 test("bots, link previews and scripts do not count", async () => {
@@ -131,20 +131,20 @@ test("bots, link previews and scripts do not count", async () => {
     "Slackbot-LinkExpanding 1.0", "Twitterbot/1.0", "TelegramBot (like TwitterBot)", "facebookexternalhit/1.1", "WhatsApp/2.23.20.0",
     "curl/8.7.1", "Wget/1.21", "python-requests/2.32", "Python-urllib/3.12", "node", "node-fetch/1.0", "undici",
     "axios/1.7.2", "Go-http-client/2.0", "Playwright/1.50", "puppeteer", "selenium/4.0",
-  ]) assert.deepEqual(await written(request("sample", { "user-agent": agent })), [], String(agent));
+  ]) assert.deepEqual(await written(request("own-files", { "user-agent": agent })), [], String(agent));
 });
 
 test("an address counts ten times a minute", async () => {
   const mine = { "x-real-ip": "192.0.2.1" };
   const total = async (now, times) => {
     let rows = 0;
-    for (let i = 0; i < times; i++) rows += (await written(request("sample", mine), now)).length;
+    for (let i = 0; i < times; i++) rows += (await written(request("own-files", mine), now)).length;
     return rows;
   };
   const start = noon + MINUTE;
   assert.equal(await total(start, 10), 10);
   assert.equal(await total(start + MINUTE - 1, 2), 0);
-  assert.equal((await written(request("sample", { "x-real-ip": "192.0.2.2" }), start)).length, 1);
+  assert.equal((await written(request("own-files", { "x-real-ip": "192.0.2.2" }), start)).length, 1);
   assert.equal(await total(start + MINUTE, 12), 10);
 });
 
@@ -152,7 +152,7 @@ test("a refused request does not use up the limit", async () => {
   const mine = { "x-real-ip": "192.0.2.3" };
   const now = noon + 5 * MINUTE;
   for (let i = 0; i < 20; i++) await written(request("unknown", mine), now);
-  assert.equal((await written(request("sample", mine), now)).length, 1);
+  assert.equal((await written(request("own-files", mine), now)).length, 1);
 });
 
 test("the store gets one request with the kind and the day", async () => {
@@ -166,7 +166,7 @@ test("the store gets one request with the kind and the day", async () => {
     headers: { authorization: "Bearer secret-token", "content-type": "application/json" },
     body: '["HINCRBY","usage","2026-10-05 own-files",1]',
   });
-  await assert.rejects(redis("https://store.example", "x", async () => new Response("", { status: 401 })).add("sample", "2026-10-05"));
+  await assert.rejects(redis("https://store.example", "x", async () => new Response("", { status: 401 })).add("own-files", "2026-10-05"));
 });
 
 test("production writes and answers 204", async () => {
@@ -185,7 +185,7 @@ test("nothing is sent outside production, without the variables or for a refused
     [{ ...production, KV_REST_API_URL: "" }, request()],
     [{ ...production, KV_REST_API_TOKEN: "" }, request()],
     [production, request("unknown")],
-    [production, request("sample", { origin: null })],
+    [production, request("own-files", { origin: null })],
   ];
   for (const [env, sent] of cases) {
     const { result, calls, logged } = await world({ env }, () => POST(sent));

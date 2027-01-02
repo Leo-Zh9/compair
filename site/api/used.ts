@@ -1,7 +1,7 @@
 // Counts finished comparisons and runs by kind and day. Only the kind, the day and the count are stored.
 // Pages of the earlier address can still be open.
 const SITES = ["https://compair3d.vercel.app", "https://compair-cad.vercel.app"];
-const PAGES = ["own-files", "sample", "pull-request"] as const;
+const PAGES = ["own-files", "pull-request"] as const;
 // The GitHub Action, the compair program and review.mjs. They are no browsers and send no origin.
 const TOOLS = ["action", "command-line"] as const;
 const LONGEST = 12;

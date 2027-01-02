@@ -1008,7 +1008,6 @@ export function StudioApp() {
         if (meta.covers && open) setHiddenKeys(coverKeys(rev, meta.covers));
       }
       opts?.onInstall?.();
-      used("sample", id);
       setSampleId(id);
       // The view in a link belongs to the review that it opened.
       if (new URLSearchParams(location.search).get("sample") !== id)
