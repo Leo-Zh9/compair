@@ -47,7 +47,7 @@ function referencesOf(p: Placed, q: Placed) {
 }
 
 export function compareSchematics(a: Schematic, b: Schematic) {
-  const { program } = b, { box } = program, sameFormat = a.version === b.version || program.up;
+  const { program } = b, { box } = program, sameFormat = a.version === b.version || program.up || !!program.missing; // KiCad 5 and older write the same fields
   const { draw, row, edited, fieldEdits, documents, versions, skip } = collect(program, sameFormat, inEvery);
   const onSheet = (layer: string) => (layer ? " on sheet " + layer : ""); // where the file has several
 
@@ -308,5 +308,5 @@ export function compareSchematics(a: Schematic, b: Schematic) {
   const left = [a, b].map((one) => new Map(one.left)) as Pair<Schematic["left"]>;
   for (const noun of ["page number", "power symbol number", "automatic net name"])
     if (!leftPieces(...(left.map((all) => new Map([[noun, all.get(noun) ?? []]])) as typeof left))[0]?.differs) for (const all of left) all.delete(noun);
-  return { documents: documents("schematic", program.schematic), remarks: [...leftPieces(...left), ...versions()] };
+  return { documents: documents("schematic", program.schematic), remarks: [...(program.missing ? [{ kind: "not_compared" as const, text: program.missing, differs: false }] : []), ...leftPieces(...left), ...versions()] };
 }

@@ -21,7 +21,7 @@ const most = 3_000_000, deepest = 64;
 export function eagleFile(bytes: Uint8Array, wanted: "board" | "schematic"): Tag {
   if (bytes[0] === 0x10 && !(bytes[1] & 0x7f)) throw new Unsupported("The file is from before Eagle 6. Open it in a newer Eagle or in Fusion and save it.");
   const source = xmlText(bytes), start = source.slice(0, 4096);
-  if (/^\s*(?:EESchema|PCBNEW)/i.test(start)) throw new Unsupported(`The ${wanted} is from an old KiCad. Open it in KiCad 6 or later and save it.`);
+  if (/^\s*PCBNEW/i.test(start)) throw new Unsupported("The board is from an old KiCad. Open it in KiCad 6 or later and save it.");
   if (!/<eagle[\s>]/.test(start)) throw new Unsupported(`The file is not an Eagle ${wanted}. Only files from Eagle 6 or later are read.`);
   const root: Tag = { name: "", a: {}, children: [], text: "" }, stack = [root], parser = new SaxesParser();
   let n = 0;

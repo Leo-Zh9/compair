@@ -17,7 +17,7 @@ This guide describes Studio and `main`. The [workflow in the README](../README.m
 | URDF, expanded Xacro, Gazebo SDF, MuJoCo (`.xml`) | Links or bodies, joints, limits, axes, mass and inertia | See [robots](#robots) |
 | DXF, DWG (Beta), SVG, LightBurn (`.lbrn2`, `.lbrn`, Beta) | Lines, arcs, curves, outlines and blocks by layer | See [drawings](drawings.md) |
 | Gerber (`.gbr`, `.ger`, `.gtl`, `.gbl`, `.gts`, `.gbs`, `.gto`, `.gbo`, `.gtp`, `.gbp`, `.gko`, `.gm1`, `.g1` to `.g4`), drill (`.drl`, `.xln`) | Pads, tracks, areas, holes and slots of one layer | See [Gerber and drill files](boards.md#gerber-and-drill-files) |
-| KiCad boards (`.kicad_pcb`) and schematics (`.kicad_sch`) | Parts, tracks, vias, zones, symbols, wires and connections | See [boards](boards.md#kicad-boards) and [schematics](boards.md#kicad-schematics) |
+| KiCad boards (`.kicad_pcb`) and schematics (`.kicad_sch`, older `.sch`) | Parts, tracks, vias, zones, symbols, wires and connections | See [boards](boards.md#kicad-boards) and [schematics](boards.md#kicad-schematics) |
 | Eagle boards (`.brd`) and schematics (`.sch`) | The same, on all sheets | See [Eagle](boards.md#eagle-boards-and-schematics) |
 | GDSII (`.gds`, `.gdsii`, `.gds2`) | Shapes, paths, texts and placed cells, for each cell and layer | See [chip layouts](boards.md#chip-layouts) |
 

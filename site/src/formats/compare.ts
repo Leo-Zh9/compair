@@ -239,6 +239,8 @@ async function compareOnce(
   const start = performance.now();
   validate(settings);
   const family = kind(base.name);
+  if (family !== kind(head.name) && /schematic$/.test(family) && /schematic$/.test(kind(head.name)))
+    throw new Unsupported("One schematic is from KiCad and the other one from Eagle. Choose two from the same program.");
   if (family !== kind(head.name)) throw new Error("Select two models, two robot descriptions, two drawings, two GDSII layouts, or two boards or two schematics from the same program.");
   if (onlySdf(base.name, head.name)) throw new Unsupported(onlySdf(base.name, head.name));
   for (const file of [base, head]) {

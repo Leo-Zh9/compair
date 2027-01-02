@@ -132,7 +132,6 @@ test("what is left out never reads as no changes", async () => {
 
 test("old, damaged and other files are refused with the reason", async () => {
   const good = sheet(row()), refused = (other, why) => assert.rejects(compare(good, other), why);
-  await refused(file("EESchema Schematic File Version 4\n"), /before KiCad 6/);
   await refused(sheet(row(), { version: 20200310 }), /before KiCad 6/);
   await refused(file("(kicad_sch (paper A4))"), /does not say which KiCad version/);
   await refused(file(new TextDecoder().decode(good.bytes).slice(0, -40)), /damaged or cut off/);

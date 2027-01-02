@@ -98,6 +98,19 @@ function pin(list: Sexpr): Item {
   return one;
 }
 
+// A line under the words, as far as they go
+export function underlined(one: Item, size = 1.27): Item {
+  const a = (-one.turn * Math.PI) / 180, [x, y] = one.points[0], length = 0.8 * Math.max(1, one.name.length) * size;
+  one.lines = [[[x, y], [x + length * Math.cos(a), y + length * Math.sin(a)]], circle([x, y], 0.3, 4)];
+  return one;
+}
+// A junction is a ring, and a no-connect flag a cross.
+export function marked(one: Item): Item {
+  const [x, y] = one.points[0];
+  one.lines = one.kind === "junction" ? [circle([x, y], 0.4, 8)] : [[[x - 0.6, y - 0.6], [x + 0.6, y + 0.6]], [[x - 0.6, y + 0.6], [x + 0.6, y - 0.6]]];
+  return one;
+}
+
 export function schematic(source: string): Schematic {
   const found: Schematic = { program: kicad, version: 0, fields: new Map(), symbols: [], sheets: [], wires: [], marks: [], labels: [], texts: [], shapes: [], left: new Map() };
   const library = new Map<string, Definition>(), used = new Set<string>(), ids = new Map<string, Placed>(), uses: (readonly [string, Sexpr])[] = [];
@@ -205,14 +218,8 @@ export function schematic(source: string): Schematic {
     found.sheets.push(one);
   }
 
-  // A line under the words, as far as they go
-  function underline(list: Sexpr, one: Item): Item {
-    const a = (-one.turn * Math.PI) / 180, [x, y] = one.points[0], length = 0.8 * Math.max(1, one.name.length) * (numbers(child(child(child(list, "effects") ?? [""], "font") ?? [""], "size"))[0] ?? 1.27);
-    one.lines = [[[x, y], [x + length * Math.cos(a), y + length * Math.sin(a)]], circle([x, y], 0.3, 4)];
-    return one;
-  }
+  const underline = (list: Sexpr, one: Item) => underlined(one, numbers(child(child(child(list, "effects") ?? [""], "font") ?? [""], "size"))[0]);
 
-  if (/^\s*EESchema/i.test(source)) throw new Unsupported(tooOld);
   for (const list of sexprs(source, "kicad_sch", new Set(["data"]))) {
     const [kind] = list, first = String(list[1] ?? "");
     if (kind === "version") {
@@ -232,10 +239,9 @@ export function schematic(source: string): Schematic {
       const [x, y] = point(child(list, "at")), [width, height] = point(child(list, "size"));
       found.wires.push(item(list, "bus entry", "", [[x, y], [x + width, y + height]]));
     } else if (kind === "junction" || kind === "no_connect") {
-      const at = point(child(list, "at")), one = item(list, kind, "", [at]), [x, y] = at;
+      const one = item(list, kind, "", [point(child(list, "at"))]);
       if (one.fields.get("diameter")?.[0] === 0) one.fields.delete("diameter");
-      one.lines = kind === "junction" ? [circle(at, 0.4, 8)] : [[[x - 0.6, y - 0.6], [x + 0.6, y + 0.6]], [[x - 0.6, y + 0.6], [x + 0.6, y - 0.6]]];
-      found.marks.push(one);
+      found.marks.push(marked(one));
     } else if (/^(?:label|global_label|hierarchical_label|netclass_flag|directive_label)$/.test(kind)) {
       const one = item(list, kind === "netclass_flag" ? "directive_label" : kind, unescaped(first), [point(child(list, "at"))]);
       if (child(list, "shape")) one.fields.set("shape", [text(list, "shape")]);

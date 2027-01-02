@@ -11,6 +11,7 @@ const begins: [string, RegExp][] = [
   ["dwg", /^AC10\d\d\0/], ["glb", /^glTF[\x01\x02]\0{3}/], ["3dm", /^3D Geometry File Format /], ["ply", /^ply\r?\n\s*(?:comment[^\n]*\n\s*)*format /],
   ["ifc", /^(?:\xef\xbb\xbf)?\s*ISO-10303-21\s*;[^]*?\bFILE_SCHEMA\s*\(\s*\(\s*'\s*IFC/i], ["step", /^(?:\xef\xbb\xbf)?\s*ISO-10303-21\s*;[^]*?\bFILE_SCHEMA\s*\(/i],
   ["iges", /^.{72}S[ 0]{6}1[ \t]*\r?\n/], ["brep", /^\s*(?:DBRep_DrawableShape\s+)?CASCADE Topology V\d/],
+  ["kicad_sch", /^(?:\xef\xbb\xbf)?\s*EESchema\s/],
   ["dxf", /^\s*(?:999[ \t]*\r?\n[^\n]*\n\s*)*0[ \t]*\r?\n[ \t]*SECTION[ \t]*\r?\n/],
   ["gltf", /^\s*\{\s*"(?:asset|scenes?|nodes|meshes|accessors|bufferViews|buffers|materials|extensionsUsed)"\s*:/],
 ];
@@ -41,6 +42,7 @@ export function trueType<T extends Input>(file: T): T {
   if (named === "ifc" && head.startsWith("PK\x03\x04")) return { ...file, bytes: unpacked(file.bytes) };
   if (page.test(head)) throw new Damaged(`This is a web page, not the ${called(named)} file. Download the file itself.`);
   const type = begins.find(([, begin]) => begin.test(head))?.[0];
+  if (type === "kicad_sch" && named === "sch") return { ...file, name: `${file.name}.${type}` }; // so KiCad 5 and older call it, and Eagle too
   return !type || named === type || same.some((both) => both.includes(named) && both.includes(type)) ? file : { ...file, name: `${file.name}.${type}`, named };
 }
 
