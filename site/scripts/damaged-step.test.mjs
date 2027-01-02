@@ -4,6 +4,7 @@ import { test } from "node:test";
 import occt from "occt-import-js";
 import { compare } from "../src/formats/compare.ts";
 import { damagedStep } from "../src/formats/step/damagedStep.ts";
+import { withoutEmptyHidden } from "../src/formats/step/emptyHidden.ts";
 
 const sound = readFileSync(new URL("../../fixtures/controlled/c16_hole_shift/base.step", import.meta.url), "latin1");
 const bytes = (text) => new Uint8Array(Buffer.from(text, "latin1"));
@@ -73,5 +74,28 @@ test("a STEP file without a color or a property is compared, and the report says
   for (const [old, now, said] of [[sound, sound, []], [worn, sound, [told]], [sound, worn, [told]], [worn, worn, [told]]]) {
     const { report } = await compare(file(old), file(now), async () => kernel);
     assert.deepEqual([report.changes, report.remarks?.map((r) => r.text) ?? []], [[], said]);
+  }
+});
+
+test("an empty list of hidden things does not stop a STEP file from being read", async () => {
+  const kernel = await occt(), ending = /ENDSEC;\s*END-ISO/, hidden = sound.replace(ending, (end) => "#900001 = INVISIBILITY(());\n" + end);
+  assert.throws(() => kernel.ReadStepFile(bytes(hidden), null)); // without the repair
+  for (const [old, now] of [[hidden, sound], [sound, hidden], [hidden, hidden]]) {
+    const { report } = await compare(file(old), file(now), occt);
+    assert.deepEqual([report.changes, report.remarks ?? []], [[], []]);
+  }
+  const step = (data) => bytes(`ISO-10303-21;\nDATA;\n${data}\nENDSEC;\nEND-ISO-10303-21;`), text = (data) => Buffer.from(withoutEmptyHidden(step(data))).toString("latin1");
+  const empty = "#2=INVISIBILITY(());", kept = "#1=PRODUCT('it''s','',$);", after = "#3=PRODUCT('');";
+  for (const entry of [empty, "#2 = INVISIBILITY(());", "#2\r\n =\n INVISIBILITY (\r\n ( )\n ) ;"])
+    assert.equal(text(kept + entry + after + entry), Buffer.from(step(kept + " ".repeat(entry.length) + after + " ".repeat(entry.length))).toString("latin1"));
+  for (const data of [`#1=PRODUCT('${empty}','');`, `#1=PRODUCT('it''s ${empty}');`, `/* ${empty} */`, `/* it's */#1=PRODUCT(';${empty}');`, "#2=INVISIBILITY((#1));", "#2=INVISIBILITY(());".replace("#2", "2"), "#2=MY_INVISIBILITY(());", "#2=INVISIBILITY(('()'));", "#2=INVISIBILITY(())"]) {
+    const given = step(data);
+    assert.equal(withoutEmptyHidden(given), given, data); // the same bytes, and no copy of them
+  }
+  // The word again and again, with nothing else near it, takes no longer than the file is long.
+  for (const data of ["INVISIBILITY\n", "INVISIBILITY(", "#1=INVISIBILITY(\n"]) {
+    const given = bytes(`/*${data.repeat(200_000)}*/`), from = performance.now();
+    assert.equal(withoutEmptyHidden(given), given);
+    assert.ok(performance.now() - from < 2000, data);
   }
 });
