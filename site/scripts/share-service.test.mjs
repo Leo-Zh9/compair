@@ -856,8 +856,9 @@ test("a sender is a fingerprint of the address that changes every day, and the a
   for (const ip of ["2001:db8:1:3::1", "2001:db8::1", "::1"]) await post(ip);
   assert.equal(senders().length, 6);
   for (const key of senders()) assert.match(key, /^sender\/2026-12-24\/[\w-]{43}$/);
-  const kept = JSON.stringify([...w.rows.rows]);
-  for (const part of ["203.0.113", "2001", "db8"]) assert.ok(!kept.includes(part), part);
+  // Random letters can hold "db8", but no dot and no colon.
+  const kept = JSON.stringify([...w.rows.rows]).toLowerCase();
+  for (const part of ["203.0.113", "2001:", "db8:"]) assert.ok(!kept.includes(part), part);
 
   const first = senders()[0].split("/")[2];
   w.clock.now += 86400000;
