@@ -185,12 +185,13 @@ type Places = { fields: Map<string, string>; places?: Map<string, Placed> };
 export type Shape = Places & { kind: string; name?: string; label?: string };
 export type Item = RecordItem & Places & { shapes?: Shape[] };
 
+const near = (p: number[], q: number[], by: number) => p.every((n, i) => Math.abs(n - q[i]) <= by);
+
 // A pose can be written in another frame, in degrees or as a quaternion, and mean the same. Then it keeps its old text.
 function samePlaces(a: Places, b: Places) {
   for (const [name, now] of b.places ?? []) {
     const was = a.places?.get(name);
     if (!was) continue;
-    const near = (p: number[], q: number[], by: number) => p.every((n, i) => Math.abs(n - q[i]) <= by);
     const same = was.frame === now.frame || (was.implied && now.implied);
     const keep = (...fields: string[]) => {
       for (const field of fields.map((f) => name + " " + f)) {
@@ -222,6 +223,13 @@ export function pair<T>(old: T[], next: T[], keys: ((t: T) => string)[]) {
   return match;
 }
 
+// A row can only show links that the item held before too: another joint can have got its name. And none when the item
+// stands where it was, as a model does that only names another placement frame.
+function heldInBoth(before: Item, after: Item) {
+  const [was, now] = [before, after].map((item) => item.places?.get("pose")?.model), old = new Set(before.holds);
+  return was && now && near(was, now, 5e-7) ? [] : after.holds!.filter((id) => old.has(id));
+}
+
 // Pair the visual and collision elements of each link: equal ones first, then by name, by geometry
 // and by order. Add their fields under the number of the old file. New ones get the numbers after that.
 export function matchShapes(a: Document, b: Document, unwritten = defaults) {
@@ -229,6 +237,7 @@ export function matchShapes(a: Document, b: Document, unwritten = defaults) {
     const before = a.items.get(id);
     if (!before) continue;
     samePlaces(before, after);
+    if (after.holds) after.holds = heldInBoth(before, after);
     for (const kind of ["visual", "collision", "geom", "site"]) {
       const [old, next] = [before, after].map((item: Item) => item.shapes?.filter((s) => s.kind === kind) ?? []);
       const text = (s: Shape, only = "") => JSON.stringify([...s.fields].filter(([k]) => k !== "name" && k.startsWith(only)).sort());
@@ -332,12 +341,14 @@ export function robot(text: string): Document {
       id = t.name + ":" + name;
     if (items.has(id) || items.size > 2000) throw new Error("Duplicate name or oversized robot.");
     const fields = new Map<string, string>();
+    let holds: string[] | undefined;
     if (t.name === "joint") {
       fields.set("type", required(t.a.type));
       const parent = required(child(t, "parent")?.a.link),
         target = required(child(t, "child")?.a.link);
       if (parents.has(target)) throw new Error("A link has multiple parents.");
       parents.set(target, { parent, joint: t });
+      holds = ["link:" + target];
     } else links.set(name, t);
     properties(t, fields);
     const shapes = t.children.filter((s) => s.name === "visual" || s.name === "collision").map((s) => {
@@ -345,7 +356,7 @@ export function robot(text: string): Document {
       properties(s, shape.fields);
       return shape;
     });
-    const item: Item = { name, level: t.name, fields, parts: [], shapes };
+    const item: Item = { name, level: t.name, fields, parts: [], shapes, holds };
     items.set(id, item);
   }
   if (!links.size || parents.size !== links.size - 1 || [...parents.keys()].some((k) => !links.has(k)))

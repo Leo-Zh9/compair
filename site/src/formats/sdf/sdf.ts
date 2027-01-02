@@ -80,7 +80,7 @@ function lazy<T>(make: () => T) {
 // The names that poses can refer to, in a world or in a model. A place is given in the frame of its scope.
 type Node = { at: () => Matrix4; scope?: Scope; included?: true };
 type Naming = (t: Tag, node: Node) => string; // tells the scope, and returns the name
-type Scope = { own: string; path: string; names: Map<string, Node>; world: () => Matrix4 };
+type Scope = { own: string; path: string; names: Map<string, Node>; world: () => Matrix4; links: string[] }; // links: the ids of those in it, also in models inside it
 function find(scope: Scope, name: string): Matrix4 {
   const node = scope.names.get(name);
   if (node) return node.at();
@@ -224,7 +224,7 @@ export function sdf(text: string): Document {
 
   function model(t: Tag, scope: Scope, name: Naming, root = false) {
     const p = pose(t), home = p.frame ?? scope.own, placed = attribute(t, "placement_frame"), canonicalLink = attribute(t, "canonical_link");
-    const inner: Scope = { own: "__model__", path: "", names: new Map(), world: lazy(() => scope.world().clone().multiply(at())) };
+    const inner: Scope = { own: "__model__", path: "", names: new Map(), world: lazy(() => scope.world().clone().multiply(at())), links: [] };
     // With a placement frame the pose is that of a frame inside the model.
     const at = lazy(() => {
       const place = find(scope, home).clone().multiply(p.matrix);
@@ -241,6 +241,8 @@ export function sdf(text: string): Document {
       item.parts.push(marker(item.name, inner.world()));
     });
     enter(t, inner);
+    item.holds = inner.links;
+    for (const id of inner.links) scope.links.push(id);
   }
 
   function link(t: Tag, scope: Scope, name: Naming) {
@@ -248,6 +250,7 @@ export function sdf(text: string): Document {
     const at = lazy(() => find(scope, home).clone().multiply(p.matrix));
     const own = name(t, { at }), path = scope.path + own;
     const item = add("link:" + path, { name: path, level: "link", fields: new Map(), shapes: [] }), { fields } = item;
+    scope.links.push("link:" + path);
     later.push(() => write(item, "pose", p, { frame: home }, at()));
     const inertial = take(t, "inertial");
     if (inertial) {
@@ -343,7 +346,7 @@ export function sdf(text: string): Document {
 
   const roots = file.children.filter((t) => t.name === "world" || t.name === "model");
   if (roots.length !== 1) throw new Unsupported(roots.length ? "Choose an SDF file with one world or one model." : "There is no model in this SDF file.");
-  const space: Scope = { own: "world", path: "", names: new Map(), world: lazy(() => new Matrix4()) };
+  const space: Scope = { own: "world", path: "", names: new Map(), world: lazy(() => new Matrix4()), links: [] };
   attribute(file, "version");
   const world = take(file, "world", "world");
   if (world) {

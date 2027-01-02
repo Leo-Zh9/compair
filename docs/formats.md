@@ -99,7 +99,7 @@ Each glTF node with a mesh is one part, whatever its materials. Only the default
 
 ## Robots
 
-Choose two robot descriptions, such as [arm-v1.urdf](../site/public/examples/arm-v1.urdf) and [arm-v2.urdf](../site/public/examples/arm-v2.urdf). The preview shows simple shapes and the joints at zero. Meshes are not opened: their paths and scales are compared. Compare the meshes themselves separately.
+Choose two robot descriptions, such as [arm-v1.urdf](../site/public/examples/arm-v1.urdf) and [arm-v2.urdf](../site/public/examples/arm-v2.urdf). The preview shows simple shapes and the joints at zero. Meshes are not opened: their paths and scales are compared. Compare the meshes themselves separately. When a model or the origin of a URDF joint moved, the links that stand on it are shown in color too. What hangs on those links stays gray.
 
 - **No change:** default values, another order of visual and collision elements, and rounding, such as 0.0000005 m or rad.
 - **Counted only:** materials, sensors, plugins, transmissions, lights, contact, physics and world settings. The report says when they differ. Materials in URDF and Xacro are not compared or counted.

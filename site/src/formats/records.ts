@@ -5,7 +5,7 @@ import type { Unmeasured } from "./helpers.ts";
 import type { Point } from "./entities.ts";
 
 export type Stroke = { points: Point[]; radius: number };
-export type RecordItem = { name: string; level: string; fields: Map<string, string>; parts: ParsedPart[]; stroke?: Stroke };
+export type RecordItem = { name: string; level: string; fields: Map<string, string>; parts: ParsedPart[]; stroke?: Stroke; holds?: string[] }; // holds: the items whose shapes stand where its pose says
 // One change that stands for those of several items, which its evidence keeps.
 export type Joined = EntityChange & { ids: string[]; entities?: EntityChange[]; evidence?: Change["evidence"] };
 export type Document = { items: Map<string, RecordItem>; notes: string[]; joined?: Joined[]; unmeasured?: Unmeasured; unopened?: string };
@@ -126,6 +126,10 @@ export function records(base: Document, head: Document) {
       for (const side of ["base", "head"] as const) for (const i of occ[side]) scene[side][i].s = category;
     found.set(id, { level, occ, changes });
   }
+  // A model or a joint that moved shows the links that it holds as well. What hangs further on stays gray, so that
+  // another edit there can still be seen.
+  const held = (id: string, { field = "" }: EntityChange) => !/^(pose|origin|placement_frame)\b/.test(field) ? []
+    : (head.items.get(id)?.holds ?? []).filter((one) => base.items.has(one) && head.items.has(one)).map((one) => found.get(one)!);
   // A joined change stands where the first of its items would be. An item without a change of its own is not
   // part of it: a turned block can hold a circle that looks the same.
   const rows = new Map<string, Joined[]>();
@@ -142,7 +146,12 @@ export function records(base: Document, head: Document) {
       if (one.category === "position_modified") for (const side of ["base", "head"] as const) for (const i of occ[side]) scene[side][i].s = one.category;
       add({ ...change, occ, evidence: { ...evidence, entities: entities ?? all.flatMap((f) => f.changes) } }, "block");
     }
-    if (!rows.has(id)) for (const change of changes) add({ ...change, occ }, level);
+    if (!rows.has(id)) for (const change of changes) {
+      const links = held(id, change), all = (side: Side) => [occ, ...links.map((link) => link.occ)].flatMap((one) => one[side]);
+      for (const link of links) if (!link.changes.length)
+        for (const side of ["base", "head"] as const) for (const i of link.occ[side]) scene[side][i].s = change.category;
+      add({ ...change, occ: { base: all("base"), head: all("head") } }, level);
+    }
   }
   return { scene, report };
 }

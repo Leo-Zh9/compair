@@ -87,6 +87,31 @@ test("nested models in an SDF keep their places", async () => {
   assert.deepEqual(await run(plain, nest("><pose>0 0 2 0 0 0</pose>", "<pose>0 0 1.5 0 0 0</pose>")), [["car::hand::palm", "pose xyz (m)", "0 0 1", "0 0 1.5"]]);
 });
 
+test("a model that moved shows its links in color, and nothing else", async () => {
+  const link = (name, x = 0) => `<link name="${name}"><pose>${x} 0 0 0 0 0</pose><visual name="v"><geometry><box><size>1 1 1</size></box></geometry></visual></link>`;
+  const model = (name, x, inside) => `<model name="${name}"><pose>${x} 0 0 0 0 0</pose>${inside}</model>`;
+  const world = (...models) => `<sdf version="1.9"><world name="w">${models.join("")}</world></sdf>`;
+  const shown = async (a, b) => {
+    const { report, scene } = await compare(file(a), file(b), noCad), names = (side, list) => list.map((i) => scene[side][i].name);
+    return [["base", "head"].map((side) => scene[side].filter((o) => o.s).map((o) => `${o.name} ${o.s}`)), report.changes.map((c) => [c.name, c.field ?? c.category, names("base", c.occ.base), names("head", c.occ.head)])];
+  };
+  const old = world(model("tower", 0, link("foot") + model("lamp", 2, link("bulb"))), model("tree", 9, link("trunk"))), changed = (...names) => names.map((name) => name + " property_changed");
+  const parts = ["tower", "tower::foot", "tower::lamp::bulb"], lamp = ["tower::lamp", "tower::lamp::bulb"];
+  // Also the links of a model inside it, but not the other model
+  assert.deepEqual(await shown(old, edit(old, ['"tower"><pose>0', '"tower"><pose>3'])), [[changed(...parts), changed(...parts)], [["tower", "pose xyz (m)", parts, parts]]]);
+  assert.deepEqual(await shown(old, edit(old, ['"lamp"><pose>2', '"lamp"><pose>3'])), [[changed(...lamp), changed(...lamp)], [["tower::lamp", "pose xyz (m)", lamp, lamp]]]);
+  // A link with an edit of its own has its own row too. One that only one file has is no part of the move.
+  const both = await shown(old, world(model("tower", 3, link("foot", 1) + link("new") + model("lamp", 2, "")), model("tree", 9, link("trunk"))));
+  assert.deepEqual(both[1], [["tower", "pose xyz (m)", ["tower", "tower::foot"], ["tower", "tower::foot"]], ["tower::foot", "pose xyz (m)", ["tower::foot"], ["tower::foot"]], ["tower::lamp::bulb", "removed", ["tower::lamp::bulb"], []], ["tower::new", "added", [], ["tower::new"]]]);
+  // Another placement frame moves the links only when the pose does not make up for it.
+  const pair = (x, frame = "") => world(model("a", x, link("l") + link("m", 3)).replace('name="a"', 'name="a"' + frame)), on = ' placement_frame="m"';
+  assert.deepEqual((await shown(pair(0), pair(3, on)))[1], [["a", "placement_frame", ["a"], ["a"]]]);
+  assert.deepEqual((await shown(pair(0), pair(0, on)))[1], [["a", "placement_frame", ["a", "a::l", "a::m"], ["a", "a::l", "a::m"]]]);
+  // Another name moves nothing.
+  const [, [named]] = await shown(arm, edit(arm, ['name="arm"', 'name="leg"']));
+  assert.deepEqual(named, ["leg", "name", ["arm"], ["leg"]]);
+});
+
 test("an include in an SDF is one item, and its file stays closed", async () => {
   const world = (...includes) => `<sdf version="1.9"><world name="w">${includes.map((i) => `<include>${i}</include>`).join("")}</world></sdf>`;
   const sun = "<uri>model://sun</uri>", mug = "<uri>https://fuel.gazebosim.org/1.0/someone/models/Mug/2</uri>", table = "<uri>model://table</uri><name>desk</name><pose>1 0 0 0 0 0</pose>";
