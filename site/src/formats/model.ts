@@ -162,7 +162,7 @@ export function finalizeCadRead(
   if (full && (read.parts.some((p) => p.undrawn) || meshes.some((m) => !m.index.array.length)))
     read.warning = `Faces or whole parts are missing, because the ${type.toUpperCase()} file needs more memory than a browser gives to it.`;
   if (step) verifyStepSphericalTrim(bytes, read);
-  return { ...read, loose: sorted?.loose, linearDeflection: occtParams.linearDeflection };
+  return { ...read, loose: sorted?.loose, places: sorted?.places, linearDeflection: occtParams.linearDeflection };
 }
 
 export async function readStepDef(
