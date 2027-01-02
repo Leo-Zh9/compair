@@ -1672,11 +1672,13 @@ async function cadReaders() {
     await picker(bare).getByRole("alert").waitFor();
     assert.equal(await picker(bare).getByRole("button", { name: "Compare", exact: true }).isEnabled(), true);
     await bare.close();
-    // Two large single-part files have a reader each, where there is room for two. If the second one fails or is
-    // silent, the first one reads both.
+    // Two single-part files have a reader each, where there is room for two. Small BREP files are read by one, because a
+    // second kernel costs more than it saves. If the second reader fails or is silent, the first one reads both.
     const singleParts = revisions("cad-threshold-uncertainty");
     const largeSingle = await Promise.all(singleParts.map(async (part, i) => textFile(`part-${i}.step`,
-      (await readFile(part, "utf8")).replace("DATA;", "DATA;\n" + "/* padding, because small files have one reader */\n".repeat(15000)))));
+      (await readFile(part, "utf8")).replace("DATA;", "DATA;\n" + "/* padding, so that this becomes a large file */\n".repeat(15000)))));
+    const boxes = (type) => ["box", "box-grown"].map((name) => fileURLToPath(new URL(`../../fixtures/accuracy/${name}.${type}`, import.meta.url)));
+    const largeBrep = await Promise.all(boxes("brep").map(async (box, i) => textFile(`box-${i}.brep`, (await readFile(box, "utf8")) + "\n".repeat(600000))));
     const reading = (files, cores, ...sources) => compareParts(({ cores, sources }) => {
       Object.defineProperty(navigator, "hardwareConcurrency", { value: cores });
       Object.defineProperty(navigator, "deviceMemory", { value: 8 });
@@ -1691,7 +1693,8 @@ async function cadReaders() {
       };
     }, files, { cores, sources });
     const readers = (page) => page.evaluate(() => [window.readers, window.stopped.size]);
-    for (const [files, cores, count] of [[largeSingle, 8, 2], [largeSingle, 2, 1], [singleParts, 8, 1]]) {
+    for (const [files, cores, count] of [[largeSingle, 8, 2], [largeSingle, 2, 1], [singleParts, 8, 2], [singleParts, 2, 1],
+      [boxes("iges"), 8, 2], [boxes("iges"), 2, 1], [boxes("brep"), 8, 1], [largeBrep, 8, 2]]) {
       const page = await reading(files, cores), warnings = [];
       page.on("console", (message) => warnings.push(message.text()));
       await found(page).waitFor();
@@ -1718,7 +1721,7 @@ async function cadReaders() {
     assert.equal(splitStopped, splitCount, "every spawned split worker must terminate");
     assert.deepEqual(splitWarnings.filter((text) => /second reader/.test(text)), []);
     await splitPage.close();
-    console.log("two large files are read at the same time, with one reader left if the other fails");
+    console.log("two files are read at the same time, small BREP files one after the other, with one reader left if the other fails");
   });
 }
 
@@ -1955,7 +1958,7 @@ async function memoryBudget() {
     assert.equal(p.crashed, false);
     await p.close();
     // Two readers: the one that passes its budget ends both.
-    const padded = sphere.replace("DATA;", "DATA;\n" + "/* padding, because small files have one reader */\n".repeat(12000));
+    const padded = sphere.replace("DATA;", "DATA;\n" + "/* padding, so that this becomes a large file */\n".repeat(12000));
     const two = await open({ memory: 8, cores: 8 });
     await compare(two, file("old.step", padded), file("new.step", padded));
     await said(two, /^Stopped: reading the (old|new) file took more than 19\d MB of memory, far more than a file with 1 face should need\./, 5000);
