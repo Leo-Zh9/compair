@@ -167,6 +167,17 @@ test("a joint that leads to an included model is compared, but not drawn", async
   assert.deepEqual(await run(merged, edit(merged, ["<upper>1<", "<upper>2<"])), [["elbow", "limit upper (rad)", "1", "2"]]);
 });
 
+test("an SDF with its XML declaration after a comment is read, other XML faults are refused", async () => {
+  const first = '<?xml version="1.0"?>';
+  assert.ok(arm.startsWith(first));
+  const body = arm.slice(first.length), late = "<!-- an arm -->\n" + first + body, heavier = ["<mass>2", "<mass>3"];
+  assert.deepEqual(await run(arm, late), []);
+  assert.equal((await run(late, edit(late, heavier))).length, 1);
+  assert.deepEqual(await run(arm, "<!-- " + first + " -->" + body), []);
+  for (const broken of [body.replace("<link", first + "<link"), "<!-- an arm " + first + body, "<!-- an arm --><?xml version" + body, "an arm" + late, late.replace("</model>", "")])
+    await assert.rejects(report(arm, broken), { message: /^(This SDF file cannot be read|Only SDF files)/ }, broken.slice(0, 60));
+});
+
 test("what an SDF comparison leaves out is said", async () => {
   for (const [from, to, said] of [
     ["<gain>1<", "<gain>2<", "The plugins differ."],

@@ -38,6 +38,8 @@ export const drawn: typeof solids = {
   ellipsoid: (x, y, z) => new SphereGeometry(1, 20, 14).scale(x, y, z),
 };
 
+// XML wants its declaration before every comment. Gazebo 11 and older read it after one too, and there are files with it there.
+const late = (start: string) => start.replace(/(<!--[^]*?-->)|<\?xml\s[^>]*\?>/g, (all, comment, at) => comment ?? (at ? "" : all));
 const unplaced = () => new Unsupported("The file has a pose that cannot be worked out. Correct the file or export it again.");
 const standsInside = "A part depends on an included file. Expand this file with gz sdf -p before comparing.";
 const closed = () => new Unsupported(standsInside);
@@ -111,7 +113,7 @@ export function sdf(text: string): Document {
   // Such a template is no XML, so the reader would call it damaged.
   if (/<%|\{%/.test(text.replace(/<!--[^]*?-->/g, ""))) throw template();
   if (!/^\s*</.test(text)) throw new Unsupported("Only SDF files of Gazebo can be compared.");
-  const top = tree(text),
+  const top = tree(text.replace(/^(?:\s+|<!--[^]*?-->|<\?xml\s[^>]*\?>)*/, late)),
     file = child(top, "sdf");
   const version = Number(/^1\.(\d+)$/.exec(file?.a.version?.trim() ?? "")?.[1]);
   if (!file && !child(top, "gazebo")) throw new Unsupported("Only SDF files of Gazebo can be compared.");
