@@ -39,8 +39,11 @@ function covered(one: Item, others: Item[]) {
 
 // The references of a symbol for the uses of this sheet that both files know
 function referencesOf(p: Placed, q: Placed) {
-  const both = [...p.references.keys()].filter((use) => q.references.has(use));
-  return both.length ? [p, q].map(({ references }) => [...new Set(both.map((use) => references.get(use)!))].sort(order).join(", ")) : [p.name, q.name];
+  const both = [...p.references.keys()].filter((use) => q.references.has(use)).sort();
+  if (!both.length) return [p.name, q.name];
+  const [before, after] = [p, q].map(({ references }) => both.map((use) => references.get(use)!)), names = (list: string[]) => [...new Set(list)].sort(order).join(", ");
+  // Two uses can swap their references. Then they stand in the order of the uses.
+  return names(before) === names(after) ? [before.join(", "), after.join(", ")] : [names(before), names(after)];
 }
 
 export function compareSchematics(a: Schematic, b: Schematic) {
