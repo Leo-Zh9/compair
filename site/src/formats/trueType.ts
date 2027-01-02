@@ -14,7 +14,8 @@ const begins: [string, RegExp][] = [
   ["dxf", /^\s*(?:999[ \t]*\r?\n[^\n]*\n\s*)*0[ \t]*\r?\n[ \t]*SECTION[ \t]*\r?\n/],
   ["gltf", /^\s*\{\s*"(?:asset|scenes?|nodes|meshes|accessors|bufferViews|buffers|materials|extensionsUsed)"\s*:/],
 ];
-const page = /^(?:\xef\xbb\xbf)?\s*(?:<\?xml[^>]*>\s*|<!--[^]*?-->\s*)*<(?:!doctype html|html)[\s>]/i;
+// A comment ends at its first "-->" and at no later one, or each comment would double the time.
+const page = /^(?:\xef\xbb\xbf)?\s*(?:<\?xml[^>]*>\s*|<!--(?:(?!-->)[^])*-->\s*)*<(?:!doctype html|html)[\s>]/i;
 const same = [["step", "stp"], ["iges", "igs"]];
 
 // Such as OBJ for "Wavefront OBJ"

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { test } from "node:test";
@@ -20,6 +21,21 @@ test("a file is read as what it holds, when its first bytes leave no doubt", () 
   ]) assert.equal(type(name, text), is, name + " " + text.slice(0, 20));
   for (const [name, text] of [["a.STP", step("AP214")], ["a.igs", "S      1".padStart(80) + "\n"], ["a.stl", "solid a\n"], ["a.obj", "ISO-10303-21;"], ["a.step", ""], ["a.svg", "<svg>"], ["noending", step("AP214")]])
     assert.deepEqual(trueType({ name, bytes: bytes(text) }), { name, bytes: bytes(text) });
+});
+
+test("many comments at the start of a file do not hold it up", () => {
+  // In a process of its own, as a pattern that hangs cannot be stopped from inside.
+  const run = spawnSync(process.execPath, ["--no-warnings", "--input-type=module", "-e", `
+    import { trueType } from ${JSON.stringify(new URL("../src/formats/trueType.ts", import.meta.url).href)};
+    const read = (name, text) => { try { return trueType({ name, bytes: new TextEncoder().encode(text) }).name; } catch (error) { return error.message; } };
+    const comments = "<!-- made by hand -->\\n".repeat(60);
+    for (const [ending, root] of Object.entries({ urdf: "robot", xacro: "robot", sdf: "sdf", xml: "mujoco", svg: "svg", dae: "COLLADA", brd: "eagle", sch: "eagle", lbrn2: "LightBurnProject" }))
+      for (const start of ["", '<?xml version="1.0"?>\\n']) console.log(read("a." + ending, start + comments + "<" + root + ">"));
+    console.log(read("a.svg", "<!-- never closed ".repeat(1000)));
+    console.log(read("a.svg", comments + "<!DOCTYPE html>"));`], { encoding: "utf8", timeout: 5000 });
+  assert.equal(run.error, undefined);
+  const names = ["urdf", "xacro", "sdf", "xml", "svg", "dae", "brd", "sch", "lbrn2"].flatMap((ending) => ["a." + ending, "a." + ending]);
+  assert.deepEqual(run.stdout.trim().split("\n"), [...names, "a.svg", "This is a web page, not the SVG file. Download the file itself."], run.stderr);
 });
 
 test("the report says that a file has the ending of another type", async () => {
