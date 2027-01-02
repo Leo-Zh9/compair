@@ -107,6 +107,7 @@ async function result(s: Listed) {
 
 const indexFile = at("../src/sample-index.json");
 let index: SampleInfo[] = JSON.parse(readFileSync(indexFile, "utf8"));
+const month = new Date().toLocaleDateString("en", { month: "long", year: "numeric" });
 for (const s of listed.filter(({ name }) => !wanted.length || wanted.includes(name))) {
   const { report, scene } = await result(s);
   outlined(scene);
@@ -122,9 +123,10 @@ for (const s of listed.filter(({ name }) => !wanted.length || wanted.includes(na
   };
   mkdirSync(out, { recursive: true });
   for (const [name, content] of Object.entries(data)) writeFileSync(new URL(name, out), content);
-  copyFileSync(at(`../licenses/${s.license}.txt`), new URL("LICENSE.txt", out));
+  const own = at(`../licenses/${s.name}.txt`); // names the owner of the design
+  copyFileSync(existsSync(own) ? own : at(`../licenses/${s.license}.txt`), new URL("LICENSE.txt", out));
   writeFileSync(new URL("SOURCE.txt", out), `${s.project}\nLicense: ${s.license} (see LICENSE.txt)\n\n`
-    + `Changed from the public source files below: converted to meshes, compared and packed for this viewer. ${s.only ? "Only part of the assembly is kept. " : ""}The result keeps the design licence.\n`
+    + `Changed in ${month} from the public source files below: converted to meshes, compared and packed for this viewer. ${s.only ? "Only part of the assembly is kept. " : ""}The result keeps the design licence.\n`
     + `\nbase: ${source(s, "base")}\nhead: ${source(s, "head")}\n`);
   const { only, without_over_mm, ...text } = s;
   const bytes = Object.values(data).reduce((sum, { length }) => sum + length, 0), entry = { ...text, counts: report.counts ?? {}, bytes };

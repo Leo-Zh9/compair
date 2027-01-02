@@ -1,7 +1,7 @@
 EasyRC
 License: MIT (see LICENSE.txt)
 
-Changed from the public source files below: converted to meshes, compared and packed for this viewer. The result keeps the design licence.
+Changed in December 2026 from the public source files below: converted to meshes, compared and packed for this viewer. The result keeps the design licence.
 
 base: https://github.com/TRD-B/EasyRC/blob/de93c869a40aafc4159165493f40fe615400475a/Easy%20RC%20car.7z
 head: https://github.com/TRD-B/EasyRC/blob/c6aa79622f93cbc4e68a07e0dea8ca1f9782dc17/CAD%20files/Assembly/Easy%20RC%20car.7z

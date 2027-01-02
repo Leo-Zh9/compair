@@ -380,6 +380,9 @@ export async function model(
         /<(?:skin|animation)\b/.test(text) && atRest,
       ].filter(Boolean).join(" ") || undefined;
       const { scene } = new ColladaLoader(manager).parse(text, "")!;
+      // linkedom gives the attributes of XML with these signs still escaped.
+      const signs: Record<string, string> = { "&amp;": "&", "&lt;": "<", "&gt;": ">", "&#160;": "\u00a0" };
+      scene.traverse((o) => { if (o.name) o.name = o.name.replace(/&(?:amp|lt|gt|#160);/g, (sign) => signs[sign]); });
       // The loader stands a Z-up model upright, as glTF and OBJ files are written.
       if (asWritten) scene.quaternion.identity();
       const { parts, unmeasured } = fromScene(scene, 1000, undefined, undefined, textured ? undefined : materials);

@@ -2602,6 +2602,9 @@ test("a DAE part keeps its name next to loose lines", async () => {
   const copy = (name) => file("box.dae", new TextDecoder().decode(dae("wheel", loose).bytes)
     .replace(/<library_visual_scenes>.*?(<node id="n".*?<\/node>).*?<\/visual_scene>/s, `<library_nodes>$1</library_nodes><library_visual_scenes><visual_scene id="s"><node name="${name}"><instance_node url="#n"/></node></visual_scene>`));
   assert.deepEqual((await compare(copy("left"), copy("front"), noCad)).report.changes.map((c) => [c.field, c.before, c.after]), [["name", "left", "front"]]);
+  // The signs that XML writes as codes, and a name that has such a code itself
+  for (const lines of [loose, ""])
+    assert.deepEqual((await model(dae("A &amp; B &lt;&#39;ö&#39;&gt; &amp;lt; 5&#160;mm", lines, "R&amp;D"), "mm", noCad)).parts.map(({ name, path }) => [name, path]), [["A & B <'ö'> &lt; 5\u00a0mm", ["R&D", "A & B <'ö'> &lt; 5\u00a0mm"]]]);
 });
 
 test("a sheet with one corner lifted is an edit, also when a slight turn nearly explains it", async () => {
