@@ -2,7 +2,7 @@
 
 ## Position
 
-Review CAD changes before merge.
+Review design changes before merge.
 
 Compair helps hardware teams understand a revision without inspecting an assembly part by part. It identifies changes to geometry, placement and quantities, then reports them where a team reviews work.
 

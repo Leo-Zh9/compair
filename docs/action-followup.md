@@ -1,4 +1,4 @@
-# Plan a follow-up CAD report
+# Plan a follow-up report
 
 A pull request still needs its ordinary report from the current merge base to
 the current head (B → H). A second report could compare a reviewer-selected

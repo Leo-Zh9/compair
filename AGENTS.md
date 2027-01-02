@@ -1,10 +1,10 @@
 # Compair for coding agents
 
-Compair shows what changed between two versions of a CAD file. Pick the entry point for the task.
+Compair shows what changed between two versions of a 3D model, drawing or circuit board. Pick the entry point for the task.
 
 | Task | Use |
 | --- | --- |
-| Review CAD changes on pull requests ("add Compair to my repo") | [GitHub Action](#add-the-github-action) |
+| Review changed files on pull requests ("add Compair to my repo") | [GitHub Action](#add-the-github-action) |
 | Compare two STEP files or commits with exact geometry checks | [`compair` CLI](#compare-step-files-locally) |
 | Compare other formats on this machine | [`review.mjs`](#compare-other-files-locally) |
 | Let a person look at two files | Give them <https://compair3d.vercel.app/studio/?files=1> (files stay on their device; there is no upload API) |
@@ -20,7 +20,7 @@ Check first:
 1. On a new branch, write `.github/workflows/cad-review.yml` exactly as below.
 
 ```yaml
-name: CAD review
+name: Compair review
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
@@ -69,9 +69,9 @@ gh pr checks --watch
 gh pr view --json comments --jq '.comments[] | select(.body | startswith("<!-- compair-revision-report -->")) | .body'
 ```
 
-It worked when the `cad-review` check passes and the comment says `the review of CAD files is set up`, followed by how many files `here can be reviewed`. `Nothing will be reviewed yet` means that no file matches: check the formats above and the `paths` input. If the pull request also changes a CAD file, the comment is the review of that file instead.
+It worked when the `cad-review` check passes and the comment says how many files `here can be reviewed`. `Nothing will be reviewed yet` means that no file matches: check the formats above and the `paths` input. If the pull request also changes a file that can be reviewed, the comment is the review of that file instead.
 
-4. Leave the merge to the user. After it, pull requests that change a CAD file get one comment.
+4. Leave the merge to the user. After it, pull requests that change such a file get one comment.
 
 ### Inputs
 
@@ -170,7 +170,7 @@ After a comparison, this and `compair` send the word `command-line` to Compair's
 - `remarks`, `undrawn`: what else to tell the user.
 - `coverage`: only on sampled comparisons. Its `state` is `limited`, `partial` or `inconclusive`.
 
-Categories for `fail-on`, `-fail-on` and `FAIL_ON`: `added`, `removed`, `geometry_modified`, `geometry_inconclusive`, `position_modified`, `hierarchy_changed`, `quantity_changed`, `property_changed`, `metadata_changed`, `unresolved_identity`. The Action rejects a misspelled name; the commands do not, and it never matches. In the Action, `added` and `removed` also match a CAD file that was added or deleted.
+Categories for `fail-on`, `-fail-on` and `FAIL_ON`: `added`, `removed`, `geometry_modified`, `geometry_inconclusive`, `position_modified`, `hierarchy_changed`, `quantity_changed`, `property_changed`, `metadata_changed`, `unresolved_identity`. The Action rejects a misspelled name; the commands do not, and it never matches. In the Action, `added` and `removed` also match a file that was added or deleted.
 
 ### Exit codes
 
@@ -196,7 +196,7 @@ Categories for `fail-on`, `-fail-on` and `FAIL_ON`: `added`, `removed`, `geometr
 - Do not use a report from an earlier run after a command failed, or fill in a missing measurement.
 - Do not push, open or merge a pull request unless the user asked.
 - Do not make the check required, add `fail-on` without the user's rule, switch to `pull_request_target`, or add secrets or permissions.
-- Do not upload CAD files or reports to other services. Reports hold part names and dimensions.
+- Do not upload the user's files or reports to other services. Reports hold part names and dimensions.
 
 ## Changing this repository
 

@@ -2,11 +2,11 @@
 
 import { useEffect, useState } from "react";
 import { seen } from "@/lib/analytics";
-import { DOCS_URL, SITE_URL, SOURCE_URL } from "@/lib/site";
+import { DOCS_URL, SITE_NAME, SITE_URL, SOURCE_URL } from "@/lib/site";
 import { glideHeight } from "./glideHeight";
 
 function makeWorkflow(detail: string) {
-  return `name: CAD review
+  return `name: ${SITE_NAME} review
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
