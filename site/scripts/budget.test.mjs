@@ -254,7 +254,7 @@ test("two files are read at the same time only where that helps and the budget h
     assert.ok(300 + 2 * budget(file, file, device).kernel + 12 * file.mb <= (device === phone ? 800 : 3500));
   const kilobyte = [1e3, 8, true], [computer, tablet] = [false, true];
   assert.deepEqual([[...kilobyte, computer], [9e7, 4, true, computer], [5e6, 2, true, computer], [5e6, 8, false, computer]].map((given) => together(...given)), [true, true, false, false]);
-  // On a phone or tablet only larger files are, as before.
+  // On a phone or tablet, and as BREP, only larger files are.
   assert.deepEqual([[...kilobyte, tablet], [1e6 - 1, 8, true, tablet], [1e6, 8, true, tablet], [1e6, 8, false, tablet]].map((given) => together(...given)), [false, false, true, false]);
 });
 

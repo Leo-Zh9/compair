@@ -115,9 +115,9 @@ export function createWatchdog(options: WatchdogOptions): Watchdog {
   };
 }
 
-// Two CAD kernels can work at the same time where the budget has room for both (budget.ts). Small files gain little, so on
-// a phone or tablet, where memory is short, they are read one after the other.
-export const together = (bytes: number, cores: number, room: boolean, small: boolean) => room && cores >= 4 && (!small || bytes >= 1e6);
+// Two CAD kernels can work at the same time where the budget has room for both (budget.ts). Small files gain little. So on
+// a phone or tablet, where memory is short, and as BREP, which gains nothing, they are read one after the other.
+export const together = (bytes: number, cores: number, room: boolean, sparing: boolean) => room && cores >= 4 && (!sparing || bytes >= 1e6);
 
 // How long to wait for the second reader once the first file is read, which took `spent` ms. It started at the same time.
 export const patience = (spent: number, ratio: number) => 5_000 + 3 * spent * ratio;

@@ -1282,7 +1282,7 @@ for (const [helper, answer, seconds] of [
     const file = (name) => ({ name, bytes: new Uint8Array(200_000).fill(32) });
     let end;
     const started = Date.now(), say = (what) => (end = [what, (Date.now() - started) / 1000]);
-    compareFiles([file("old.brep"), file("new.brep")], () => {}, { ...defaults, precision: "standard" }).then(say, (error) => say(error.message));
+    compareFiles([file("old.iges"), file("new.iges")], () => {}, { ...defaults, precision: "standard" }).then(say, (error) => say(error.message));
     for (let second = 0; second < 300 && !end; second++) {
       for (let i = 0; i < 9; i++) await Promise.resolve();
       mock.timers.tick(1000);
@@ -1292,5 +1292,19 @@ for (const [helper, answer, seconds] of [
   } finally {
     env.restore();
     mock.timers.reset();
+  }
+});
+
+test("small files have two readers on a computer, but BREP only from 1 MB on", async () => {
+  const env = injectMockEnv((worker, data) => data.base && queueMicrotask(() => worker.emit({ result: "compared" })));
+  try {
+    const readers = async (type, size) => {
+      const before = env.workers.length, file = (name) => ({ name: `${name}.${type}`, bytes: new Uint8Array(size).fill(32) });
+      assert.equal(await compareFiles([file("old"), file("new")], () => {}, { ...defaults, precision: "standard" }), "compared");
+      return env.workers.length - before;
+    };
+    assert.deepEqual([await readers("iges", 1000), await readers("brep", 499_999), await readers("brep", 500_000)], [2, 1, 2]);
+  } finally {
+    env.restore();
   }
 });
